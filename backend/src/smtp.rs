@@ -35,6 +35,32 @@ pub enum TlsMode {
     Tls,
 }
 
+impl TlsMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            TlsMode::None => "no encryption",
+            TlsMode::Starttls => "STARTTLS",
+            TlsMode::Tls => "TLS",
+        }
+    }
+}
+
+/// The error and its causes, skipping causes the outer message already repeats
+/// (lettre includes its source in its own message).
+fn error_chain(e: &anyhow::Error) -> String {
+    let mut out = String::new();
+    for cause in e.chain() {
+        let text = cause.to_string();
+        if !out.contains(&text) {
+            if !out.is_empty() {
+                out.push_str(": ");
+            }
+            out.push_str(&text);
+        }
+    }
+    out
+}
+
 /// The stored row. `password_enc` is sealed with `AppState::secrets`.
 #[derive(sqlx::FromRow)]
 pub struct SmtpSettings {
@@ -247,13 +273,14 @@ async fn send_test(
         subject: "OneTicket test email".into(),
         body: format!(
             "This is a test email from OneTicket, sent by {} to check the SMTP settings.\n\n\
-             Server: {}:{} ({:?})\n",
-            me.username, s.host, s.port, s.tls_mode
+             Server: {}:{} ({})\n",
+            me.username, s.host, s.port, s.tls_mode.label()
         ),
     };
     send_with(&state, &s, email).await.map_err(|e| {
-        tracing::warn!("SMTP test to {to} failed: {e:#}");
-        AppError::BadRequest(format!("sending failed: {e:#}"))
+        let reason = error_chain(&e);
+        tracing::warn!("SMTP test to {to} failed: {reason}");
+        AppError::BadRequest(format!("sending failed: {reason}"))
     })?;
     tracing::info!(admin = %me.username, "SMTP test email sent to {to}");
     Ok(Json(TestResult { sent_to: to }))
