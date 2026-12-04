@@ -1,0 +1,34 @@
+// Thin wrapper over fetch for the OneTicket API. The session lives in an
+// HttpOnly cookie, so there's no token handling here.
+async function request(method, path, body) {
+  const res = await fetch(`/api${path}`, {
+    method,
+    credentials: 'same-origin',
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const text = await res.text()
+  const data = text ? JSON.parse(text) : null
+  if (!res.ok) {
+    const err = new Error(data?.error || res.statusText)
+    err.status = res.status
+    throw err
+  }
+  return data
+}
+
+export const api = {
+  providers: () => request('GET', '/auth/providers'),
+  me: () => request('GET', '/auth/me'),
+  login: (username, password) => request('POST', '/auth/local/login', { username, password }),
+  logout: () => request('POST', '/auth/logout'),
+  users: () => request('GET', '/users'),
+  createUser: (u) => request('POST', '/users', u),
+  tickets: (params = {}) => request('GET', `/tickets?${new URLSearchParams(params)}`),
+  ticket: (id) => request('GET', `/tickets/${id}`),
+  createTicket: (t) => request('POST', '/tickets', t),
+  updateTicket: (id, patch) => request('PATCH', `/tickets/${id}`, patch),
+}
+
+export const STATUSES = ['open', 'in_progress', 'blocked', 'resolved', 'closed']
+export const statusLabel = (s) => s.replace('_', ' ')

@@ -1,0 +1,25 @@
+<script setup>
+import { useRouter } from 'vue-router'
+import { api } from './api'
+import { session } from './session'
+
+const router = useRouter()
+async function logout() {
+  await api.logout().catch(() => {})
+  session.user = null
+  router.push('/login')
+}
+</script>
+
+<template>
+  <header class="topbar">
+    <RouterLink to="/tickets" class="brand">OneTicket</RouterLink>
+    <div v-if="session.user" class="who">
+      <span>{{ session.user.display_name || session.user.username }}</span>
+      <button class="link" @click="logout">Log out</button>
+    </div>
+  </header>
+  <main class="container">
+    <RouterView />
+  </main>
+</template>

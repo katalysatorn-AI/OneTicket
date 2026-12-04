@@ -1,0 +1,65 @@
+mod auth;
+mod config;
+mod db;
+mod error;
+mod tickets;
+mod users;
+
+use std::sync::Arc;
+
+use axum::{routing::get, Router};
+use tower_http::{
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
+use tracing_subscriber::EnvFilter;
+
+use crate::config::Config;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: sqlx::SqlitePool,
+    pub config: Arc<Config>,
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,tower_http=info")),
+        )
+        .init();
+
+    let config = Config::from_env()?;
+    let db = db::connect(&config.db_path).await?;
+    users::bootstrap_admin(&db, &config).await?;
+
+    let state = AppState { db, config: Arc::new(config) };
+
+    let api = Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .nest("/auth", auth::router())
+        .nest("/tickets", tickets::router())
+        .nest("/users", users::router());
+
+    // Serve the built Vue app; unknown paths fall back to index.html so the
+    // client-side router can handle deep links like /tickets/TICK00001.
+    let static_dir = &state.config.static_dir;
+    let spa = ServeDir::new(static_dir).fallback(ServeFile::new(format!("{static_dir}/index.html")));
+
+    let app = Router::new()
+        .nest("/api", api)
+        .fallback_service(spa)
+        .layer(TraceLayer::new_for_http())
+        .with_state(state.clone());
+
+    let addr = format!("0.0.0.0:{}", state.config.port);
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    tracing::info!("OneTicket listening on {addr}");
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
+    Ok(())
+}
