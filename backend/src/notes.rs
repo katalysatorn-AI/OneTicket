@@ -26,7 +26,8 @@ use crate::{
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Note {
     pub id: i64,
-    /// The author's display name or username; None if the account was deleted.
+    /// The author's display name or username, or e.g. "Health check" for a
+    /// note OneTicket wrote; None if the account was deleted.
     pub author: Option<String>,
     pub body: String,
     pub is_public: bool,
@@ -38,7 +39,7 @@ pub struct Note {
 }
 
 const SELECT: &str = "
-    SELECT n.id, COALESCE(u.display_name, u.username) AS author, n.body, n.is_public,
+    SELECT n.id, COALESCE(u.display_name, u.username, n.author_label) AS author, n.body, n.is_public,
            n.email_status, n.email_to, n.email_error, n.created_at
     FROM ticket_notes n
     LEFT JOIN users u ON u.id = n.author_id";
