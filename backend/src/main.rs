@@ -5,6 +5,7 @@ mod crypto;
 mod db;
 mod error;
 mod groups;
+mod images;
 mod monitors;
 mod notes;
 mod preferences;
@@ -62,6 +63,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/health", get(|| async { "ok" }))
         .nest("/auth", auth::router())
         .nest("/tickets", tickets::router())
+        .nest("/images", images::router())
         .nest("/contacts", contacts::router())
         .nest("/preferences", preferences::router())
         .nest("/users", users::router())

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
-    notes, AppState,
+    images, notes, AppState,
 };
 
 pub const PREFIX: &str = "TICK";
@@ -543,6 +543,7 @@ pub fn router() -> Router<AppState> {
         .route("/{id}", get(get_one).patch(update))
         .route("/{id}/parent", post(create_parent))
         .route("/{id}/notes", get(notes::list).post(notes::create))
+        .route("/{id}/images", images::upload_route())
 }
 
 #[cfg(test)]

@@ -53,7 +53,7 @@ async fn fetch(state: &AppState, id: i64) -> AppResult<Note> {
 }
 
 /// The ticket's database id, or 404 if it doesn't exist.
-async fn ticket_id(state: &AppState, s: &str) -> AppResult<i64> {
+pub(crate) async fn ticket_id(state: &AppState, s: &str) -> AppResult<i64> {
     let id = parse_id(s).ok_or(AppError::NotFound)?;
     let found: Option<i64> = sqlx::query_scalar("SELECT id FROM tickets WHERE id = ?")
         .bind(id)
