@@ -1,5 +1,5 @@
 //! Outgoing mail (SMTP). Admins configure the server in Settings; other parts
-//! of the app will call `send` once there's something to email about.
+//! of the app (such as public ticket notes) call `send`.
 
 use std::time::Duration;
 
@@ -10,7 +10,7 @@ use axum::{
     Json, Router,
 };
 use lettre::{
-    message::{header::ContentType, Mailbox},
+    message::{header::ContentType, Mailbox, MultiPart},
     transport::smtp::authentication::Credentials,
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
 };
@@ -47,7 +47,7 @@ impl TlsMode {
 
 /// The error and its causes, skipping causes the outer message already repeats
 /// (lettre includes its source in its own message).
-fn error_chain(e: &anyhow::Error) -> String {
+pub fn error_chain(e: &anyhow::Error) -> String {
     let mut out = String::new();
     for cause in e.chain() {
         let text = cause.to_string();
@@ -196,11 +196,13 @@ async fn put_settings(
     Ok(Json(load(&state.db).await?.into()))
 }
 
-/// An email to send. Plain text only for now.
+/// An email to send. `body` is the plain-text version; `html`, when given,
+/// is sent alongside it so mail clients can show whichever they prefer.
 pub struct Email {
     pub to: Mailbox,
     pub subject: String,
     pub body: String,
+    pub html: Option<String>,
 }
 
 fn transport(s: &SmtpSettings, password: Option<String>) -> anyhow::Result<AsyncSmtpTransport<Tokio1Executor>> {
@@ -223,18 +225,16 @@ async fn send_with(state: &AppState, s: &SmtpSettings, email: Email) -> anyhow::
     }
     let password = s.password_enc.as_deref().map(|p| state.secrets.decrypt(p)).transpose()?;
     let from = Mailbox::new(s.from_name.clone(), s.from_address.parse().context("invalid from address")?);
-    let msg = Message::builder()
-        .from(from)
-        .to(email.to)
-        .subject(email.subject)
-        .header(ContentType::TEXT_PLAIN)
-        .body(email.body)?;
+    let builder = Message::builder().from(from).to(email.to).subject(email.subject);
+    let msg = match email.html {
+        Some(html) => builder.multipart(MultiPart::alternative_plain_html(email.body, html))?,
+        None => builder.header(ContentType::TEXT_PLAIN).body(email.body)?,
+    };
     transport(s, password)?.send(msg).await?;
     Ok(())
 }
 
 /// Send an email using the configured server. Fails if SMTP isn't enabled.
-#[allow(dead_code)] // No callers yet: what OneTicket emails about is still to be decided.
 pub async fn send(state: &AppState, email: Email) -> anyhow::Result<()> {
     let s = load(&state.db).await.map_err(|e| anyhow::anyhow!("{e}"))?;
     if !s.enabled {
@@ -276,6 +276,7 @@ async fn send_test(
              Server: {}:{} ({})\n",
             me.username, s.host, s.port, s.tls_mode.label()
         ),
+        html: None,
     };
     send_with(&state, &s, email).await.map_err(|e| {
         let reason = error_chain(&e);

@@ -1,16 +1,17 @@
 <script setup>
 import { ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { api, STATUSES, statusLabel } from '../api'
-import ContactPicker from '../components/ContactPicker.vue'
+import Modal from '../components/Modal.vue'
+import TicketForm from '../components/TicketForm.vue'
 
+const router = useRouter()
 const tickets = ref([])
 const status = ref('')
 const topLevelOnly = ref(true)
 const error = ref('')
 const showNew = ref(false)
-const newTitle = ref('')
-const newDescription = ref('')
-const newContact = ref(null)
+const newError = ref('')
 
 async function load() {
   const params = {}
@@ -24,19 +25,14 @@ async function load() {
 }
 watch([status, topLevelOnly], load, { immediate: true })
 
-async function create() {
+async function create(fields) {
+  newError.value = ''
   try {
-    await api.createTicket({
-      title: newTitle.value,
-      description: newDescription.value,
-      contact_id: newContact.value?.id ?? null,
-    })
-    newTitle.value = newDescription.value = ''
-    newContact.value = null
+    const t = await api.createTicket(fields)
     showNew.value = false
-    load()
+    router.push(`/tickets/${t.id}`)
   } catch (e) {
-    error.value = e.message
+    newError.value = e.message
   }
 }
 </script>
@@ -44,15 +40,12 @@ async function create() {
 <template>
   <div class="row between">
     <h1>Tickets</h1>
-    <button @click="showNew = !showNew">{{ showNew ? 'Cancel' : 'New ticket' }}</button>
+    <button @click="showNew = true">New ticket</button>
   </div>
 
-  <form v-if="showNew" class="card stack" @submit.prevent="create">
-    <label>Title <input v-model="newTitle" required /></label>
-    <div class="field"><span>Affected user / caller</span><ContactPicker v-model="newContact" /></div>
-    <label>Description <textarea v-model="newDescription" rows="4" /></label>
-    <button>Create</button>
-  </form>
+  <Modal v-model:open="showNew" title="New ticket">
+    <TicketForm :error="newError" @submit="create" />
+  </Modal>
 
   <div class="row filters">
     <select v-model="status">
@@ -65,7 +58,7 @@ async function create() {
   <p v-if="error" class="error">{{ error }}</p>
   <table class="tickets">
     <thead>
-      <tr><th>ID</th><th>Title</th><th>Status</th><th>Caller</th><th>Assignee</th><th>Children</th></tr>
+      <tr><th>ID</th><th>Short description</th><th>Status</th><th>Contact</th><th>Assignee</th><th>Children</th></tr>
     </thead>
     <tbody>
       <tr v-for="t in tickets" :key="t.id">

@@ -1,43 +1,114 @@
 <script setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { api, STATUSES, statusLabel } from '../api'
 import ContactPicker from '../components/ContactPicker.vue'
+import Modal from '../components/Modal.vue'
+import TicketForm from '../components/TicketForm.vue'
 
 const props = defineProps({ id: String })
 const ticket = ref(null)
 const users = ref([])
 const error = ref('')
-const childTitle = ref('')
+
+// Short and long description are edited together and saved with one button.
+const title = ref('')
+const description = ref('')
+const saved = ref('')
+const dirty = computed(() => ticket.value && (title.value !== ticket.value.title || description.value !== ticket.value.description))
 
 async function load() {
   error.value = ''
   try {
     ticket.value = await api.ticket(props.id)
+    title.value = ticket.value.title
+    description.value = ticket.value.description
   } catch (e) {
     error.value = e.status === 404 ? `${props.id} not found` : e.message
   }
 }
-watch(() => props.id, load, { immediate: true })
 onMounted(async () => (users.value = await api.users().catch(() => [])))
 
 async function patch(fields) {
+  error.value = saved.value = ''
   try {
     await api.updateTicket(props.id, fields)
-    load()
+    await load()
+    return true
   } catch (e) {
     error.value = e.message
   }
 }
 
-async function addChild() {
+async function saveText() {
+  if (await patch({ title: title.value, description: description.value })) saved.value = 'Saved.'
+}
+
+// --- Notes ---
+const notes = ref([])
+const noteBody = ref('')
+const notePublic = ref(false)
+const noteError = ref('')
+const posting = ref(false)
+let pollTimer
+
+async function loadNotes() {
+  clearTimeout(pollTimer)
+  notes.value = await api.notes(props.id).catch(() => [])
+  // Public notes are emailed in the background; check back until they settle.
+  if (notes.value.some((n) => n.email_status === 'pending')) pollTimer = setTimeout(loadNotes, 2000)
+}
+onUnmounted(() => clearTimeout(pollTimer))
+
+async function addNote() {
+  noteError.value = ''
+  posting.value = true
   try {
-    await api.createTicket({ title: childTitle.value, parent_id: props.id })
-    childTitle.value = ''
-    load()
+    await api.addNote(props.id, { body: noteBody.value, is_public: notePublic.value })
+    noteBody.value = ''
+    notePublic.value = false
+    await loadNotes()
   } catch (e) {
-    error.value = e.message
+    noteError.value = e.message
+  } finally {
+    posting.value = false
   }
 }
+
+const EMAIL_LABELS = { pending: 'Sending email…', sent: 'Emailed', failed: 'Email failed', skipped: 'Not emailed' }
+
+// --- Child and parent tickets ---
+const tab = ref('children')
+const newRelated = ref(null) // 'child' | 'parent' while its modal is open
+const relatedError = ref('')
+// Nearest first: the direct parent, then its parent, and so on.
+const parents = computed(() => [...(ticket.value?.ancestors ?? [])].reverse())
+
+function openNew(kind) {
+  relatedError.value = ''
+  newRelated.value = kind
+}
+
+async function createRelated(fields) {
+  relatedError.value = ''
+  try {
+    if (newRelated.value === 'child') {
+      await api.createTicket({ ...fields, parent_id: props.id })
+      tab.value = 'children'
+    } else {
+      await api.createParent(props.id, fields)
+      tab.value = 'parents'
+    }
+    newRelated.value = null
+    await load()
+  } catch (e) {
+    relatedError.value = e.message
+  }
+}
+
+watch(() => props.id, () => {
+  load()
+  loadNotes()
+}, { immediate: true })
 </script>
 
 <template>
@@ -52,41 +123,133 @@ async function addChild() {
     </nav>
 
     <div class="card stack">
-      <h1><span class="mono muted">{{ ticket.id }}</span> {{ ticket.title }}</h1>
-      <div class="row">
-        <label class="inline">Status
-          <select :value="ticket.status" @change="patch({ status: $event.target.value })">
-            <option v-for="s in STATUSES" :key="s" :value="s">{{ statusLabel(s) }}</option>
-          </select>
-        </label>
-        <label class="inline">Assignee
-          <select :value="ticket.assignee_id ?? ''" @change="patch({ assignee_id: $event.target.value ? Number($event.target.value) : null })">
-            <option value="">Unassigned</option>
-            <option v-for="u in users.filter((u) => u.is_active || u.id === ticket.assignee_id)" :key="u.id" :value="u.id">{{ u.display_name || u.username }}</option>
-          </select>
-        </label>
+      <div class="row between">
+        <h1 class="mono ticket-id">{{ ticket.id }}</h1>
+        <div class="row">
+          <label class="inline">Status
+            <select :value="ticket.status" @change="patch({ status: $event.target.value })">
+              <option v-for="s in STATUSES" :key="s" :value="s">{{ statusLabel(s) }}</option>
+            </select>
+          </label>
+          <label class="inline">Assignee
+            <select :value="ticket.assignee_id ?? ''" @change="patch({ assignee_id: $event.target.value ? Number($event.target.value) : null })">
+              <option value="">Unassigned</option>
+              <option v-for="u in users.filter((u) => u.is_active || u.id === ticket.assignee_id)" :key="u.id" :value="u.id">{{ u.display_name || u.username }}</option>
+            </select>
+          </label>
+        </div>
       </div>
+      <form class="stack" @submit.prevent="saveText">
+        <label>Short description <input v-model="title" required maxlength="200" /></label>
+        <label>Long description <textarea v-model="description" rows="6" placeholder="Details, steps to reproduce, impact…" /></label>
+        <div class="row">
+          <button :disabled="!dirty">Save</button>
+          <button v-if="dirty" type="button" class="link" @click="title = ticket.title; description = ticket.description">Discard changes</button>
+          <span v-if="saved && !dirty" class="ok small">{{ saved }}</span>
+        </div>
+      </form>
       <div class="field">
-        <span>Affected user / caller</span>
+        <span>Contact (affected user / caller)</span>
         <ContactPicker :model-value="ticket.contact" @update:model-value="patch({ contact_id: $event?.id ?? null })" />
       </div>
-      <p class="description">{{ ticket.description || 'No description.' }}</p>
       <p class="muted small">Opened by {{ ticket.created_by || 'a deleted user' }} · {{ ticket.created_at }} · updated {{ ticket.updated_at }}</p>
     </div>
 
-    <h2>Cascaded tickets</h2>
-    <ul class="children">
-      <li v-for="c in ticket.children" :key="c.id">
-        <RouterLink :to="`/tickets/${c.id}`" class="mono">{{ c.id }}</RouterLink>
-        {{ c.title }}
-        <span :class="['badge', c.status]">{{ statusLabel(c.status) }}</span>
-        <span v-if="c.child_count" class="muted small">+{{ c.child_count }}</span>
-      </li>
-      <li v-if="!ticket.children.length" class="muted">None yet.</li>
-    </ul>
-    <form class="row" @submit.prevent="addChild">
-      <input v-model="childTitle" placeholder="Cascade a new ticket from this one…" required />
-      <button>Add</button>
-    </form>
+    <div class="card stack">
+      <h2 class="card-title">Notes</h2>
+      <ul class="notes">
+        <li v-for="n in notes" :key="n.id" :class="{ public: n.is_public }">
+          <div class="row small">
+            <strong>{{ n.author || 'Deleted user' }}</strong>
+            <span class="muted">{{ n.created_at }}</span>
+            <span :class="['badge', n.is_public ? 'public' : 'internal']">{{ n.is_public ? 'Public' : 'Internal' }}</span>
+            <span v-if="n.email_status" :class="['email-status', n.email_status]">
+              {{ EMAIL_LABELS[n.email_status] }}<template v-if="n.email_to && n.email_status !== 'skipped'"> to {{ n.email_to }}</template><template v-if="n.email_error">: {{ n.email_error }}</template>
+            </span>
+          </div>
+          <p class="description">{{ n.body }}</p>
+        </li>
+        <li v-if="!notes.length" class="muted">No notes yet.</li>
+      </ul>
+      <form class="stack" @submit.prevent="addNote">
+        <textarea v-model="noteBody" rows="4" required placeholder="Add a note…" />
+        <div class="row between">
+          <label class="inline">
+            <input type="checkbox" v-model="notePublic" /> Public note
+            <span class="hint">
+              <template v-if="!ticket.contact">(no contact on this ticket, so it won't be emailed)</template>
+              <template v-else-if="!ticket.contact.email">({{ ticket.contact.name }} has no email address, so it won't be emailed)</template>
+              <template v-else>(emails {{ ticket.contact.name }} at {{ ticket.contact.email }})</template>
+            </span>
+          </label>
+          <button :disabled="posting">{{ notePublic ? 'Add and email' : 'Add note' }}</button>
+        </div>
+        <p v-if="noteError" class="error small">{{ noteError }}</p>
+      </form>
+    </div>
+
+    <div class="card stack related">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" :aria-selected="tab === 'children'" :class="{ active: tab === 'children' }" @click="tab = 'children'">
+          Child tickets <span class="count">{{ ticket.children.length }}</span>
+        </button>
+        <button type="button" role="tab" :aria-selected="tab === 'parents'" :class="{ active: tab === 'parents' }" @click="tab = 'parents'">
+          Parent tickets <span class="count">{{ parents.length }}</span>
+        </button>
+      </div>
+
+      <template v-if="tab === 'children'">
+        <div class="rules">
+          <label class="inline">
+            <input type="checkbox" :checked="ticket.resolve_children"
+                   @change="patch({ resolve_children: $event.target.checked })" />
+            When this ticket is resolved, resolve its child tickets
+          </label>
+          <label class="inline">
+            <input type="checkbox" :checked="ticket.resolve_when_children_done"
+                   @change="patch({ resolve_when_children_done: $event.target.checked })" />
+            When all child tickets are resolved or closed, resolve this ticket
+          </label>
+        </div>
+        <ul class="children">
+          <li v-for="c in ticket.children" :key="c.id">
+            <RouterLink :to="`/tickets/${c.id}`" class="mono">{{ c.id }}</RouterLink>
+            {{ c.title }}
+            <span :class="['badge', c.status]">{{ statusLabel(c.status) }}</span>
+            <span v-if="c.child_count" class="muted small">+{{ c.child_count }}</span>
+          </li>
+          <li v-if="!ticket.children.length" class="muted">No child tickets.</li>
+        </ul>
+        <div><button type="button" @click="openNew('child')">Open new child ticket</button></div>
+      </template>
+
+      <template v-else>
+        <ul class="children">
+          <li v-for="(p, i) in parents" :key="p.id">
+            <RouterLink :to="`/tickets/${p.id}`" class="mono">{{ p.id }}</RouterLink>
+            {{ p.title }}
+            <span :class="['badge', p.status]">{{ statusLabel(p.status) }}</span>
+            <span class="muted small">{{ i === 0 ? 'direct parent' : `${i + 1} levels up` }}</span>
+          </li>
+          <li v-if="!parents.length" class="muted">This is a top-level ticket.</li>
+        </ul>
+        <p v-if="parents.length && (parents[0].resolve_children || parents[0].resolve_when_children_done)" class="muted small rules">
+          <template v-if="parents[0].resolve_children">Resolving {{ parents[0].id }} also resolves this ticket. </template>
+          <template v-if="parents[0].resolve_when_children_done">{{ parents[0].id }} is resolved once all its child tickets, including this one, are resolved or closed.</template>
+        </p>
+        <div><button type="button" @click="openNew('parent')">Open new parent ticket</button></div>
+      </template>
+    </div>
+
+    <Modal :open="!!newRelated" @update:open="(v) => { if (!v) newRelated = null }"
+           :title="newRelated === 'parent' ? `New parent of ${ticket.id}` : `New child of ${ticket.id}`">
+      <p v-if="newRelated === 'parent' && parents.length" class="muted small" style="margin:0">
+        {{ ticket.id }} is currently under {{ parents[0].id }}. The new ticket goes between them:
+        {{ parents[0].id }} › new ticket › {{ ticket.id }}.
+      </p>
+      <TicketForm :contact="ticket.contact" :error="relatedError"
+                  :submit-label="newRelated === 'parent' ? 'Create parent' : 'Create child'"
+                  @submit="createRelated" />
+    </Modal>
   </template>
 </template>

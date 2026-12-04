@@ -66,6 +66,27 @@ code.copy { display: block; padding: 8px; background: var(--bg); border: 1px sol
 td.actions { display: flex; gap: 12px; justify-content: flex-end; align-items: center; }
 button.link.danger-text { color: var(--danger); }
 .picker-results { list-style: none; margin: 4px 0 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
-.picker-results li { padding: 6px 0; display: flex; gap: 8px; align-items: center; }
+.picker-results li { padding: 6px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .picker-results li + li { border-top: 1px solid var(--border); }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+dialog.modal { border: 1px solid var(--border); border-radius: 8px; padding: 0; width: min(520px, calc(100vw - 32px)); background: var(--card); color: var(--fg); }
+dialog.modal::backdrop { background: rgb(0 0 0 / .4); }
+.modal-body { padding: 20px; }
+.modal-title { margin: 0; font-size: 18px; }
+.ticket-id { margin: 0; font-size: 22px; }
+.card-title { margin: 0; font-size: 18px; }
+.notes { list-style: none; padding: 0; margin: 0; }
+.notes li { padding: 10px 0 10px 12px; border-left: 3px solid var(--border); margin-bottom: 8px; }
+.notes li.public { border-left-color: var(--accent); }
+.notes li .description { margin: 6px 0 0; }
+.badge.public { background: #dbe8ff; color: #1d4ea8; }
+.badge.internal { background: var(--border); color: var(--muted); }
+.email-status { color: var(--muted); }
+.email-status.sent { color: #17803d; }
+.email-status.failed { color: var(--danger); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+.tabs button { background: none; color: var(--muted); border-radius: 6px 6px 0 0; border-bottom: 2px solid transparent; }
+.tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs .count { font-size: 12px; padding: 0 6px; border-radius: 999px; background: var(--border); color: var(--fg); }
+.related .children { margin: 0; }
+.rules { display: flex; flex-direction: column; gap: 6px; margin: 0; }

@@ -1,0 +1,343 @@
+//! Notes on a ticket. Internal notes are for resolvers only. Public notes are
+//! also emailed to the ticket's contact (the affected user / caller), wrapped
+//! in the greeting and signature admins set in Settings.
+//!
+//! Sending never blocks saving: the note is stored first, the email goes out
+//! in the background, and the note records whether it was sent, failed or
+//! skipped (and why), so the UI can show it.
+
+use axum::{
+    extract::{Path, State},
+    routing::get,
+    Json, Router,
+};
+use lettre::message::Mailbox;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    auth::CurrentUser,
+    error::{AppError, AppResult},
+    smtp,
+    tickets::{format_id, parse_id},
+    users::require_admin,
+    AppState,
+};
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Note {
+    pub id: i64,
+    /// The author's display name or username; None if the account was deleted.
+    pub author: Option<String>,
+    pub body: String,
+    pub is_public: bool,
+    /// None for internal notes; otherwise pending, sent, failed or skipped.
+    pub email_status: Option<String>,
+    pub email_to: Option<String>,
+    pub email_error: Option<String>,
+    pub created_at: String,
+}
+
+const SELECT: &str = "
+    SELECT n.id, COALESCE(u.display_name, u.username) AS author, n.body, n.is_public,
+           n.email_status, n.email_to, n.email_error, n.created_at
+    FROM ticket_notes n
+    LEFT JOIN users u ON u.id = n.author_id";
+
+async fn fetch(state: &AppState, id: i64) -> AppResult<Note> {
+    sqlx::query_as(&format!("{SELECT} WHERE n.id = ?"))
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)
+}
+
+/// The ticket's database id, or 404 if it doesn't exist.
+async fn ticket_id(state: &AppState, s: &str) -> AppResult<i64> {
+    let id = parse_id(s).ok_or(AppError::NotFound)?;
+    let found: Option<i64> = sqlx::query_scalar("SELECT id FROM tickets WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?;
+    found.ok_or(AppError::NotFound)
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    _u: CurrentUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Vec<Note>>> {
+    let id = ticket_id(&state, &id).await?;
+    let notes = sqlx::query_as(&format!("{SELECT} WHERE n.ticket_id = ? ORDER BY n.id"))
+        .bind(id)
+        .fetch_all(&state.db)
+        .await?;
+    Ok(Json(notes))
+}
+
+#[derive(Deserialize)]
+pub struct NewNote {
+    pub body: String,
+    #[serde(default)]
+    pub is_public: bool,
+}
+
+/// Who a public note on this ticket would go to, and its subject line.
+/// Err holds the reason it can't be sent, which is recorded on the note.
+struct Recipient {
+    name: String,
+    mailbox: Mailbox,
+    subject: String,
+}
+
+async fn recipient(state: &AppState, ticket_id: i64) -> AppResult<Result<Recipient, (Option<String>, String)>> {
+    let row: (String, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT t.title, c.name, c.email FROM tickets t
+         LEFT JOIN contacts c ON c.id = t.contact_id WHERE t.id = ?",
+    )
+    .bind(ticket_id)
+    .fetch_one(&state.db)
+    .await?;
+    let (title, name, email) = row;
+    let Some(name) = name else {
+        return Ok(Err((None, "the ticket has no contact".into())));
+    };
+    let Some(email) = email else {
+        return Ok(Err((None, format!("{name} has no email address"))));
+    };
+    let Ok(addr) = email.parse::<lettre::Address>() else {
+        return Ok(Err((Some(email.clone()), format!("'{email}' is not a valid email address"))));
+    };
+    if !smtp::load(&state.db).await?.enabled {
+        return Ok(Err((Some(email), "sending email is turned off in Settings".into())));
+    }
+    Ok(Ok(Recipient {
+        mailbox: Mailbox::new(Some(name.clone()), addr),
+        name,
+        subject: format!("Update on {}: {}", format_id(ticket_id), title),
+    }))
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<String>,
+    Json(req): Json<NewNote>,
+) -> AppResult<Json<Note>> {
+    let tid = ticket_id(&state, &id).await?;
+    let body = req.body.trim();
+    if body.is_empty() {
+        return Err(AppError::BadRequest("the note is empty".into()));
+    }
+
+    // Work out the email first so the note is stored with its starting status.
+    let (status, to, error, send) = if !req.is_public {
+        (None, None, None, None)
+    } else {
+        match recipient(&state, tid).await? {
+            Ok(r) => (Some("pending"), Some(r.mailbox.email.to_string()), None, Some(r)),
+            Err((to, why)) => (Some("skipped"), to, Some(why), None),
+        }
+    };
+
+    let mut tx = state.db.begin().await?;
+    let note_id = sqlx::query(
+        "INSERT INTO ticket_notes (ticket_id, author_id, body, is_public, email_status, email_to, email_error)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(tid)
+    .bind(me.id)
+    .bind(body)
+    .bind(req.is_public)
+    .bind(status)
+    .bind(&to)
+    .bind(&error)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    sqlx::query("UPDATE tickets SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+        .bind(tid)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    if let Some(r) = send {
+        let state = state.clone();
+        let body = body.to_string();
+        tokio::spawn(async move { deliver(state, note_id, tid, r, body).await });
+    }
+    Ok(Json(fetch(&state, note_id).await?))
+}
+
+/// Sends a public note and records the outcome on it.
+async fn deliver(state: AppState, note_id: i64, ticket_id: i64, r: Recipient, body: String) {
+    let outcome = async {
+        let s = load_settings(&state.db).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+        let greeting = s.greeting.replace("{name}", &r.name);
+        let email = smtp::Email {
+            to: r.mailbox,
+            subject: r.subject,
+            body: plain_email(&greeting, &body, &s.signature, ticket_id),
+            html: Some(html_email(&greeting, &body, &s.signature, ticket_id)),
+        };
+        smtp::send(&state, email).await
+    }
+    .await;
+
+    let (status, error) = match outcome {
+        Ok(()) => ("sent", None),
+        Err(e) => {
+            let reason = smtp::error_chain(&e);
+            tracing::warn!(note_id, "public note email failed: {reason}");
+            ("failed", Some(reason))
+        }
+    };
+    let saved = sqlx::query("UPDATE ticket_notes SET email_status = ?, email_error = ? WHERE id = ?")
+        .bind(status)
+        .bind(error)
+        .bind(note_id)
+        .execute(&state.db)
+        .await;
+    if let Err(e) = saved {
+        tracing::error!(note_id, "could not record email status: {e}");
+    }
+}
+
+/// A send still `pending` at startup was cut off by a restart; it will never
+/// finish, so mark it failed rather than leave the UI waiting on it.
+pub async fn fail_interrupted_sends(db: &sqlx::SqlitePool) -> anyhow::Result<()> {
+    let n = sqlx::query(
+        "UPDATE ticket_notes SET email_status = 'failed',
+            email_error = 'OneTicket restarted before the email was sent'
+         WHERE email_status = 'pending'",
+    )
+    .execute(db)
+    .await?
+    .rows_affected();
+    if n > 0 {
+        tracing::warn!("marked {n} interrupted public note email(s) as failed");
+    }
+    Ok(())
+}
+
+fn plain_email(greeting: &str, body: &str, signature: &str, ticket_id: i64) -> String {
+    format!("{greeting}\n\n{body}\n\n{signature}\n\n--\nReference: {}\n", format_id(ticket_id))
+}
+
+/// Escapes text for HTML element content and attribute values.
+pub fn escape_html(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Escaped text as HTML paragraphs: blank lines split paragraphs and single
+/// line breaks become <br>.
+fn paragraphs(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    text.split("\n\n")
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| format!("<p style=\"margin:0 0 16px\">{}</p>", escape_html(p).replace('\n', "<br>\n")))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn html_email(greeting: &str, body: &str, signature: &str, ticket_id: i64) -> String {
+    format!(
+        r#"<!doctype html>
+<html><body style="margin:0;padding:24px;background:#f6f7f9;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.5;color:#1d2330">
+<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e3e6eb;border-radius:8px;padding:28px">
+{greeting}
+{body}
+<div style="margin-top:24px;color:#4b5563">{signature}</div>
+</div>
+<p style="max-width:600px;margin:12px auto 0;font-size:12px;color:#6b7280;text-align:center">Reference: {id}</p>
+</body></html>
+"#,
+        greeting = paragraphs(greeting),
+        body = paragraphs(body),
+        signature = escape_html(signature.trim()).replace('\n', "<br>\n"),
+        id = format_id(ticket_id),
+    )
+}
+
+// --- Settings: the greeting and signature ---
+
+#[derive(Serialize, Deserialize, sqlx::FromRow)]
+pub struct NoteEmailSettings {
+    pub greeting: String,
+    pub signature: String,
+}
+
+async fn load_settings(db: &sqlx::SqlitePool) -> AppResult<NoteEmailSettings> {
+    Ok(sqlx::query_as("SELECT greeting, signature FROM note_email_settings WHERE id = 1")
+        .fetch_one(db)
+        .await?)
+}
+
+async fn get_settings(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<NoteEmailSettings>> {
+    require_admin(&me)?;
+    Ok(Json(load_settings(&state.db).await?))
+}
+
+async fn put_settings(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(req): Json<NoteEmailSettings>,
+) -> AppResult<Json<NoteEmailSettings>> {
+    require_admin(&me)?;
+    sqlx::query(
+        "UPDATE note_email_settings SET greeting = ?, signature = ?,
+            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = 1",
+    )
+    .bind(req.greeting.trim())
+    .bind(req.signature.trim())
+    .execute(&state.db)
+    .await?;
+    Ok(Json(load_settings(&state.db).await?))
+}
+
+/// Mounted at /api/note-email (admin).
+pub fn settings_router() -> Router<AppState> {
+    Router::new().route("/", get(get_settings).put(put_settings))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_html() {
+        assert_eq!(escape_html(r#"<b>"Tom" & 'Jo'</b>"#), "&lt;b&gt;&quot;Tom&quot; &amp; &#39;Jo&#39;&lt;/b&gt;");
+    }
+
+    #[test]
+    fn note_markup_is_escaped_in_html_email() {
+        let html = html_email("Hello <Ann>,", "<script>alert(1)</script>\nline two\n\nnext", "Bye", 7);
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;<br>\nline two</p>"));
+        assert!(html.contains(">next</p>"));
+        assert!(html.contains("Hello &lt;Ann&gt;,"));
+        assert!(html.contains("Reference: TICK00007"));
+    }
+
+    #[test]
+    fn plain_email_has_greeting_body_and_signature() {
+        assert_eq!(
+            plain_email("Hi Ann,", "Fixed.", "Cheers", 3),
+            "Hi Ann,\n\nFixed.\n\nCheers\n\n--\nReference: TICK00003\n"
+        );
+    }
+}
