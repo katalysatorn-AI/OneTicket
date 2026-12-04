@@ -2,7 +2,8 @@
 
 A simple ticketing system built around **cascading tickets**. There is only one
 ticket type: any ticket can spawn child tickets, which can spawn their own, to
-any depth. Ticket IDs look like `TICK00001`.
+any depth. Ticket IDs look like `TICK00001`: at least five digits, always with
+at least one leading zero (`TICK012345` past `TICK09999`).
 
 - **Backend:** Rust (axum, sqlx, SQLite, argon2id password hashing)
 - **Frontend:** Vue 3 + Vite, served by the backend
