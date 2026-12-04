@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
-    smtp::error_chain,
     tickets::{self, format_id},
     users::require_admin,
     AppState,
@@ -180,7 +179,7 @@ async fn probe(http: &reqwest::Client, m: &Monitor) -> Outcome {
             ms,
             error: Some(format!("no response within {} s", m.timeout_secs)),
         },
-        Err(e) => Outcome { ok: false, status: None, ms, error: Some(error_chain(&anyhow::Error::from(e))) },
+        Err(e) => Outcome { ok: false, status: None, ms, error: Some(describe(&e)) },
         Ok(r) => {
             let code = r.status().as_u16() as i64;
             let ok = match m.expected_status {
@@ -193,6 +192,23 @@ async fn probe(http: &reqwest::Client, m: &Monitor) -> Outcome {
             });
             Outcome { ok, status: Some(code), ms, error }
         }
+    }
+}
+
+/// A short reason for a failed request. reqwest's own message repeats the URL
+/// and wraps the real cause in several layers, so use the innermost cause.
+fn describe(e: &reqwest::Error) -> String {
+    let mut root: &dyn std::error::Error = e;
+    while let Some(next) = root.source() {
+        root = next;
+    }
+    let cause = root.to_string();
+    if e.is_connect() {
+        format!("could not connect: {cause}")
+    } else if e.is_redirect() {
+        format!("too many redirects: {cause}")
+    } else {
+        cause
     }
 }
 
@@ -382,6 +398,7 @@ async fn list(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> Ap
 #[derive(Deserialize)]
 pub struct NewMonitors {
     /// One or more URLs; each becomes its own monitor with these settings.
+    /// An entry may hold several URLs separated by spaces or newlines.
     pub urls: Vec<String>,
     #[serde(flatten)]
     pub settings: Settings,
@@ -403,8 +420,8 @@ async fn create(
     let urls: Vec<url::Url> = req
         .urls
         .iter()
-        .filter(|u| !u.trim().is_empty())
-        .map(|u| parse_url(u))
+        .flat_map(|u| u.split_whitespace()) // also accept one pasted block
+        .map(parse_url)
         .collect::<AppResult<_>>()?;
     if urls.is_empty() {
         return Err(AppError::BadRequest("paste at least one URL".into()));
