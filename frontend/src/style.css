@@ -69,3 +69,7 @@ button.link.danger-text { color: var(--danger); }
 .picker-results li { padding: 6px 0; display: flex; gap: 8px; align-items: center; }
 .picker-results li + li { border-top: 1px solid var(--border); }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+dialog.modal { border: 1px solid var(--border); border-radius: 8px; padding: 0; width: min(520px, calc(100vw - 32px)); background: var(--card); color: var(--fg); }
+dialog.modal::backdrop { background: rgb(0 0 0 / .4); }
+.modal-body { padding: 20px; }
+.modal-title { margin: 0; font-size: 18px; }
