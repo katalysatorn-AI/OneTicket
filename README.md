@@ -28,6 +28,7 @@ the admin from `.env`. The admin is only created when the database has no users.
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | – | Initial admin, first start only |
 | `COOKIE_SECURE` | `true` | Keep `true` behind HTTPS; `false` only for plain-HTTP local testing |
 | `SESSION_DAYS` | `30` | Login session lifetime |
+| `PUBLIC_URL` | – | Public address, used for the OIDC callback URL |
 | `RUST_LOG` | `info` | Log level |
 
 ### Reverse proxy
@@ -43,25 +44,80 @@ tickets.example.com {
 
 ## Authentication
 
-Auth is pluggable (`backend/src/auth/`):
+Auth is pluggable (`backend/src/auth/`). Every sign-in method ends by calling
+`session::start(user_id)`, which sets an HttpOnly session cookie, so the rest
+of the app only ever sees a logged-in user.
 
-- `session.rs` is provider-agnostic: any provider finishes by calling
-  `session::start(user_id)`, which sets an HttpOnly session cookie.
-- `local.rs` is username + password. Passwords are hashed with argon2id and a
-  random per-user salt (stored in the PHC string in `users.password_hash`).
-- `GET /api/auth/providers` tells the login page which methods to show.
-  Password providers render a form, redirect providers render a button.
+- **Local** (`local.rs`): username + password, hashed with argon2id and a
+  random per-user salt. Users created through SSO have no password unless an
+  admin sets one.
+- **OIDC** (`oidc.rs`): any OpenID Connect provider (PocketID, Authentik,
+  Keycloak, Entra ID…), configured under **Settings → OIDC providers**.
 
-OIDC (e.g. PocketID) will be added as `oidc.rs`, matching users on
-`users.auth_provider` + `users.external_subject`, which already exist in the schema.
+### Setting up PocketID (or any OIDC provider)
+
+1. Set `PUBLIC_URL` in `.env` to the address users reach OneTicket on, e.g.
+   `https://tickets.example.com`, and restart.
+2. In OneTicket, **Settings → OIDC providers → Add provider**. Enter a name,
+   the issuer URL (PocketID: its base URL, e.g. `https://id.example.com`),
+   and save. Copy the **callback URL** it shows.
+3. In PocketID, create an OIDC client with that callback URL. Copy its
+   client ID and secret back into OneTicket and save. **Test connection**
+   checks the issuer.
+4. Optional: in **Settings → Groups**, open a group and add an OIDC mapping,
+   e.g. PocketID group `oneticket-admins` → Administrators.
+
+Defaults: scopes `openid email profile groups`, groups claim `groups`. For
+Keycloak-style roles use a dotted path such as `realm_access.roles`.
+
+### How an OIDC sign-in works
+
+1. The login button goes to `/api/auth/oidc/<slug>/login`. OneTicket reads
+   the provider's `/.well-known/openid-configuration`, stores a single-use
+   `state`, a `nonce` and a PKCE verifier, and redirects to the provider.
+2. The provider sends the browser back to `/api/auth/oidc/<slug>/callback`
+   with a code. OneTicket checks the `state` (single use, 10 minutes), then
+   swaps the code for tokens server to server, using the client secret and
+   PKCE verifier.
+3. It verifies the ID token: signature against the provider's published
+   keys (JWKS), issuer, audience (your client ID), expiry and nonce. Missing
+   claims such as groups are filled from the userinfo endpoint.
+4. It finds the OneTicket user, in this order:
+   - a user already linked to this provider + subject (`sub`);
+   - **adoption**: if allowed for the provider, the one existing user whose
+     email matches, *only if the provider says `email_verified` is true*.
+     The identity is then linked, so later sign-ins use `sub`, not email;
+   - **auto-create**: if allowed, a new SSO-only user, named from
+     `preferred_username` (or the email) with a number added if taken.
+5. Group mappings for that provider are applied: the user is added to
+   mapped groups they have at the provider and removed from ones they've
+   lost. Memberships added by hand are never removed, and a sync never
+   removes the last administrator.
+6. A normal session starts and the user lands where they were going.
+
+**Adoption trade-off:** anyone who controls an email at the provider gets
+the OneTicket account with that email. That's why it requires
+`email_verified`, and why it can be turned off per provider. With adoption
+off, an SSO sign-in whose email already belongs to an account is refused
+rather than creating a duplicate. Keep it on only for providers you control,
+such as your own PocketID.
+
+## Permissions
+
+Admin rights come from groups. Members of any group marked **Members are
+administrators** are admins; the built-in **Administrators** group always is
+and can't be deleted. OneTicket refuses any change (removing a member,
+disabling or deleting a user, deleting a provider) that would leave no active
+administrator.
 
 ## Settings
 
 `/settings` in the UI:
 
 - **My profile** (everyone): name, email, job title, department, phone, and change your own password.
-- **Users** (admins): add users, edit their profile, make them admin, disable them (they keep their ticket history but can't sign in), and reset their password. Resetting a password signs that user out everywhere.
-- **Groups** (admins): create, rename and delete groups and manage members.
+- **Users** (admins): add users (with or without a password), edit profiles, manage their groups, disable or delete them, reset or remove passwords, and unlink SSO identities. Deleted users' tickets stay, with no creator or assignee.
+- **Groups** (admins): create, rename and delete groups, manage members, mark a group as granting admin, and map OIDC groups to it.
+- **OIDC providers** (admins): add and configure single sign-on providers.
 
 ## API
 
