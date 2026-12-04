@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import ContactPicker from './ContactPicker.vue'
+import MarkdownEditor from './MarkdownEditor.vue'
 
 // The fields every new ticket starts with. Emits `submit` with
 // { title, description, contact_id }; the page decides where it goes
@@ -24,7 +25,7 @@ function submit() {
 <template>
   <form class="stack" @submit.prevent="submit">
     <label>Short description <input v-model="title" required maxlength="200" /></label>
-    <label>Long description <textarea v-model="description" rows="5" /></label>
+    <div class="field"><span>Long description</span><MarkdownEditor v-model="description" :rows="5" /></div>
     <div class="field"><span>Contact (affected user / caller)</span><ContactPicker v-model="contact" /></div>
     <p v-if="error" class="error small">{{ error }}</p>
     <div><button>{{ submitLabel }}</button></div>
