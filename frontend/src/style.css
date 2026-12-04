@@ -82,7 +82,22 @@ dialog.modal::backdrop { background: rgb(0 0 0 / .4); }
 .notes { list-style: none; padding: 0; margin: 0; }
 .notes li { padding: 10px 0 10px 12px; border-left: 3px solid var(--border); margin-bottom: 8px; }
 .notes li.public { border-left-color: var(--accent); }
-.notes li .description { margin: 6px 0 0; }
+.notes li .note-body { margin: 6px 0 0; }
+.md-editor { display: flex; flex-direction: column; gap: 6px; }
+.md-editor .tabs button { padding: 4px 10px; }
+.md-editor .hint { margin: 0; }
+.md-preview { min-height: 90px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; }
+.markdown { overflow-wrap: anywhere; }
+.markdown > :first-child, .markdown > div > :first-child { margin-top: 0; }
+.markdown > :last-child, .markdown > div > :last-child { margin-bottom: 0; }
+.markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote, .markdown table { margin: 0 0 10px; }
+.markdown img { max-width: 100%; height: auto; border-radius: 4px; border: 1px solid var(--border); }
+.markdown code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; padding: 1px 4px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); }
+.markdown pre { padding: 10px; overflow-x: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+.markdown pre code { padding: 0; border: 0; background: none; }
+.markdown blockquote { padding-left: 12px; border-left: 3px solid var(--border); color: var(--muted); }
+.markdown table { border-collapse: collapse; }
+.markdown th, .markdown td { border: 1px solid var(--border); padding: 4px 8px; }
 .badge.public { background: #dbe8ff; color: #1d4ea8; }
 .badge.internal { background: var(--border); color: var(--muted); }
 .email-status { color: var(--muted); }
