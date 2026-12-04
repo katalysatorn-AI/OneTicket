@@ -64,6 +64,11 @@ export const api = {
   addNote: (id, note) => request('POST', `/tickets/${id}/notes`, note),
   noteEmail: () => request('GET', '/note-email'),
   updateNoteEmail: (s) => request('PUT', '/note-email', s),
+  monitors: () => request('GET', '/monitors'),
+  createMonitors: (m) => request('POST', '/monitors', m),
+  updateMonitor: (id, m) => request('PATCH', `/monitors/${id}`, m),
+  deleteMonitor: (id) => request('DELETE', `/monitors/${id}`),
+  checkMonitor: (id) => request('POST', `/monitors/${id}/check`),
 }
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'resolved', 'closed']
