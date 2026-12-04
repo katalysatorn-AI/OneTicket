@@ -43,3 +43,18 @@ table.tickets { width: 100%; border-collapse: collapse; background: var(--card);
 .badge.blocked { background: #fde0dc; color: #9b2c1f; }
 .badge.resolved { background: #d9f5e3; color: #17663a; }
 .badge.closed { background: #e5e7eb; color: #4b5563; }
+.who a { color: var(--fg); }
+.who a.router-link-active { color: var(--accent); }
+.settings { display: grid; grid-template-columns: 180px 1fr; gap: 24px; align-items: start; }
+.side { display: flex; flex-direction: column; gap: 4px; }
+.side a { padding: 8px 12px; border-radius: 6px; color: var(--fg); }
+.side a.router-link-active { background: var(--card); border: 1px solid var(--border); color: var(--accent); }
+.pane h2 { margin-top: 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ok { color: #17803d; }
+button.danger { background: var(--danger); }
+tr.inactive td { opacity: .55; }
+@media (max-width: 640px) {
+  .settings, .grid2 { grid-template-columns: 1fr; }
+  .side { flex-direction: row; flex-wrap: wrap; }
+}

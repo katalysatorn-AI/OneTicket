@@ -55,6 +55,14 @@ Auth is pluggable (`backend/src/auth/`):
 OIDC (e.g. PocketID) will be added as `oidc.rs`, matching users on
 `users.auth_provider` + `users.external_subject`, which already exist in the schema.
 
+## Settings
+
+`/settings` in the UI:
+
+- **My profile** (everyone): name, email, job title, department, phone, and change your own password.
+- **Users** (admins): add users, edit their profile, make them admin, disable them (they keep their ticket history but can't sign in), and reset their password. Resetting a password signs that user out everywhere.
+- **Groups** (admins): create, rename and delete groups and manage members.
+
 ## API
 
 | Method | Path | Notes |
@@ -65,6 +73,11 @@ OIDC (e.g. PocketID) will be added as `oidc.rs`, matching users on
 | POST | `/api/auth/logout` | |
 | GET | `/api/auth/me` | Current user |
 | GET / POST | `/api/users` | List users / create user (admin) |
+| GET / PATCH | `/api/users/{id}` | User with groups / update profile (self or admin); `is_admin`, `is_active` admin only |
+| PUT | `/api/users/{id}/password` | `{new_password, current_password?}`; current password required for your own, admins can reset anyone's |
+| GET / POST | `/api/groups` | List groups / create (admin) |
+| GET / PATCH / DELETE | `/api/groups/{id}` | Group with members / rename / delete (admin) |
+| PUT / DELETE | `/api/groups/{id}/members/{user_id}` | Add / remove member (admin) |
 | GET | `/api/tickets?status=&parent=` | `parent=none` for top-level, or a ticket ID for its children |
 | POST | `/api/tickets` | `{title, description?, parent_id?, assignee_id?}` |
 | GET | `/api/tickets/TICK00001` | Ticket plus `ancestors` and `children` |

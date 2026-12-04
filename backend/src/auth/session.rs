@@ -61,8 +61,8 @@ impl FromRequestParts<AppState> for CurrentUser {
         let jar = CookieJar::from_headers(&parts.headers);
         let token = jar.get(COOKIE_NAME).ok_or(AppError::Unauthorized)?.value().to_string();
         let user_id: Option<i64> = sqlx::query_scalar(
-            "SELECT user_id FROM sessions
-             WHERE token = ? AND expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            "SELECT s.user_id FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.token = ? AND u.is_active = 1 AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
         )
         .bind(&token)
         .fetch_optional(&state.db)

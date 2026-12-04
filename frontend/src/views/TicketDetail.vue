@@ -61,7 +61,7 @@ async function addChild() {
         <label class="inline">Assignee
           <select :value="ticket.assignee_id ?? ''" @change="patch({ assignee_id: $event.target.value ? Number($event.target.value) : null })">
             <option value="">Unassigned</option>
-            <option v-for="u in users" :key="u.id" :value="u.id">{{ u.display_name || u.username }}</option>
+            <option v-for="u in users.filter((u) => u.is_active || u.id === ticket.assignee_id)" :key="u.id" :value="u.id">{{ u.display_name || u.username }}</option>
           </select>
         </label>
       </div>

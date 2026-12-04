@@ -23,7 +23,17 @@ export const api = {
   login: (username, password) => request('POST', '/auth/local/login', { username, password }),
   logout: () => request('POST', '/auth/logout'),
   users: () => request('GET', '/users'),
+  user: (id) => request('GET', `/users/${id}`),
   createUser: (u) => request('POST', '/users', u),
+  updateUser: (id, patch) => request('PATCH', `/users/${id}`, patch),
+  setPassword: (id, body) => request('PUT', `/users/${id}/password`, body),
+  groups: () => request('GET', '/groups'),
+  group: (id) => request('GET', `/groups/${id}`),
+  createGroup: (g) => request('POST', '/groups', g),
+  updateGroup: (id, patch) => request('PATCH', `/groups/${id}`, patch),
+  deleteGroup: (id) => request('DELETE', `/groups/${id}`),
+  addMember: (id, userId) => request('PUT', `/groups/${id}/members/${userId}`),
+  removeMember: (id, userId) => request('DELETE', `/groups/${id}/members/${userId}`),
   tickets: (params = {}) => request('GET', `/tickets?${new URLSearchParams(params)}`),
   ticket: (id) => request('GET', `/tickets/${id}`),
   createTicket: (t) => request('POST', '/tickets', t),
@@ -32,3 +42,13 @@ export const api = {
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'resolved', 'closed']
 export const statusLabel = (s) => s.replace('_', ' ')
+
+// Default profile fields shown for every user.
+export const PROFILE_FIELDS = [
+  { key: 'display_name', label: 'Name' },
+  { key: 'email', label: 'Email', type: 'email' },
+  { key: 'job_title', label: 'Job title' },
+  { key: 'department', label: 'Department' },
+  { key: 'phone', label: 'Phone', type: 'tel' },
+]
+export const displayName = (u) => u?.display_name || u?.username
