@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, onMounted } from 'vue'
 import { api, STATUSES, statusLabel } from '../api'
+import ContactPicker from '../components/ContactPicker.vue'
 
 const props = defineProps({ id: String })
 const ticket = ref(null)
@@ -64,6 +65,10 @@ async function addChild() {
             <option v-for="u in users.filter((u) => u.is_active || u.id === ticket.assignee_id)" :key="u.id" :value="u.id">{{ u.display_name || u.username }}</option>
           </select>
         </label>
+      </div>
+      <div class="field">
+        <span>Affected user / caller</span>
+        <ContactPicker :model-value="ticket.contact" @update:model-value="patch({ contact_id: $event?.id ?? null })" />
       </div>
       <p class="description">{{ ticket.description || 'No description.' }}</p>
       <p class="muted small">Opened by {{ ticket.created_by || 'a deleted user' }} · {{ ticket.created_at }} · updated {{ ticket.updated_at }}</p>

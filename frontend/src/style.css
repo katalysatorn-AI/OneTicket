@@ -65,3 +65,7 @@ code.copy { display: block; padding: 8px; background: var(--bg); border: 1px sol
 .section-title { display: flex; justify-content: space-between; align-items: center; }
 td.actions { display: flex; gap: 12px; justify-content: flex-end; align-items: center; }
 button.link.danger-text { color: var(--danger); }
+.picker-results { list-style: none; margin: 4px 0 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
+.picker-results li { padding: 6px 0; display: flex; gap: 8px; align-items: center; }
+.picker-results li + li { border-top: 1px solid var(--border); }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
