@@ -139,8 +139,11 @@ sent in the background and the note shows whether it was *Emailed*,
 no email address, or SMTP turned off).
 
 Notes and the long description are written in **markdown** (bold,
-italics, lists, links, code, tables; single line breaks are kept), with a
-live preview beside the text as you type. Raw HTML is shown as text.
+italics, lists, links, code, tables; single line breaks are kept) in a
+single box that formats as you type, Obsidian-style: the markup (`**`,
+`#`, a link's URL) shows only on the line you're editing. Task boxes can
+be ticked in place, Ctrl+B / Ctrl+I toggle bold and italic, and
+Ctrl/Cmd+click opens a link. Raw HTML is shown as text.
 **Paste or drop an image** (PNG, JPEG, GIF or WebP, up to 10 MB) into a
 note or the long description of an existing ticket to upload it to the
 ticket and insert it at the cursor. Images are served only to signed-in users; a public note
