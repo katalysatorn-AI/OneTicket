@@ -41,6 +41,7 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let db = db::connect(&config.db_path).await?;
     users::bootstrap_admin(&db, &config).await?;
+    notes::fail_interrupted_sends(&db).await?;
 
     let key_path = std::path::Path::new(&config.db_path).with_file_name("secret.key");
     let secrets = crypto::SecretBox::load(config.secret_key.as_deref(), &key_path)?;

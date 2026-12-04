@@ -202,6 +202,23 @@ async fn deliver(state: AppState, note_id: i64, ticket_id: i64, r: Recipient, bo
     }
 }
 
+/// A send still `pending` at startup was cut off by a restart; it will never
+/// finish, so mark it failed rather than leave the UI waiting on it.
+pub async fn fail_interrupted_sends(db: &sqlx::SqlitePool) -> anyhow::Result<()> {
+    let n = sqlx::query(
+        "UPDATE ticket_notes SET email_status = 'failed',
+            email_error = 'OneTicket restarted before the email was sent'
+         WHERE email_status = 'pending'",
+    )
+    .execute(db)
+    .await?
+    .rows_affected();
+    if n > 0 {
+        tracing::warn!("marked {n} interrupted public note email(s) as failed");
+    }
+    Ok(())
+}
+
 fn plain_email(greeting: &str, body: &str, signature: &str, ticket_id: i64) -> String {
     format!("{greeting}\n\n{body}\n\n{signature}\n\n--\nReference: {}\n", format_id(ticket_id))
 }
