@@ -10,6 +10,7 @@ import { session } from '../../session'
       <template v-if="session.user?.is_admin">
         <RouterLink to="/settings/users">Users</RouterLink>
         <RouterLink to="/settings/groups">Groups</RouterLink>
+        <RouterLink to="/settings/email">Email (SMTP)</RouterLink>
       </template>
     </nav>
     <section class="pane"><RouterView /></section>
