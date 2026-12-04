@@ -5,6 +5,7 @@ import Login from './views/Login.vue'
 import TicketList from './views/TicketList.vue'
 import TicketDetail from './views/TicketDetail.vue'
 import Contacts from './views/Contacts.vue'
+import Search from './views/Search.vue'
 import Settings from './views/settings/Settings.vue'
 import Profile from './views/settings/Profile.vue'
 import Preferences from './views/settings/Preferences.vue'
@@ -29,6 +30,7 @@ const router = createRouter({
     { path: '/tickets', component: TicketList },
     { path: '/tickets/:id', component: TicketDetail, props: true },
     { path: '/contacts', component: Contacts },
+    { path: '/search', component: Search },
     {
       path: '/settings',
       component: Settings,
