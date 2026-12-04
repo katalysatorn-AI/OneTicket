@@ -57,6 +57,11 @@ export const api = {
   ticket: (id) => request('GET', `/tickets/${id}`),
   createTicket: (t) => request('POST', '/tickets', t),
   updateTicket: (id, patch) => request('PATCH', `/tickets/${id}`, patch),
+  createParent: (id, t) => request('POST', `/tickets/${id}/parent`, t),
+  notes: (id) => request('GET', `/tickets/${id}/notes`),
+  addNote: (id, note) => request('POST', `/tickets/${id}/notes`, note),
+  noteEmail: () => request('GET', '/note-email'),
+  updateNoteEmail: (s) => request('PUT', '/note-email', s),
 }
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'resolved', 'closed']
