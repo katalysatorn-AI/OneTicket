@@ -143,7 +143,9 @@ watch(() => props.id, () => {
       </div>
       <form class="stack" @submit.prevent="saveText">
         <label>Short description <input v-model="title" required maxlength="200" /></label>
-        <label>Long description <textarea v-model="description" rows="6" placeholder="Details, steps to reproduce, impact…" /></label>
+        <div class="field"><span>Long description</span>
+          <MarkdownEditor v-model="description" :ticket-id="ticket.id" :rows="6" placeholder="Details, steps to reproduce, impact…" />
+        </div>
         <div class="row">
           <button :disabled="!dirty">Save</button>
           <button v-if="dirty" type="button" class="link" @click="title = ticket.title; description = ticket.description">Discard changes</button>
