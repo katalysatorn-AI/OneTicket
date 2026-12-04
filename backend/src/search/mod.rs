@@ -77,9 +77,8 @@ struct Candidate {
     created_at: Option<String>,
     /// For ordering equal scores: newest first.
     sort_time: String,
-    /// Searchable text, lowercase: (text, weight, short field?). The first
-    /// long field is the one snippets come from.
-    fields: Vec<(String, u32, bool)>,
+    /// Searchable text, lowercase, with its weight and how it may match.
+    fields: Vec<(String, u32, Field)>,
     /// The original long text, for the snippet.
     long_text: Option<String>,
     /// A ticket number; searching for it exactly is the best match there is.
@@ -97,6 +96,19 @@ struct TicketCtx {
     status: String,
     assignee_id: Option<i64>,
     contact_id: Option<i64>,
+}
+
+/// How loosely a field may match.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Field {
+    /// An identifier like TICK00001: only the whole thing or its start, since
+    /// ids a typo apart are different things.
+    Id,
+    /// Names and titles: everything, including letters-in-order.
+    Short,
+    /// Descriptions and note bodies: no letters-in-order, which would match
+    /// almost anything in long text.
+    Long,
 }
 
 /// A filter with names looked up: the ids a user or contact filter means.
@@ -248,8 +260,13 @@ fn score(c: &Candidate, terms: &[query::Term]) -> Option<u32> {
         let best = c
             .fields
             .iter()
-            .filter_map(|(text, weight, short)| {
-                let s = if term.phrase { fuzzy::score_exact(text, &term.text) } else { fuzzy::score(text, &term.text, *short) };
+            .filter_map(|(text, weight, field)| {
+                let s = match field {
+                    Field::Id => (text.starts_with(&term.text)).then_some(if *text == term.text { 100 } else { 90 }),
+                    _ if term.phrase => fuzzy::score_exact(text, &term.text),
+                    Field::Short => fuzzy::score(text, &term.text, true),
+                    Field::Long => fuzzy::score(text, &term.text, false),
+                };
                 s.map(|s| s * weight)
             })
             .max()?;
@@ -298,9 +315,9 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
             let tid = format_id(id);
             let assignee = name_of(assignee_id);
             let contact = contact_id.and_then(|c| contact_names.get(&c)).map(|s| s.to_string());
-            let mut fields = vec![(low(&tid), 5, true), (low(&title), 3, true), (low(&description), 1, false)];
-            fields.extend(assignee.iter().map(|a| (low(a), 1, true)));
-            fields.extend(contact.iter().map(|c| (low(c), 1, true)));
+            let mut fields = vec![(low(&tid), 5, Field::Id), (low(&title), 3, Field::Short), (low(&description), 1, Field::Long)];
+            fields.extend(assignee.iter().map(|a| (low(a), 1, Field::Short)));
+            fields.extend(contact.iter().map(|c| (low(c), 1, Field::Short)));
             let subtitle = match (&assignee, &contact) {
                 (Some(a), Some(c)) => format!("Assigned to {a} · contact {c}"),
                 (Some(a), None) => format!("Assigned to {a}"),
@@ -345,7 +362,7 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
                 url: format!("/tickets/{tid}#note-{id}"),
                 sort_time: created_at.clone(),
                 created_at: Some(created_at),
-                fields: vec![(low(&body), 1, false), (low(&author), 1, true)],
+                fields: vec![(low(&body), 1, Field::Long), (low(&author), 1, Field::Short)],
                 long_text: Some(body),
                 ticket_number: None,
                 ticket: Some(ctx.clone()),
@@ -357,8 +374,8 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
 
     if kinds.contains(&Kind::Contact) {
         for (id, name, email, created_at, updated_at) in &contacts {
-            let mut fields = vec![(low(name), 3, true)];
-            fields.extend(email.iter().map(|e| (low(e), 2, true)));
+            let mut fields = vec![(low(name), 3, Field::Short)];
+            fields.extend(email.iter().map(|e| (low(e), 2, Field::Short)));
             let filter = if name.contains(' ') { format!("contact:\"{name}\"") } else { format!("contact:{name}") };
             out.push(Candidate {
                 kind: Kind::Contact,
@@ -381,9 +398,9 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
 
     if kinds.contains(&Kind::User) {
         for u in users.values() {
-            let mut fields = vec![(low(&u.username), 3, true)];
+            let mut fields = vec![(low(&u.username), 3, Field::Short)];
             for (text, w) in [(&u.display_name, 3), (&u.email, 2), (&u.job_title, 1), (&u.department, 1)] {
-                fields.extend(text.iter().map(|t| (low(t), w, true)));
+                fields.extend(text.iter().map(|t| (low(t), w, Field::Short)));
             }
             let mut sub = vec![format!("@{}", u.username)];
             sub.extend(u.job_title.clone());
@@ -421,7 +438,7 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
             out.push(Candidate {
                 kind: Kind::Group,
                 id: id.to_string(),
-                fields: vec![(low(&name), 3, true), (low(&description), 1, true)],
+                fields: vec![(low(&name), 3, Field::Short), (low(&description), 1, Field::Short)],
                 title: name,
                 subtitle: Some(description).filter(|d| !d.is_empty()),
                 status: None,
@@ -444,7 +461,7 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
             out.push(Candidate {
                 kind: Kind::Monitor,
                 id: id.to_string(),
-                fields: vec![(low(&name), 3, true), (low(&url), 2, true)],
+                fields: vec![(low(&name), 3, Field::Short), (low(&url), 2, Field::Short)],
                 title: name,
                 subtitle: Some(format!("{url} · {mstate}")),
                 status: None,
@@ -474,7 +491,7 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
                 url: url.to_string(),
                 created_at: None,
                 sort_time: String::new(),
-                fields: vec![(low(title), 3, true), (words.to_string(), 1, true)],
+                fields: vec![(low(title), 3, Field::Short), (words.to_string(), 1, Field::Short)],
                 long_text: None,
                 ticket_number: None,
                 ticket: None,
@@ -645,7 +662,7 @@ mod tests {
             url: String::new(),
             created_at: Some("2026-12-01T00:00:00Z".into()),
             sort_time: String::new(),
-            fields: vec![(format_id(n).to_lowercase(), 5, true), (title.to_lowercase(), 3, true), (description.to_lowercase(), 1, false)],
+            fields: vec![(format_id(n).to_lowercase(), 5, Field::Id), (title.to_lowercase(), 3, Field::Short), (description.to_lowercase(), 1, Field::Long)],
             long_text: Some(description.into()),
             ticket_number: Some(n),
             ticket: Some(TicketCtx { parent_id: None, status: "open".into(), assignee_id: Some(2), contact_id: None }),
@@ -669,6 +686,8 @@ mod tests {
         assert!(score(&t, &query::parse("42").terms).unwrap() >= 1000);
         assert!(score(&t, &query::parse("tick00042").terms).unwrap() >= 1000);
         assert!(score(&t, &query::parse("-vpn").terms).is_none());
+        // Another ticket's id, a typo away, doesn't match.
+        assert!(score(&t, &query::parse("tick00043").terms).is_none());
     }
 
     #[test]
