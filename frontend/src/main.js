@@ -7,6 +7,7 @@ import TicketDetail from './views/TicketDetail.vue'
 import Contacts from './views/Contacts.vue'
 import Settings from './views/settings/Settings.vue'
 import Profile from './views/settings/Profile.vue'
+import Preferences from './views/settings/Preferences.vue'
 import Users from './views/settings/Users.vue'
 import UserEdit from './views/settings/UserEdit.vue'
 import Groups from './views/settings/Groups.vue'
@@ -16,6 +17,7 @@ import OidcEdit from './views/settings/OidcEdit.vue'
 import Smtp from './views/settings/Smtp.vue'
 import NoteEmail from './views/settings/NoteEmail.vue'
 import { session, loadSession } from './session'
+import { startTheme } from './theme'
 import './style.css'
 
 const router = createRouter({
@@ -32,6 +34,7 @@ const router = createRouter({
       children: [
         { path: '', redirect: '/settings/profile' },
         { path: 'profile', component: Profile },
+        { path: 'preferences', component: Preferences },
         { path: 'users', component: Users, meta: { admin: true } },
         { path: 'users/:id', component: UserEdit, props: true, meta: { admin: true } },
         { path: 'groups', component: Groups, meta: { admin: true } },
@@ -51,4 +54,5 @@ router.beforeEach(async (to) => {
   if (to.meta.admin && !session.user?.is_admin) return '/settings/profile'
 })
 
+startTheme()
 createApp(App).use(router).mount('#app')
