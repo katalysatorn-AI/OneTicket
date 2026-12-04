@@ -1,13 +1,15 @@
 <script setup>
-// A textarea for markdown with a Write / Preview toggle. Images pasted or
-// dropped into it are uploaded to the ticket and inserted as ![image](url).
+// A textarea for markdown with a live preview beside it (below it when
+// there's no room). Images pasted or dropped into it are uploaded to the
+// ticket and inserted as ![image](url); without a ticket (a ticket being
+// created) images can't be added yet.
 import { ref, computed, nextTick } from 'vue'
 import { api } from '../api'
 import { renderMarkdown } from '../markdown'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
-  ticketId: { type: String, required: true },
+  ticketId: { type: String, default: null },
   rows: { type: Number, default: 4 },
   placeholder: { type: String, default: '' },
   required: Boolean,
@@ -18,7 +20,6 @@ const MAX_BYTES = 10 * 1024 * 1024
 const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 
 const textarea = ref(null)
-const preview = ref(false)
 const uploading = ref(0)
 const error = ref('')
 const html = computed(() => renderMarkdown(props.modelValue))
@@ -44,6 +45,10 @@ async function insertAtCursor(text) {
 
 async function upload(files) {
   error.value = ''
+  if (!props.ticketId) {
+    error.value = 'Images can be added once the ticket is created.'
+    return
+  }
   for (const file of files) {
     if (!TYPES.includes(file.type)) {
       error.value = 'Only PNG, JPEG, GIF and WebP images can be added.'
@@ -88,18 +93,16 @@ function onDrop(e) {
 
 <template>
   <div class="md-editor">
-    <div class="tabs small" role="tablist">
-      <button type="button" role="tab" :aria-selected="!preview" :class="{ active: !preview }" @click="preview = false">Write</button>
-      <button type="button" role="tab" :aria-selected="preview" :class="{ active: preview }" @click="preview = true">Preview</button>
-    </div>
-    <textarea v-show="!preview" ref="textarea" :value="modelValue" :rows="rows" :placeholder="placeholder" :required="required"
-              @input="update($event.target.value)" @paste="onPaste" @drop="onDrop" @dragover.prevent />
-    <div v-if="preview" class="markdown md-preview">
-      <div v-if="modelValue.trim()" v-html="html" />
-      <p v-else class="muted">Nothing to preview.</p>
+    <div class="md-panes">
+      <textarea ref="textarea" :value="modelValue" :rows="rows" :placeholder="placeholder" :required="required"
+                aria-label="Markdown" @input="update($event.target.value)" @paste="onPaste" @drop="onDrop" @dragover.prevent />
+      <div class="markdown md-preview" aria-live="polite" aria-label="Preview">
+        <div v-if="modelValue.trim()" v-html="html" />
+        <p v-else class="muted">Preview appears here as you type.</p>
+      </div>
     </div>
     <p class="hint">
-      Markdown supported: **bold**, *italic*, `code`, lists, [links](https://…). Paste or drop an image to add it.
+      Markdown: **bold**, *italic*, `code`, lists, [links](https://…).<template v-if="ticketId"> Paste or drop an image to add it.</template>
       <template v-if="uploading"> Uploading…</template>
     </p>
     <p v-if="error" class="error small">{{ error }}</p>
