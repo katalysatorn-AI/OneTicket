@@ -22,7 +22,8 @@ users and resolvers.
   depth. Inserting a new parent puts it between the ticket and its current
   parent, so the chain never breaks.
 - Ticket IDs are `TICK` plus a zero-padded number: `TICK00001`
-  (`tickets::format_id` / `tickets::parse_id`; numbers past 99999 get longer).
+  (`tickets::format_id` / `tickets::parse_id`). At least five digits, always
+  with at least one leading zero: `TICK09999`, then `TICK010000`.
 - Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`.
 - Per-ticket resolve rules cascade down (resolve children) and up (resolve
   when all children are done).
