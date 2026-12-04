@@ -2,6 +2,10 @@
 //! also emailed to the ticket's contact (the affected user / caller), wrapped
 //! in the greeting and signature admins set in Settings.
 //!
+//! Note bodies are markdown. Emails carry the markdown as the plain-text part
+//! and a rendered, sanitised copy as the HTML part, with any pasted images
+//! attached inline.
+//!
 //! Sending never blocks saving: the note is stored first, the email goes out
 //! in the background, and the note records whether it was sent, failed or
 //! skipped (and why), so the UI can show it.
@@ -17,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
-    smtp,
+    images, smtp,
     tickets::{format_id, parse_id},
     users::require_admin,
     AppState,
@@ -174,11 +178,20 @@ async fn deliver(state: AppState, note_id: i64, ticket_id: i64, r: Recipient, bo
     let outcome = async {
         let s = load_settings(&state.db).await.map_err(|e| anyhow::anyhow!("{e}"))?;
         let greeting = s.greeting.replace("{name}", &r.name);
+        let (html_body, tokens) = markdown_html(&body);
+        let mut inline = Vec::new();
+        for token in tokens {
+            // An image that no longer exists just shows as missing.
+            if let Some(img) = images::load(&state.db, &token).await.map_err(|e| anyhow::anyhow!("{e}"))? {
+                inline.push(smtp::InlineImage { content_id: token, content_type: img.content_type, data: img.data });
+            }
+        }
         let email = smtp::Email {
             to: r.mailbox,
             subject: r.subject,
             body: plain_email(&greeting, &body, &s.signature, ticket_id),
-            html: Some(html_email(&greeting, &body, &s.signature, ticket_id)),
+            html: Some(html_email(&greeting, &html_body, &s.signature, ticket_id)),
+            inline,
         };
         smtp::send(&state, email).await
     }
@@ -252,10 +265,44 @@ fn paragraphs(text: &str) -> String {
         .join("\n")
 }
 
+/// A note's markdown as sanitised HTML for an email, and the tokens of the
+/// pasted images it shows. Those images are rewritten to `cid:<token>` so they
+/// come from the email's inline parts. Raw HTML in the markdown is shown as
+/// text, single line breaks are kept (as in the app), and the result is
+/// cleaned with ammonia as a second line of defence.
+fn markdown_html(markdown: &str) -> (String, Vec<String>) {
+    use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
+
+    let mut tokens = Vec::new();
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let events = Parser::new_ext(markdown, opts).map(|ev| match ev {
+        Event::Html(s) | Event::InlineHtml(s) => Event::Text(s),
+        Event::SoftBreak => Event::HardBreak,
+        Event::Start(Tag::Image { link_type, dest_url, title, id }) => {
+            let dest_url = match images::token_from_url(&dest_url) {
+                Some(token) => {
+                    if !tokens.iter().any(|t| t == token) {
+                        tokens.push(token.to_string());
+                    }
+                    CowStr::from(format!("cid:{token}"))
+                }
+                None => dest_url,
+            };
+            Event::Start(Tag::Image { link_type, dest_url, title, id })
+        }
+        ev => ev,
+    });
+    let mut out = String::new();
+    html::push_html(&mut out, events);
+    let clean = ammonia::Builder::default().add_url_schemes(["cid"]).clean(&out).to_string();
+    (clean, tokens)
+}
+
+/// `body` is HTML, already sanitised by `markdown_html`.
 fn html_email(greeting: &str, body: &str, signature: &str, ticket_id: i64) -> String {
     format!(
         r#"<!doctype html>
-<html><body style="margin:0;padding:24px;background:#f6f7f9;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.5;color:#1d2330">
+<html><head><style>img{{max-width:100%;height:auto}} pre{{white-space:pre-wrap}} table{{border-collapse:collapse}} th,td{{border:1px solid #e3e6eb;padding:4px 8px}}</style></head><body style="margin:0;padding:24px;background:#f6f7f9;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.5;color:#1d2330">
 <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e3e6eb;border-radius:8px;padding:28px">
 {greeting}
 {body}
@@ -265,7 +312,7 @@ fn html_email(greeting: &str, body: &str, signature: &str, ticket_id: i64) -> St
 </body></html>
 "#,
         greeting = paragraphs(greeting),
-        body = paragraphs(body),
+        body = body,
         signature = escape_html(signature.trim()).replace('\n', "<br>\n"),
         id = format_id(ticket_id),
     )
@@ -325,13 +372,39 @@ mod tests {
     }
 
     #[test]
-    fn note_markup_is_escaped_in_html_email() {
-        let html = html_email("Hello <Ann>,", "<script>alert(1)</script>\nline two\n\nnext", "Bye", 7);
-        assert!(!html.contains("<script>"));
-        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;<br>\nline two</p>"));
-        assert!(html.contains(">next</p>"));
+    fn html_email_wraps_greeting_body_and_signature() {
+        let (body, _) = markdown_html("Fixed.");
+        let html = html_email("Hello <Ann>,", &body, "Bye", 7);
         assert!(html.contains("Hello &lt;Ann&gt;,"));
+        assert!(html.contains("<p>Fixed.</p>"));
         assert!(html.contains("Reference: TICK00007"));
+    }
+
+    #[test]
+    fn renders_markdown() {
+        let (html, _) = markdown_html("**bold** and *it*\nline two\n\n- a\n- b\n\n`code`");
+        assert!(html.contains("<strong>bold</strong> and <em>it</em><br>\nline two"));
+        assert!(html.contains("<li>a</li>"));
+        assert!(html.contains("<code>code</code>"));
+    }
+
+    #[test]
+    fn raw_html_and_scripts_are_not_passed_through() {
+        let (html, _) = markdown_html("<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))");
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("<img"));
+        assert!(!html.contains("javascript:"));
+        assert!(html.contains("&lt;script&gt;"));
+    }
+
+    #[test]
+    fn pasted_images_become_inline_parts() {
+        let token = "0123456789abcdef0123456789abcdef";
+        let md = format!("see ![shot](/api/images/{token}) and again ![x](/api/images/{token}) ![ext](https://example.com/a.png)");
+        let (html, tokens) = markdown_html(&md);
+        assert_eq!(tokens, vec![token.to_string()]);
+        assert!(html.contains(&format!("src=\"cid:{token}\"")));
+        assert!(html.contains("src=\"https://example.com/a.png\""));
     }
 
     #[test]
