@@ -92,6 +92,8 @@ function onKeydown(e) {
     pick(items.value[i])
   } else if (e.key === 'Escape') {
     if (open.value) {
+      // Close the dropdown only; a search input would otherwise also clear.
+      e.preventDefault()
       e.stopPropagation()
       open.value = false
     } else input.value.blur()
