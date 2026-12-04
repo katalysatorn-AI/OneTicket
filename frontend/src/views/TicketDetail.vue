@@ -1,11 +1,13 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { api, STATUSES, statusLabel } from '../api'
 import ContactPicker from '../components/ContactPicker.vue'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 
 const props = defineProps({ id: String })
+const route = useRoute()
 const ticket = ref(null)
 const users = ref([])
 const error = ref('')
@@ -56,7 +58,16 @@ async function loadNotes() {
   notes.value = await api.notes(props.id).catch(() => [])
   // Public notes are emailed in the background; check back until they settle.
   if (notes.value.some((n) => n.email_status === 'pending')) pollTimer = setTimeout(loadNotes, 2000)
+  scrollToNote()
 }
+
+// A link to a note (e.g. from search) is /tickets/TICK00001#note-12.
+async function scrollToNote() {
+  if (!route.hash.startsWith('#note-')) return
+  await nextTick()
+  document.getElementById(route.hash.slice(1))?.scrollIntoView({ block: 'center' })
+}
+watch(() => route.hash, scrollToNote)
 onUnmounted(() => clearTimeout(pollTimer))
 
 async function addNote() {
@@ -158,7 +169,7 @@ watch(() => props.id, () => {
     <div class="card stack">
       <h2 class="card-title">Notes</h2>
       <ul class="notes">
-        <li v-for="n in notes" :key="n.id" :class="{ public: n.is_public }">
+        <li v-for="n in notes" :id="`note-${n.id}`" :key="n.id" :class="{ public: n.is_public, target: route.hash === `#note-${n.id}` }">
           <div class="row small">
             <strong>{{ n.author || 'Deleted user' }}</strong>
             <span class="muted">{{ n.created_at }}</span>
