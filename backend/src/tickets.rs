@@ -430,6 +430,24 @@ async fn update(
     Ok(Json(fetch(&state, id).await?))
 }
 
+/// Resolves a ticket from outside a request (e.g. a health check that
+/// recovered), applying the resolve rules just as a user resolving it would.
+/// Returns false, changing nothing, if it was already resolved or closed.
+pub async fn resolve(tx: &mut sqlx::SqliteConnection, id: i64) -> AppResult<bool> {
+    let r = sqlx::query(
+        "UPDATE tickets SET status = 'resolved', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE id = ? AND status NOT IN ('resolved', 'closed')",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    if r.rows_affected() == 0 {
+        return Ok(false);
+    }
+    apply_resolve_rules(tx, vec![Rule::Done(id)]).await?;
+    Ok(true)
+}
+
 fn is_done(status: &str) -> bool {
     status == "resolved" || status == "closed"
 }
