@@ -119,9 +119,30 @@ is just a name and an optional email (unique when set). Each ticket can have
 one contact.
 
 Anyone signed in can add and edit contacts on the **Contacts** page, or add
-one straight from a ticket: type a name into *Affected user / caller* and
-choose *Add as a new contact* if nobody matches. Only admins can delete a
+one straight from a ticket: search in the *Contact* field, and if nobody
+matches choose *Create new contact* to add one in a pop-up (a smaller
+*Not listed?* link does the same when there are matches). Only admins can delete a
 contact, which clears it from any tickets that named it.
+
+## Tickets
+
+Every ticket has a **short description**, a **long description** and a
+**contact** (in the API these are `title`, `description` and `contact_id`).
+
+**Notes.** Add notes at the bottom of a ticket. Internal notes stay inside
+OneTicket. A **public note** is also emailed to the ticket's contact, as
+plain text and HTML, between the greeting and signature set in
+*Settings › Public note email*. The note is always saved; the email is
+sent in the background and the note shows whether it was *Emailed*,
+*Email failed* (with the mail server's error) or *Not emailed* (no contact,
+no email address, or SMTP turned off).
+
+**Cascading.** A ticket has at most one parent and any number of children.
+The *Child tickets* and *Parent tickets* tabs on a ticket list them, and
+each tab can open a new ticket on that side. A new parent is inserted
+between the ticket and its current parent, so nothing drops out of the
+chain: `TICK00001 › TICK00002` plus a new parent of TICK00002 becomes
+`TICK00001 › TICK00003 › TICK00002`.
 
 ## Settings
 
@@ -131,7 +152,8 @@ contact, which clears it from any tickets that named it.
 - **Users** (admins): add users (with or without a password), edit profiles, manage their groups, disable or delete them, reset or remove passwords, and unlink SSO identities. Deleted users' tickets stay, with no creator or assignee.
 - **Groups** (admins): create, rename and delete groups, manage members, mark a group as granting admin, and map OIDC groups to it.
 - **OIDC providers** (admins): add and configure single sign-on providers.
-- **Email (SMTP)** (admins): the outgoing mail server (host, port, STARTTLS / TLS / none, login, from address) and a *Send test email* button. Nothing sends mail yet; `smtp::send()` is there for features to use.
+- **Email (SMTP)** (admins): the outgoing mail server (host, port, STARTTLS / TLS / none, login, from address) and a *Send test email* button. Public notes are sent through it.
+- **Public note email** (admins): the greeting (`{name}` is the contact's name) and signature around public notes.
 
 Secrets such as the SMTP password are encrypted with XChaCha20-Poly1305 before they're stored and are never returned by the API. The key is `SECRET_KEY`, or `secret.key` next to the database. **Back up `secret.key` with the database**: without it saved secrets can't be decrypted and have to be re-entered.
 
@@ -158,6 +180,9 @@ Secrets such as the SMTP password are encrypted with XChaCha20-Poly1305 before t
 | POST | `/api/tickets` | `{title, description?, parent_id?, assignee_id?, contact_id?}`. Responses include `contact: {id, name, email}` or null |
 | GET | `/api/tickets/TICK00001` | Ticket plus `ancestors` and `children` |
 | PATCH | `/api/tickets/TICK00001` | Any of `title`, `description`, `status`, `assignee_id` (null unassigns), `contact_id` (null clears) |
+| POST | `/api/tickets/TICK00001/parent` | `{title, description?, assignee_id?, contact_id?}` creates a ticket and makes it this ticket's parent, inserted below any existing parent |
+| GET / POST | `/api/tickets/TICK00001/notes` | List notes / add `{body, is_public?}`. Public notes include `email_status` (`pending`, `sent`, `failed`, `skipped`), `email_to` and `email_error` |
+| GET / PUT | `/api/note-email` | `{greeting, signature}` for public note emails (admin) |
 
 Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`.
 
