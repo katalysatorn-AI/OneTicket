@@ -4,6 +4,14 @@ Guidance for Claude Code when working in this repository. `README.md` is the
 user-facing documentation (configuration, API table, OIDC setup); read it for
 detail, and keep it up to date when behaviour changes.
 
+## Response style
+
+Caveman mode is **on by default** in this repo, to save tokens: follow
+`.claude/skills/caveman/SKILL.md` in every reply, from the first message,
+until the user says "stop caveman" or "normal mode". It shortens chat
+replies only. Code, comments, commits, PRs, README and memory files stay in
+normal prose, as the skill's "When to break the rules" says.
+
 ## Product
 
 OneTicket is a simple ticketing system built around **cascading tickets**.
