@@ -2,6 +2,7 @@
 import { useRouter } from 'vue-router'
 import { api } from './api'
 import { session, setUser } from './session'
+import GlobalSearch from './components/GlobalSearch.vue'
 
 const router = useRouter()
 async function logout() {
@@ -14,6 +15,7 @@ async function logout() {
 <template>
   <header class="topbar">
     <RouterLink to="/tickets" class="brand">OneTicket</RouterLink>
+    <GlobalSearch v-if="session.user" />
     <div v-if="session.user" class="who">
       <RouterLink to="/tickets">Tickets</RouterLink>
       <RouterLink to="/contacts">Contacts</RouterLink>
