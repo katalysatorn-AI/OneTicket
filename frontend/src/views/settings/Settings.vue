@@ -7,6 +7,7 @@ import { session } from '../../session'
   <div class="settings">
     <nav class="side">
       <RouterLink to="/settings/profile">My profile</RouterLink>
+      <RouterLink to="/settings/preferences">Preferences</RouterLink>
       <template v-if="session.user?.is_admin">
         <RouterLink to="/settings/users">Users</RouterLink>
         <RouterLink to="/settings/groups">Groups</RouterLink>

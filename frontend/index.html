@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OneTicket</title>
+    <script>
+      // Apply the last-used theme before the app loads (see src/theme.js).
+      try {
+        const t = localStorage.getItem('oneticket.theme')
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="app"></div>

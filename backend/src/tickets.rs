@@ -17,9 +17,11 @@ use crate::{
 pub const PREFIX: &str = "TICK";
 pub const STATUSES: &[&str] = &["open", "in_progress", "blocked", "resolved", "closed"];
 
-/// 42 -> "TICK00042". Numbers past 99999 simply get longer.
+/// 42 -> "TICK00042". At least five digits, and always at least one leading
+/// zero: 12345 -> "TICK012345", 123456 -> "TICK0123456".
 pub fn format_id(id: i64) -> String {
-    format!("{PREFIX}{id:05}")
+    let width = (id.to_string().len() + 1).max(5);
+    format!("{PREFIX}{id:0width$}")
 }
 
 /// Accepts "TICK00042", "tick42" or "42".
@@ -550,14 +552,16 @@ mod tests {
     #[test]
     fn formats_ids() {
         assert_eq!(format_id(1), "TICK00001");
-        assert_eq!(format_id(12345), "TICK12345");
-        assert_eq!(format_id(123456), "TICK123456");
+        assert_eq!(format_id(9999), "TICK09999");
+        assert_eq!(format_id(12345), "TICK012345");
+        assert_eq!(format_id(123456), "TICK0123456");
     }
 
     #[test]
     fn parses_ids() {
         assert_eq!(parse_id("TICK00042"), Some(42));
         assert_eq!(parse_id("tick42"), Some(42));
+        assert_eq!(parse_id("TICK012345"), Some(12345));
         assert_eq!(parse_id("42"), Some(42));
         assert_eq!(parse_id("TICK"), None);
         assert_eq!(parse_id("TICK0"), None);

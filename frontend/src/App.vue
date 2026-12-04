@@ -1,12 +1,12 @@
 <script setup>
 import { useRouter } from 'vue-router'
 import { api } from './api'
-import { session } from './session'
+import { session, setUser } from './session'
 
 const router = useRouter()
 async function logout() {
   await api.logout().catch(() => {})
-  session.user = null
+  await setUser(null)
   router.push('/login')
 }
 </script>

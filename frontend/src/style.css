@@ -4,9 +4,13 @@
   font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   color: var(--fg); background: var(--bg);
 }
+/* Theme: data-theme on <html> forces light or dark; without it (Auto) the
+   operating system's setting decides. See src/theme.js. */
+:root { color-scheme: light; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #14171c; --fg: #e6e8eb; --muted: #9aa1ab; --card: #1c2027; --border: #2c313a; --accent: #6b9cff; }
+  :root:not([data-theme="light"]) { color-scheme: dark; --bg: #14171c; --fg: #e6e8eb; --muted: #9aa1ab; --card: #1c2027; --border: #2c313a; --accent: #6b9cff; }
 }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #14171c; --fg: #e6e8eb; --muted: #9aa1ab; --card: #1c2027; --border: #2c313a; --accent: #6b9cff; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); text-decoration: none; }
@@ -94,3 +98,5 @@ dialog.modal::backdrop { background: rgb(0 0 0 / .4); }
 .badge.monitor-down { background: #fde0dc; color: #9b2c1f; }
 .badge.monitor-pending { background: #fff1cc; color: #8a5a00; }
 .badge.monitor-paused { background: #e5e7eb; color: #4b5563; }
+fieldset.plain { border: 0; padding: 0; margin: 0; }
+fieldset.plain legend { font-size: 14px; font-weight: 600; margin-bottom: 4px; padding: 0; }
