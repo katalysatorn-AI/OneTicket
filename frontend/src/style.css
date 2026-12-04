@@ -90,3 +90,7 @@ dialog.modal::backdrop { background: rgb(0 0 0 / .4); }
 .tabs .count { font-size: 12px; padding: 0 6px; border-radius: 999px; background: var(--border); color: var(--fg); }
 .related .children { margin: 0; }
 .rules { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.badge.monitor-up { background: #d9f5e3; color: #17663a; }
+.badge.monitor-down { background: #fde0dc; color: #9b2c1f; }
+.badge.monitor-pending { background: #fff1cc; color: #8a5a00; }
+.badge.monitor-paused { background: #e5e7eb; color: #4b5563; }
