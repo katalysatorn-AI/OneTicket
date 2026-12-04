@@ -9,6 +9,7 @@ mod images;
 mod monitors;
 mod notes;
 mod preferences;
+mod search;
 mod smtp;
 mod tickets;
 mod users;
@@ -64,6 +65,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/auth", auth::router())
         .nest("/tickets", tickets::router())
         .nest("/images", images::router())
+        .nest("/search", search::router())
         .nest("/contacts", contacts::router())
         .nest("/preferences", preferences::router())
         .nest("/users", users::router())
