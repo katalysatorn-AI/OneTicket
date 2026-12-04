@@ -1,0 +1,17 @@
+<script setup>
+import { session } from '../../session'
+</script>
+
+<template>
+  <h1>Settings</h1>
+  <div class="settings">
+    <nav class="side">
+      <RouterLink to="/settings/profile">My profile</RouterLink>
+      <template v-if="session.user?.is_admin">
+        <RouterLink to="/settings/users">Users</RouterLink>
+        <RouterLink to="/settings/groups">Groups</RouterLink>
+      </template>
+    </nav>
+    <section class="pane"><RouterView /></section>
+  </div>
+</template>

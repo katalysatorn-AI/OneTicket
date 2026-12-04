@@ -1,0 +1,16 @@
+services:
+  oneticket:
+    build: .
+    image: oneticket:latest
+    container_name: oneticket
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: 8470
+      DB_PATH: /data/oneticket.db
+    ports:
+      # Host port is configurable; point the reverse proxy at it.
+      - "${ONETICKET_PORT:-8470}:8470"
+    volumes:
+      # Where the SQLite database lives on the host. Set ONETICKET_DATA_DIR in .env.
+      - "${ONETICKET_DATA_DIR:-./data}:/data"

@@ -1,0 +1,85 @@
+use argon2::password_hash::rand_core::{OsRng, RngCore};
+use axum::{
+    extract::{FromRequestParts, State},
+    http::request::Parts,
+    Json,
+};
+use axum_extra::extract::{
+    cookie::{Cookie, SameSite},
+    CookieJar,
+};
+
+use crate::{
+    error::{AppError, AppResult},
+    users::User,
+    AppState,
+};
+
+pub const COOKIE_NAME: &str = "oneticket_session";
+
+fn new_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Create a session for `user_id` and attach the cookie. Called by every auth
+/// provider once it has established who the user is.
+pub async fn start(state: &AppState, jar: CookieJar, user_id: i64) -> AppResult<CookieJar> {
+    let token = new_token();
+    sqlx::query(
+        "INSERT INTO sessions (token, user_id, expires_at)
+         VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))",
+    )
+    .bind(&token)
+    .bind(user_id)
+    .bind(format!("+{} days", state.config.session_days))
+    .execute(&state.db)
+    .await?;
+
+    let cookie = Cookie::build((COOKIE_NAME, token))
+        .path("/")
+        .http_only(true)
+        .secure(state.config.cookie_secure)
+        .same_site(SameSite::Lax)
+        .max_age(time_days(state.config.session_days))
+        .build();
+    Ok(jar.add(cookie))
+}
+
+fn time_days(days: i64) -> time::Duration {
+    time::Duration::days(days)
+}
+
+/// The logged-in user. Add it as a handler argument to require auth.
+pub struct CurrentUser(pub User);
+
+impl FromRequestParts<AppState> for CurrentUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let jar = CookieJar::from_headers(&parts.headers);
+        let token = jar.get(COOKIE_NAME).ok_or(AppError::Unauthorized)?.value().to_string();
+        let user_id: Option<i64> = sqlx::query_scalar(
+            "SELECT s.user_id FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.token = ? AND u.is_active = 1 AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+        )
+        .bind(&token)
+        .fetch_optional(&state.db)
+        .await?;
+        let user_id = user_id.ok_or(AppError::Unauthorized)?;
+        let user = User::by_id(&state.db, user_id).await?.ok_or(AppError::Unauthorized)?;
+        Ok(CurrentUser(user))
+    }
+}
+
+pub async fn me(CurrentUser(user): CurrentUser) -> Json<User> {
+    Json(user)
+}
+
+pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> AppResult<CookieJar> {
+    if let Some(c) = jar.get(COOKIE_NAME) {
+        sqlx::query("DELETE FROM sessions WHERE token = ?").bind(c.value()).execute(&state.db).await?;
+    }
+    Ok(jar.remove(Cookie::build(COOKIE_NAME).path("/")))
+}

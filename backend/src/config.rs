@@ -1,0 +1,31 @@
+use anyhow::Context;
+
+pub struct Config {
+    pub port: u16,
+    pub db_path: String,
+    pub static_dir: String,
+    /// Set the `Secure` flag on the session cookie. Should be true behind an
+    /// HTTPS reverse proxy; false only for plain-HTTP local testing.
+    pub cookie_secure: bool,
+    pub session_days: i64,
+    pub admin_username: Option<String>,
+    pub admin_password: Option<String>,
+}
+
+fn env_or(key: &str, default: &str) -> String {
+    std::env::var(key).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string())
+}
+
+impl Config {
+    pub fn from_env() -> anyhow::Result<Self> {
+        Ok(Self {
+            port: env_or("PORT", "8470").parse().context("PORT must be a number")?,
+            db_path: env_or("DB_PATH", "/data/oneticket.db"),
+            static_dir: env_or("STATIC_DIR", "/app/static"),
+            cookie_secure: matches!(env_or("COOKIE_SECURE", "true").as_str(), "1" | "true" | "yes"),
+            session_days: env_or("SESSION_DAYS", "30").parse().context("SESSION_DAYS must be a number")?,
+            admin_username: std::env::var("ADMIN_USERNAME").ok().filter(|v| !v.is_empty()),
+            admin_password: std::env::var("ADMIN_PASSWORD").ok().filter(|v| !v.is_empty()),
+        })
+    }
+}
