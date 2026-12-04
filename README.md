@@ -144,6 +144,17 @@ between the ticket and its current parent, so nothing drops out of the
 chain: `TICK00001 › TICK00002` plus a new parent of TICK00002 becomes
 `TICK00001 › TICK00003 › TICK00002`.
 
+**Resolve rules.** On a ticket's *Child tickets* tab, two tickboxes set how
+it resolves with its children:
+
+- *When this ticket is resolved, resolve its child tickets.* Open children
+  are resolved too, and their children if they have the same rule.
+- *When all child tickets are resolved or closed, resolve this ticket.* This
+  can carry on upwards if the grandparent has the same rule.
+
+Both are off by default. Turning one on applies it straight away, and
+tickets that are already resolved or closed are left alone.
+
 ## Settings
 
 `/settings` in the UI:
@@ -179,7 +190,7 @@ Secrets such as the SMTP password are encrypted with XChaCha20-Poly1305 before t
 | GET | `/api/tickets?status=&parent=` | `parent=none` for top-level, or a ticket ID for its children |
 | POST | `/api/tickets` | `{title, description?, parent_id?, assignee_id?, contact_id?}`. Responses include `contact: {id, name, email}` or null |
 | GET | `/api/tickets/TICK00001` | Ticket plus `ancestors` and `children` |
-| PATCH | `/api/tickets/TICK00001` | Any of `title`, `description`, `status`, `assignee_id` (null unassigns), `contact_id` (null clears) |
+| PATCH | `/api/tickets/TICK00001` | Any of `title`, `description`, `status`, `assignee_id` (null unassigns), `contact_id` (null clears), `resolve_children`, `resolve_when_children_done` |
 | POST | `/api/tickets/TICK00001/parent` | `{title, description?, assignee_id?, contact_id?}` creates a ticket and makes it this ticket's parent, inserted below any existing parent |
 | GET / POST | `/api/tickets/TICK00001/notes` | List notes / add `{body, is_public?}`. Public notes include `email_status` (`pending`, `sent`, `failed`, `skipped`), `email_to` and `email_error` |
 | GET / PUT | `/api/note-email` | `{greeting, signature}` for public note emails (admin) |
