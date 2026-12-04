@@ -138,11 +138,12 @@ sent in the background and the note shows whether it was *Emailed*,
 *Email failed* (with the mail server's error) or *Not emailed* (no contact,
 no email address, or SMTP turned off).
 
-Notes are written in **markdown** (bold, italics, lists, links, code,
-tables; single line breaks are kept), with a *Preview* tab before posting.
-Raw HTML is shown as text. **Paste or drop an image** (PNG, JPEG, GIF or
-WebP, up to 10 MB) into the note box to upload it to the ticket and insert
-it into the note. Images are served only to signed-in users; a public note
+Notes and the long description are written in **markdown** (bold,
+italics, lists, links, code, tables; single line breaks are kept), with a
+live preview beside the text as you type. Raw HTML is shown as text.
+**Paste or drop an image** (PNG, JPEG, GIF or WebP, up to 10 MB) into a
+note or the long description of an existing ticket to upload it to the
+ticket and insert it at the cursor. Images are served only to signed-in users; a public note
 email carries its images inline, so the contact sees them without signing
 in. The plain-text part of the email is the note's markdown.
 
