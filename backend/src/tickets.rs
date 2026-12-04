@@ -43,7 +43,7 @@ struct TicketRow {
     title: String,
     description: String,
     status: String,
-    created_by: String,
+    created_by: Option<String>,
     assignee: Option<String>,
     assignee_id: Option<i64>,
     created_at: String,
@@ -58,7 +58,8 @@ pub struct Ticket {
     pub title: String,
     pub description: String,
     pub status: String,
-    pub created_by: String,
+    /// None if the creator's account was deleted.
+    pub created_by: Option<String>,
     pub assignee: Option<String>,
     pub assignee_id: Option<i64>,
     pub created_at: String,
@@ -90,7 +91,7 @@ const SELECT: &str = "
            t.created_at, t.updated_at,
            (SELECT COUNT(*) FROM tickets k WHERE k.parent_id = t.id) AS child_count
     FROM tickets t
-    JOIN users c ON c.id = t.created_by
+    LEFT JOIN users c ON c.id = t.created_by
     LEFT JOIN users a ON a.id = t.assignee_id";
 
 async fn fetch(state: &AppState, id: i64) -> AppResult<Ticket> {
