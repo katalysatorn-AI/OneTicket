@@ -111,6 +111,18 @@ and can't be deleted. OneTicket refuses any change (removing a member,
 disabling or deleting a user, deleting a provider) that would leave no active
 administrator.
 
+## Contacts
+
+Contacts are the people a ticket is about: the **affected user / caller**.
+They are not users. They can't sign in and have no groups; for now a contact
+is just a name and an optional email (unique when set). Each ticket can have
+one contact.
+
+Anyone signed in can add and edit contacts on the **Contacts** page, or add
+one straight from a ticket: type a name into *Affected user / caller* and
+choose *Add as a new contact* if nobody matches. Only admins can delete a
+contact, which clears it from any tickets that named it.
+
 ## Settings
 
 `/settings` in the UI:
@@ -140,10 +152,12 @@ Secrets such as the SMTP password are encrypted with XChaCha20-Poly1305 before t
 | PUT / DELETE | `/api/groups/{id}/members/{user_id}` | Add / remove member (admin) |
 | GET / PUT | `/api/smtp` | SMTP settings (admin). `password` is write-only; empty keeps it, `clear_password: true` removes it |
 | POST | `/api/smtp/test` | `{to?}` sends a test email with the saved settings (admin); defaults to your own email |
+| GET / POST | `/api/contacts?q=` | List contacts (`q` searches name and email) / create `{name, email?}` |
+| GET / PUT / DELETE | `/api/contacts/{id}` | Contact / update `{name, email?}` / delete (admin) |
 | GET | `/api/tickets?status=&parent=` | `parent=none` for top-level, or a ticket ID for its children |
-| POST | `/api/tickets` | `{title, description?, parent_id?, assignee_id?}` |
+| POST | `/api/tickets` | `{title, description?, parent_id?, assignee_id?, contact_id?}`. Responses include `contact: {id, name, email}` or null |
 | GET | `/api/tickets/TICK00001` | Ticket plus `ancestors` and `children` |
-| PATCH | `/api/tickets/TICK00001` | Any of `title`, `description`, `status`, `assignee_id` (null unassigns) |
+| PATCH | `/api/tickets/TICK00001` | Any of `title`, `description`, `status`, `assignee_id` (null unassigns), `contact_id` (null clears) |
 
 Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`.
 
