@@ -165,8 +165,19 @@ tickets that are already resolved or closed are left alone.
 - **OIDC providers** (admins): add and configure single sign-on providers.
 - **Email (SMTP)** (admins): the outgoing mail server (host, port, STARTTLS / TLS / none, login, from address) and a *Send test email* button. Public notes are sent through it.
 - **Public note email** (admins): the greeting (`{name}` is the contact's name) and signature around public notes.
+- **Health checks** (admins): URLs OneTicket monitors. See below.
 
 Secrets such as the SMTP password are encrypted with XChaCha20-Poly1305 before they're stored and are never returned by the API. The key is `SECRET_KEY`, or `secret.key` next to the database. **Back up `secret.key` with the database**: without it saved secrets can't be decrypted and have to be re-entered.
+
+## Health checks
+
+Admins paste one or more URLs (one per line) under **Settings → Health checks**. OneTicket requests each with a `GET` on its own schedule and shows its status (*pending*, *up*, *down* or *paused*), when it was last checked and what it got.
+
+- **Check every** (default 60 s, at least 10 s) and **timeout** (default 10 s, at most 60 s and no longer than the interval).
+- **Expected status**: the HTTP status that counts as up. Empty means any 2xx. Redirects are followed (up to 5) first, and TLS certificates are verified.
+- **Failures before down** (default 3): a URL is only declared down after this many failed checks in a row, so one blip doesn't open a ticket.
+
+When a URL goes down, a ticket *"{name} is down"* is opened with the error, in the name of the admin who added the check. The first good check after that resolves it (applying the usual resolve rules) and adds an internal note from *Health check*. A check never has more than one open ticket: if someone resolves or closes it while the URL is still down, no new one is opened until the URL has come back and gone down again. Pausing or deleting a check leaves its ticket as it is. *Check now* runs a check straight away; it counts like a scheduled one.
 
 ## API
 
@@ -194,6 +205,9 @@ Secrets such as the SMTP password are encrypted with XChaCha20-Poly1305 before t
 | POST | `/api/tickets/TICK00001/parent` | `{title, description?, assignee_id?, contact_id?}` creates a ticket and makes it this ticket's parent, inserted below any existing parent |
 | GET / POST | `/api/tickets/TICK00001/notes` | List notes / add `{body, is_public?}`. Public notes include `email_status` (`pending`, `sent`, `failed`, `skipped`), `email_to` and `email_error` |
 | GET / PUT | `/api/note-email` | `{greeting, signature}` for public note emails (admin) |
+| GET / POST | `/api/monitors` | List health checks / add `{urls: [...], interval_secs?, timeout_secs?, expected_status?, failure_threshold?}`, one check per URL (admin) |
+| PATCH / DELETE | `/api/monitors/{id}` | Any of `name`, `url`, `enabled`, `interval_secs`, `timeout_secs`, `expected_status` (null for any 2xx), `failure_threshold` / delete (admin) |
+| POST | `/api/monitors/{id}/check` | Check now and return the result (admin) |
 
 Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`.
 
