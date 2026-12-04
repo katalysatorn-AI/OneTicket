@@ -307,6 +307,7 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
         .fetch_all(&state.db)
         .await?;
         for (id, parent_id, title, description, status, created_by, assignee_id, contact_id, created_at, updated_at) in rows {
+            let description = plain_text(&description);
             let ctx = TicketCtx { parent_id, status: status.clone(), assignee_id, contact_id };
             tickets.insert(id, (ctx.clone(), title.clone()));
             if !kinds.contains(&Kind::Ticket) {
@@ -350,6 +351,7 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
         .fetch_all(&state.db)
         .await?;
         for (id, ticket_id, body, is_public, author_id, author_label, created_at) in rows {
+            let body = plain_text(&body);
             let Some((ctx, ticket_title)) = tickets.get(&ticket_id) else { continue };
             let tid = format_id(ticket_id);
             let author = name_of(author_id).or(author_label).unwrap_or_else(|| "Deleted user".into());
@@ -501,6 +503,38 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
         }
     }
     Ok(out)
+}
+
+/// The readable text of markdown (descriptions and notes), so searches and
+/// snippets see words, not `**`, link URLs or pasted-image addresses. A link
+/// keeps its text and an image its alt text, unless that is just "image",
+/// which the editor writes for every pasted image.
+fn plain_text(markdown: &str) -> String {
+    use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+
+    let mut out = String::with_capacity(markdown.len());
+    // Alt text is collected separately so the default can be dropped.
+    let mut alt: Option<String> = None;
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    for ev in Parser::new_ext(markdown, opts) {
+        match ev {
+            Event::Start(Tag::Image { .. }) => alt = Some(String::new()),
+            Event::End(TagEnd::Image) => {
+                let text = alt.take().unwrap_or_default();
+                if !text.trim().eq_ignore_ascii_case("image") {
+                    out.push_str(&text);
+                }
+            }
+            Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t) => match &mut alt {
+                Some(a) => a.push_str(&t),
+                None => out.push_str(&t),
+            },
+            Event::SoftBreak | Event::HardBreak | Event::Rule => out.push('\n'),
+            Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::CodeBlock | TagEnd::TableCell) => out.push('\n'),
+            _ => {}
+        }
+    }
+    out.trim().to_string()
 }
 
 fn urlencode(s: &str) -> String {
@@ -701,6 +735,12 @@ mod tests {
         assert!(!f("is:unassigned").matches(&t, 2));
         let ids = Resolved::Ids { key: Key::Assigned, ids: HashSet::from([2]), none: false, negate: false, raw: "blair".into() };
         assert!(ids.matches(&t, 9));
+    }
+
+    #[test]
+    fn markdown_is_searched_as_text() {
+        let text = plain_text("## Fix\n\nRun **this** and see [the docs](https://x.example/very-long-url).\n\n![screenshot](/api/images/0123456789abcdef0123456789abcdef)\n\n- `cmd`\n\n![image](/api/images/fedcba9876543210fedcba9876543210)");
+        assert_eq!(text, "Fix\nRun this and see the docs.\nscreenshot\ncmd");
     }
 
     #[test]
