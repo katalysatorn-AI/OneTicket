@@ -46,9 +46,20 @@ struct TicketRow {
     created_by: Option<String>,
     assignee: Option<String>,
     assignee_id: Option<i64>,
+    contact_id: Option<i64>,
+    contact_name: Option<String>,
+    contact_email: Option<String>,
     created_at: String,
     updated_at: String,
     child_count: i64,
+}
+
+/// The affected user / caller, as shown on a ticket.
+#[derive(Serialize)]
+pub struct TicketContact {
+    pub id: i64,
+    pub name: String,
+    pub email: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -62,6 +73,8 @@ pub struct Ticket {
     pub created_by: Option<String>,
     pub assignee: Option<String>,
     pub assignee_id: Option<i64>,
+    /// The affected user / caller, if one is set.
+    pub contact: Option<TicketContact>,
     pub created_at: String,
     pub updated_at: String,
     pub child_count: i64,
@@ -78,6 +91,10 @@ impl From<TicketRow> for Ticket {
             created_by: r.created_by,
             assignee: r.assignee,
             assignee_id: r.assignee_id,
+            contact: match (r.contact_id, r.contact_name) {
+                (Some(id), Some(name)) => Some(TicketContact { id, name, email: r.contact_email }),
+                _ => None,
+            },
             created_at: r.created_at,
             updated_at: r.updated_at,
             child_count: r.child_count,
@@ -88,11 +105,13 @@ impl From<TicketRow> for Ticket {
 const SELECT: &str = "
     SELECT t.id, t.parent_id, t.title, t.description, t.status,
            c.username AS created_by, a.username AS assignee, t.assignee_id,
+           t.contact_id, ct.name AS contact_name, ct.email AS contact_email,
            t.created_at, t.updated_at,
            (SELECT COUNT(*) FROM tickets k WHERE k.parent_id = t.id) AS child_count
     FROM tickets t
     LEFT JOIN users c ON c.id = t.created_by
-    LEFT JOIN users a ON a.id = t.assignee_id";
+    LEFT JOIN users a ON a.id = t.assignee_id
+    LEFT JOIN contacts ct ON ct.id = t.contact_id";
 
 async fn fetch(state: &AppState, id: i64) -> AppResult<Ticket> {
     let row: TicketRow = sqlx::query_as(&format!("{SELECT} WHERE t.id = ?"))
@@ -204,6 +223,23 @@ pub struct CreateTicket {
     /// Optional parent ticket ID (e.g. "TICK00001") to cascade from.
     pub parent_id: Option<String>,
     pub assignee_id: Option<i64>,
+    /// The affected user / caller (a contact id).
+    pub contact_id: Option<i64>,
+}
+
+/// Rejects a contact id that doesn't exist, with a clearer message than the
+/// foreign key error would give.
+async fn check_contact(state: &AppState, contact_id: Option<i64>) -> AppResult<()> {
+    if let Some(cid) = contact_id {
+        let found: Option<i64> = sqlx::query_scalar("SELECT id FROM contacts WHERE id = ?")
+            .bind(cid)
+            .fetch_optional(&state.db)
+            .await?;
+        if found.is_none() {
+            return Err(AppError::BadRequest("unknown contact".into()));
+        }
+    }
+    Ok(())
 }
 
 async fn create(
@@ -223,14 +259,17 @@ async fn create(
         }
         None => None,
     };
+    check_contact(&state, req.contact_id).await?;
     let res = sqlx::query(
-        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, contact_id)
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(parent)
     .bind(title)
     .bind(&req.description)
     .bind(me.id)
     .bind(req.assignee_id)
+    .bind(req.contact_id)
     .execute(&state.db)
     .await?;
     Ok(Json(fetch(&state, res.last_insert_rowid()).await?))
@@ -244,6 +283,9 @@ pub struct UpdateTicket {
     /// `Some(None)` (JSON null) unassigns.
     #[serde(default, deserialize_with = "double_option")]
     pub assignee_id: Option<Option<i64>>,
+    /// `Some(None)` (JSON null) clears the affected user / caller.
+    #[serde(default, deserialize_with = "double_option")]
+    pub contact_id: Option<Option<i64>>,
 }
 
 /// Distinguishes "field absent" (None) from "field: null" (Some(None)).
@@ -275,9 +317,16 @@ async fn update(
         Some(a) => a,
         None => current.assignee_id,
     };
+    let contact = match req.contact_id {
+        Some(c) => {
+            check_contact(&state, c).await?;
+            c
+        }
+        None => current.contact.map(|c| c.id),
+    };
 
     sqlx::query(
-        "UPDATE tickets SET title = ?, description = ?, status = ?, assignee_id = ?,
+        "UPDATE tickets SET title = ?, description = ?, status = ?, assignee_id = ?, contact_id = ?,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?",
     )
@@ -285,6 +334,7 @@ async fn update(
     .bind(description)
     .bind(status)
     .bind(assignee)
+    .bind(contact)
     .bind(id)
     .execute(&state.db)
     .await?;
