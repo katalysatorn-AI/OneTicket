@@ -8,6 +8,9 @@ pub struct Config {
     /// HTTPS reverse proxy; false only for plain-HTTP local testing.
     pub cookie_secure: bool,
     pub session_days: i64,
+    /// Public base URL (e.g. https://tickets.example.com), used to build the
+    /// OIDC redirect URI. If unset, it's taken from X-Forwarded-* / Host.
+    pub public_url: Option<String>,
     pub admin_username: Option<String>,
     pub admin_password: Option<String>,
 }
@@ -24,6 +27,7 @@ impl Config {
             static_dir: env_or("STATIC_DIR", "/app/static"),
             cookie_secure: matches!(env_or("COOKIE_SECURE", "true").as_str(), "1" | "true" | "yes"),
             session_days: env_or("SESSION_DAYS", "30").parse().context("SESSION_DAYS must be a number")?,
+            public_url: std::env::var("PUBLIC_URL").ok().filter(|v| !v.is_empty()),
             admin_username: std::env::var("ADMIN_USERNAME").ok().filter(|v| !v.is_empty()),
             admin_password: std::env::var("ADMIN_PASSWORD").ok().filter(|v| !v.is_empty()),
         })

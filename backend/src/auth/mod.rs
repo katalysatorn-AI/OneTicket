@@ -7,16 +7,16 @@
 //!   `session::start(...)` for a user row, which sets the session cookie.
 //!   Handlers only ever see `CurrentUser`.
 //! * `local` is the username + argon2 password provider.
-//! * An OIDC provider (e.g. PocketID) will live in `oidc.rs`: a
-//!   `/api/auth/oidc/login` redirect and `/api/auth/oidc/callback` that looks
-//!   up or creates a user by (`auth_provider`, `external_subject`) and then
-//!   calls `session::start`. It then gets listed in `providers()`.
+//! * `oidc.rs` is OpenID Connect (e.g. PocketID). Providers are configured
+//!   in the database from Settings, and each one is listed in `providers()`.
 
 pub mod local;
+pub mod oidc;
 pub mod password;
 pub mod session;
 
 use axum::{
+    extract::State,
     routing::{get, post},
     Json, Router,
 };
@@ -28,15 +28,30 @@ use crate::AppState;
 
 #[derive(Serialize)]
 pub struct ProviderInfo {
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: String,
+    pub name: String,
     /// "password" renders a username/password form; "redirect" a button.
     pub kind: &'static str,
+    pub login_url: Option<String>,
 }
 
 /// Which login methods the frontend should offer.
-async fn providers() -> Json<Vec<ProviderInfo>> {
-    Json(vec![ProviderInfo { id: "local", name: "Username & password", kind: "password" }])
+async fn providers(State(state): State<AppState>) -> crate::error::AppResult<Json<Vec<ProviderInfo>>> {
+    let mut out = vec![ProviderInfo {
+        id: "local".into(),
+        name: "Username & password".into(),
+        kind: "password",
+        login_url: None,
+    }];
+    for p in oidc::enabled_providers(&state.db).await? {
+        out.push(ProviderInfo {
+            login_url: Some(format!("/api/auth/oidc/{}/login", p.slug)),
+            id: p.slug,
+            name: p.name,
+            kind: "redirect",
+        });
+    }
+    Ok(Json(out))
 }
 
 pub fn router() -> Router<AppState> {
@@ -45,4 +60,5 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(session::me))
         .route("/logout", post(session::logout))
         .route("/local/login", post(local::login))
+        .nest("/oidc", oidc::router())
 }

@@ -21,6 +21,8 @@ use crate::config::Config;
 pub struct AppState {
     pub db: sqlx::SqlitePool,
     pub config: Arc<Config>,
+    /// Outbound HTTP (OIDC discovery, token and JWKS requests).
+    pub http: reqwest::Client,
 }
 
 #[tokio::main]
@@ -35,14 +37,20 @@ async fn main() -> anyhow::Result<()> {
     let db = db::connect(&config.db_path).await?;
     users::bootstrap_admin(&db, &config).await?;
 
-    let state = AppState { db, config: Arc::new(config) };
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::limited(3))
+        .user_agent(concat!("OneTicket/", env!("CARGO_PKG_VERSION")))
+        .build()?;
+    let state = AppState { db, config: Arc::new(config), http };
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
         .nest("/auth", auth::router())
         .nest("/tickets", tickets::router())
         .nest("/users", users::router())
-        .nest("/groups", groups::router());
+        .nest("/groups", groups::router())
+        .nest("/oidc-providers", auth::oidc::admin_router());
 
     // Serve the built Vue app; unknown paths fall back to index.html so the
     // client-side router can handle deep links like /tickets/TICK00001.
