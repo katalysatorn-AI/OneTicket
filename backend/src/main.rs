@@ -1,5 +1,6 @@
 mod auth;
 mod config;
+mod crypto;
 mod db;
 mod error;
 mod groups;
@@ -21,6 +22,7 @@ use crate::config::Config;
 pub struct AppState {
     pub db: sqlx::SqlitePool,
     pub config: Arc<Config>,
+    pub secrets: crypto::SecretBox,
 }
 
 #[tokio::main]
@@ -35,7 +37,10 @@ async fn main() -> anyhow::Result<()> {
     let db = db::connect(&config.db_path).await?;
     users::bootstrap_admin(&db, &config).await?;
 
-    let state = AppState { db, config: Arc::new(config) };
+    let key_path = std::path::Path::new(&config.db_path).with_file_name("secret.key");
+    let secrets = crypto::SecretBox::load(config.secret_key.as_deref(), &key_path)?;
+
+    let state = AppState { db, config: Arc::new(config), secrets };
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
