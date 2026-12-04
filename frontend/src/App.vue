@@ -16,6 +16,7 @@ async function logout() {
     <RouterLink to="/tickets" class="brand">OneTicket</RouterLink>
     <div v-if="session.user" class="who">
       <RouterLink to="/tickets">Tickets</RouterLink>
+      <RouterLink to="/contacts">Contacts</RouterLink>
       <RouterLink to="/settings">Settings</RouterLink>
       <span class="muted">{{ session.user.display_name || session.user.username }}</span>
       <button class="link" @click="logout">Log out</button>
