@@ -168,6 +168,40 @@ it resolves with its children:
 Both are off by default. Turning one on applies it straight away, and
 tickets that are already resolved or closed are left alone.
 
+## Search
+
+The search box in the top bar (**Ctrl+K**, or **/**) searches everything:
+tickets, notes, contacts and users, plus groups, health checks and
+settings pages for admins. It shows the top 5 matches as you type; **Enter**
+or *Search for more* opens the search page, which has tabs per kind,
+removable filter chips, an *Add filter* menu and paging. The query is in the
+URL (`/search?q=...`), so a search can be bookmarked or shared.
+
+Words match fuzzily: a typo or two, part of a word, or letters in order
+(`tkdsc` finds "ticket description") still match, and better matches rank
+higher. Every word has to match. `"quoted phrases"` must appear as written,
+and `-word` leaves out anything containing it. A ticket number (`42`,
+`TICK00042`) jumps straight to that ticket.
+
+Filters are written inline, and typing a filter name and a colon offers its
+values:
+
+| Filter | Example | Matches |
+|---|---|---|
+| `type:` | `type:note` | ticket, note, contact, user, group, monitor, page |
+| `status:` | `status:open,blocked` | ticket status (a comma means "or") |
+| `is:` | `is:open`, `is:done`, `is:mine`, `is:unassigned`, `is:public` | open = not resolved/closed; public/internal for notes |
+| `assigned:` | `assigned:blair`, `assigned:me`, `assigned:none` | the assignee, by username or (part of) their name or email |
+| `by:` | `by:sam` | who opened the ticket or wrote the note |
+| `contact:` | `contact:"Ann Lee"` | the ticket's contact, by name or email |
+| `parent:` | `parent:TICK00012` | child tickets of a ticket |
+| `after:` / `before:` | `after:2026-11-01`, `after:7d`, `before:today` | when it was created |
+
+Put `-` in front of a filter to negate it (`-is:done`). Ticket filters also
+apply to notes, through the note's ticket, and leave out the kinds they
+can't apply to (a contact has no assignee). An unknown filter value is left
+out with a warning, and an unknown filter name is searched as text.
+
 ## Settings
 
 `/settings` in the UI:
@@ -211,6 +245,7 @@ When a URL goes down, a ticket *"{name} is down"* is opened with the error, in t
 | PUT / DELETE | `/api/groups/{id}/members/{user_id}` | Add / remove member (admin) |
 | GET / PUT | `/api/smtp` | SMTP settings (admin). `password` is write-only; empty keeps it, `clear_password: true` removes it |
 | POST | `/api/smtp/test` | `{to?}` sends a test email with the saved settings (admin); defaults to your own email |
+| GET | `/api/search?q=&limit=&offset=` | Fuzzy search over everything, with inline filters (see *Search*). Returns `{hits: [{kind, id, title, subtitle, snippet, status, url, score}], total, counts, filters, warnings}`; `limit` defaults to 20, at most 100 |
 | GET / POST | `/api/contacts?q=` | List contacts (`q` searches name and email) / create `{name, email?}` |
 | GET / PUT / DELETE | `/api/contacts/{id}` | Contact / update `{name, email?}` / delete (admin) |
 | GET | `/api/tickets?status=&parent=` | `parent=none` for top-level, or a ticket ID for its children |
