@@ -1,10 +1,11 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { api, STATUSES, statusLabel } from '../api'
 import ContactPicker from '../components/ContactPicker.vue'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
-import MarkdownEditor from '../components/MarkdownEditor.vue'
+// CodeMirror is large, so the editor loads only when a page shows it.
+const MarkdownEditor = defineAsyncComponent(() => import('../components/MarkdownEditor.vue'))
 import { renderMarkdown } from '../markdown'
 
 const props = defineProps({ id: String })
@@ -176,7 +177,7 @@ watch(() => props.id, () => {
         <li v-if="!notes.length" class="muted">No notes yet.</li>
       </ul>
       <form class="stack" @submit.prevent="addNote">
-        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" required placeholder="Add a note…" />
+        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" placeholder="Add a note…" />
         <div class="row between">
           <label class="inline">
             <input type="checkbox" v-model="notePublic" /> Public note
@@ -186,7 +187,7 @@ watch(() => props.id, () => {
               <template v-else>(emails {{ ticket.contact.name }} at {{ ticket.contact.email }})</template>
             </span>
           </label>
-          <button :disabled="posting">{{ notePublic ? 'Add and email' : 'Add note' }}</button>
+          <button :disabled="posting || !noteBody.trim()">{{ notePublic ? 'Add and email' : 'Add note' }}</button>
         </div>
         <p v-if="noteError" class="error small">{{ noteError }}</p>
       </form>
