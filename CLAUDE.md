@@ -50,6 +50,7 @@ backend/
   src/auth/                  session.rs (cookie, CurrentUser), local.rs,
                              password.rs (argon2id), oidc.rs
   src/tickets.rs notes.rs contacts.rs users.rs groups.rs smtp.rs crypto.rs
+  src/monitors.rs            health checks: background checker + admin API
 frontend/
   src/api.js                 thin fetch wrapper; every API call goes here
   src/main.js                routes (meta.admin for admin-only pages)
