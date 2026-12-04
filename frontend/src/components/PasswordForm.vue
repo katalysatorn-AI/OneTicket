@@ -4,6 +4,7 @@ import { api } from '../api'
 
 // requireCurrent: true when users change their own password.
 const props = defineProps({ userId: Number, requireCurrent: Boolean })
+const emit = defineEmits(['saved'])
 const current = ref('')
 const next = ref('')
 const confirm = ref('')
@@ -20,6 +21,7 @@ async function submit() {
     })
     current.value = next.value = confirm.value = ''
     msg.value = 'Password updated.'
+    emit('saved')
   } catch (e) {
     error.value = e.message
   }

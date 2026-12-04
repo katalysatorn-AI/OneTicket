@@ -10,6 +10,8 @@ import Users from './views/settings/Users.vue'
 import UserEdit from './views/settings/UserEdit.vue'
 import Groups from './views/settings/Groups.vue'
 import GroupEdit from './views/settings/GroupEdit.vue'
+import OidcProviders from './views/settings/OidcProviders.vue'
+import OidcEdit from './views/settings/OidcEdit.vue'
 import Smtp from './views/settings/Smtp.vue'
 import { session, loadSession } from './session'
 import './style.css'
@@ -31,6 +33,8 @@ const router = createRouter({
         { path: 'users/:id', component: UserEdit, props: true, meta: { admin: true } },
         { path: 'groups', component: Groups, meta: { admin: true } },
         { path: 'groups/:id', component: GroupEdit, props: true, meta: { admin: true } },
+        { path: 'oidc', component: OidcProviders, meta: { admin: true } },
+        { path: 'oidc/:id', component: OidcEdit, props: true, meta: { admin: true } },
         { path: 'email', component: Smtp, meta: { admin: true } },
       ],
     },

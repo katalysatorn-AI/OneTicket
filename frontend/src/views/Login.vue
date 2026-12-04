@@ -9,7 +9,7 @@ const router = useRouter()
 const providers = ref([])
 const username = ref('')
 const password = ref('')
-const error = ref('')
+const error = ref(route.query.error || '')
 const busy = ref(false)
 
 onMounted(async () => {
@@ -41,7 +41,7 @@ async function submit() {
         <label>Password <input v-model="password" type="password" autocomplete="current-password" required /></label>
         <button :disabled="busy">Sign in</button>
       </form>
-      <a v-else-if="p.kind === 'redirect'" class="button" :href="`/api/auth/${p.id}/login`">Sign in with {{ p.name }}</a>
+      <a v-else-if="p.kind === 'redirect'" class="button sso" :href="`${p.login_url}?next=${encodeURIComponent(route.query.next || '/tickets')}`">Sign in with {{ p.name }}</a>
     </template>
     <p v-if="error" class="error">{{ error }}</p>
   </div>

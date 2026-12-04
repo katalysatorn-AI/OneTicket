@@ -43,8 +43,9 @@ async function save() {
       </div>
     </form>
   </div>
-  <div v-if="session.user.auth_provider === 'local'" class="card stack">
-    <h2>Change password</h2>
-    <PasswordForm :user-id="session.user.id" require-current />
+  <div class="card stack">
+    <h2>{{ session.user.has_password ? 'Change password' : 'Set a password' }}</h2>
+    <p v-if="!session.user.has_password" class="muted small">You sign in with SSO. Setting a password also lets you sign in with your username.</p>
+    <PasswordForm :user-id="session.user.id" :require-current="session.user.has_password" @saved="session.user.has_password = true" />
   </div>
 </template>

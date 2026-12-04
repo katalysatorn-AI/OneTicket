@@ -30,7 +30,7 @@ pub async fn login(
     Json(req): Json<LoginRequest>,
 ) -> AppResult<(CookieJar, Json<User>)> {
     let row: Option<(i64, Option<String>)> = sqlx::query_as(
-        "SELECT id, password_hash FROM users WHERE username = ? AND auth_provider = 'local' AND is_active = 1",
+        "SELECT id, password_hash FROM users WHERE username = ? AND password_hash IS NOT NULL AND is_active = 1",
     )
     .bind(req.username.trim())
     .fetch_optional(&state.db)

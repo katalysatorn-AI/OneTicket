@@ -17,8 +17,9 @@ use crate::{
 
 pub const COOKIE_NAME: &str = "oneticket_session";
 
-fn new_token() -> String {
-    let mut bytes = [0u8; 32];
+/// Hex string from `n` random bytes.
+pub fn random_token(n: usize) -> String {
+    let mut bytes = vec![0u8; n];
     OsRng.fill_bytes(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -26,7 +27,7 @@ fn new_token() -> String {
 /// Create a session for `user_id` and attach the cookie. Called by every auth
 /// provider once it has established who the user is.
 pub async fn start(state: &AppState, jar: CookieJar, user_id: i64) -> AppResult<CookieJar> {
-    let token = new_token();
+    let token = random_token(32);
     sqlx::query(
         "INSERT INTO sessions (token, user_id, expires_at)
          VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))",

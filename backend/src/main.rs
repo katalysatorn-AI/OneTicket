@@ -23,6 +23,8 @@ use crate::config::Config;
 pub struct AppState {
     pub db: sqlx::SqlitePool,
     pub config: Arc<Config>,
+    /// Outbound HTTP (OIDC discovery, token and JWKS requests).
+    pub http: reqwest::Client,
     pub secrets: crypto::SecretBox,
 }
 
@@ -41,7 +43,12 @@ async fn main() -> anyhow::Result<()> {
     let key_path = std::path::Path::new(&config.db_path).with_file_name("secret.key");
     let secrets = crypto::SecretBox::load(config.secret_key.as_deref(), &key_path)?;
 
-    let state = AppState { db, config: Arc::new(config), secrets };
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::limited(3))
+        .user_agent(concat!("OneTicket/", env!("CARGO_PKG_VERSION")))
+        .build()?;
+    let state = AppState { db, config: Arc::new(config), http, secrets };
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -49,6 +56,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/tickets", tickets::router())
         .nest("/users", users::router())
         .nest("/groups", groups::router())
+        .nest("/oidc-providers", auth::oidc::admin_router())
         .nest("/smtp", smtp::router());
 
     // Serve the built Vue app; unknown paths fall back to index.html so the
