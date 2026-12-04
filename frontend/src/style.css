@@ -89,3 +89,4 @@ dialog.modal::backdrop { background: rgb(0 0 0 / .4); }
 .tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
 .tabs .count { font-size: 12px; padding: 0 6px; border-radius: 999px; background: var(--border); color: var(--fg); }
 .related .children { margin: 0; }
+.rules { display: flex; flex-direction: column; gap: 6px; margin: 0; }

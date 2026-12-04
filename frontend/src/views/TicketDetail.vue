@@ -199,6 +199,18 @@ watch(() => props.id, () => {
       </div>
 
       <template v-if="tab === 'children'">
+        <div class="rules">
+          <label class="inline">
+            <input type="checkbox" :checked="ticket.resolve_children"
+                   @change="patch({ resolve_children: $event.target.checked })" />
+            When this ticket is resolved, resolve its child tickets
+          </label>
+          <label class="inline">
+            <input type="checkbox" :checked="ticket.resolve_when_children_done"
+                   @change="patch({ resolve_when_children_done: $event.target.checked })" />
+            When all child tickets are resolved or closed, resolve this ticket
+          </label>
+        </div>
         <ul class="children">
           <li v-for="c in ticket.children" :key="c.id">
             <RouterLink :to="`/tickets/${c.id}`" class="mono">{{ c.id }}</RouterLink>
@@ -221,6 +233,10 @@ watch(() => props.id, () => {
           </li>
           <li v-if="!parents.length" class="muted">This is a top-level ticket.</li>
         </ul>
+        <p v-if="parents.length && (parents[0].resolve_children || parents[0].resolve_when_children_done)" class="muted small rules">
+          <template v-if="parents[0].resolve_children">Resolving {{ parents[0].id }} also resolves this ticket. </template>
+          <template v-if="parents[0].resolve_when_children_done">{{ parents[0].id }} is resolved once all its child tickets, including this one, are resolved or closed.</template>
+        </p>
         <div><button type="button" @click="openNew('parent')">Open new parent ticket</button></div>
       </template>
     </div>
