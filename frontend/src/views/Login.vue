@@ -2,7 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
-import { session } from '../session'
+import { session, setUser } from '../session'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,7 +21,7 @@ async function submit() {
   error.value = ''
   busy.value = true
   try {
-    session.user = await api.login(username.value, password.value)
+    await setUser(await api.login(username.value, password.value))
     router.replace(route.query.next || '/tickets')
   } catch (e) {
     error.value = e.message
