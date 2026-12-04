@@ -5,6 +5,7 @@ mod crypto;
 mod db;
 mod error;
 mod groups;
+mod notes;
 mod smtp;
 mod tickets;
 mod users;
@@ -59,7 +60,8 @@ async fn main() -> anyhow::Result<()> {
         .nest("/users", users::router())
         .nest("/groups", groups::router())
         .nest("/oidc-providers", auth::oidc::admin_router())
-        .nest("/smtp", smtp::router());
+        .nest("/smtp", smtp::router())
+        .nest("/note-email", notes::settings_router());
 
     // Serve the built Vue app; unknown paths fall back to index.html so the
     // client-side router can handle deep links like /tickets/TICK00001.

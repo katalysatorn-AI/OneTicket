@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
-    AppState,
+    notes, AppState,
 };
 
 pub const PREFIX: &str = "TICK";
@@ -345,6 +345,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/{id}", get(get_one).patch(update))
+        .route("/{id}/notes", get(notes::list).post(notes::create))
 }
 
 #[cfg(test)]

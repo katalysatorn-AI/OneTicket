@@ -47,7 +47,7 @@ impl TlsMode {
 
 /// The error and its causes, skipping causes the outer message already repeats
 /// (lettre includes its source in its own message).
-fn error_chain(e: &anyhow::Error) -> String {
+pub fn error_chain(e: &anyhow::Error) -> String {
     let mut out = String::new();
     for cause in e.chain() {
         let text = cause.to_string();
