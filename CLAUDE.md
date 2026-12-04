@@ -1,0 +1,135 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository. `README.md` is the
+user-facing documentation (configuration, API table, OIDC setup); read it for
+detail, and keep it up to date when behaviour changes.
+
+## Product
+
+OneTicket is a simple ticketing system built around **cascading tickets**.
+There is deliberately **only one ticket type**, to keep things simple for both
+users and resolvers.
+
+- Any ticket can have at most one parent and any number of children, to any
+  depth. Inserting a new parent puts it between the ticket and its current
+  parent, so the chain never breaks.
+- Ticket IDs are `TICK` plus a zero-padded number: `TICK00001`
+  (`tickets::format_id` / `tickets::parse_id`; numbers past 99999 get longer).
+- Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`.
+- Per-ticket resolve rules cascade down (resolve children) and up (resolve
+  when all children are done).
+- **Contacts are not users.** A contact is the affected person / caller on a
+  ticket: a name and optional unique email. Contacts never sign in and have
+  no groups. Public notes are emailed to the ticket's contact.
+- Admin rights come from group membership. The app refuses any change that
+  would leave no active administrator.
+
+## Stack and layout
+
+- **Backend:** Rust (axum 0.8, sqlx 0.8 with SQLite, tokio). `backend/`
+- **Frontend:** Vue 3 + vue-router + Vite, plain JS. `frontend/`
+- **Deploy:** one Docker image (multi-stage `Dockerfile`), one port, `8470`.
+  The backend serves the API under `/api` and the built SPA for everything
+  else, falling back to `index.html` for client-side routes.
+
+```
+backend/
+  migrations/NNNN_name.sql   sqlx migrations, run at startup (db.rs)
+  src/main.rs                AppState, router wiring
+  src/config.rs              env vars -> Config
+  src/error.rs               AppError / AppResult, JSON {"error": "..."}
+  src/auth/                  session.rs (cookie, CurrentUser), local.rs,
+                             password.rs (argon2id), oidc.rs
+  src/tickets.rs notes.rs contacts.rs users.rs groups.rs smtp.rs crypto.rs
+frontend/
+  src/api.js                 thin fetch wrapper; every API call goes here
+  src/main.js                routes (meta.admin for admin-only pages)
+  src/views/, src/views/settings/, src/components/
+```
+
+Conventions:
+
+- Each backend module exposes a `router()` nested under `/api/...` in
+  `main.rs`. Handlers take `CurrentUser` to require a session and return
+  `AppResult<T>`; use `users::require_admin` for admin-only endpoints.
+- Errors go through `AppError` (`NotFound`, `Unauthorized`, `Forbidden`,
+  `BadRequest`, `Conflict`, `Internal`). Internal errors are logged and
+  returned as a generic message.
+- New API endpoints get a method in `frontend/src/api.js` and a row in the
+  README API table.
+
+## Auth and security
+
+- Auth is pluggable; every method ends with `session::start(user_id)`, which
+  sets an HttpOnly session cookie. The rest of the app only sees a user.
+- **Local:** username + password hashed with **argon2id** and a random
+  per-user salt.
+- **OIDC** (e.g. **PocketID**): providers configured in Settings, with PKCE,
+  single-use state, nonce, and ID token verification against JWKS.
+  **Email adoption** (linking an SSO sign-in to an existing user by email)
+  happens **only when the provider says `email_verified` is true**, and can
+  be turned off per provider. Never loosen this.
+- Stored secrets (e.g. the SMTP password) are encrypted with
+  XChaCha20-Poly1305 (`crypto.rs`) using `SECRET_KEY`, or `secret.key` next
+  to the database if that is unset. Secrets are write-only through the API.
+
+## Database and migrations
+
+- SQLite, WAL mode, foreign keys on. Migrations run automatically on start
+  via `sqlx::migrate!("./migrations")`.
+- Migrations are numbered sequentially: `0001_init.sql`, `0002_...`. Never
+  edit a migration that has been merged; add a new one.
+- Before adding a migration, check open branches for numbers already taken,
+  so parallel work doesn't clash:
+  `git fetch origin && for b in $(git branch -r | grep -v HEAD); do git diff --name-only origin/main...$b -- backend/migrations; done`
+  If two branches pick the same number, renumber the one that merges second.
+
+## Running, building, testing
+
+Configuration lives in `.env` (copy `.env.example`). Variables:
+`ONETICKET_PORT` (host port, default 8470), `ONETICKET_DATA_DIR` (host dir
+for `oneticket.db`, writable by UID 10001), `PUBLIC_URL` (used for the OIDC
+callback), `ADMIN_USERNAME` / `ADMIN_PASSWORD` (initial admin, first start
+only), `COOKIE_SECURE` (`false` only for plain-HTTP local testing),
+`SESSION_DAYS`, `SECRET_KEY`, `RUST_LOG`. Inside the container `PORT`,
+`DB_PATH` and `STATIC_DIR` are set by the Dockerfile / compose file.
+
+Build and run with Docker (the usual path; Rust and Node may not be
+installed on the host):
+
+```sh
+cp .env.example .env
+mkdir -p data && sudo chown 10001 data
+docker compose up -d --build        # http://localhost:8470
+```
+
+Without Docker:
+
+```sh
+cd backend && cargo test            # unit tests (tickets, notes, crypto)
+cd backend && COOKIE_SECURE=false DB_PATH=./dev.db STATIC_DIR=../frontend/dist \
+  ADMIN_USERNAME=admin ADMIN_PASSWORD=change-me-please cargo run
+cd frontend && npm install && npm run dev     # hot reload, proxies /api to :8470
+cd frontend && npm run build                  # production build into dist/
+```
+
+If `cargo` is not available, a full `docker compose build` is the check that
+the backend and frontend compile. `GET /api/health` returns `ok`.
+
+The container on port **8470** is a test instance for now. It can be
+rebuilt or redeployed from a branch to show changes; check nobody else is
+using it for another branch first.
+
+## Working rules
+
+- **One branch and one PR per request**, branched from an up-to-date `main`.
+- **Small commits.** Each commit does one thing, and its message explains
+  what it does and why.
+- **PRs must be mergeable and easy to read.** Rebase or merge `main` if it
+  moved, keep unrelated changes out, and describe the change and how it was
+  tested. Open PRs with `gh pr create`.
+- **Parallel work uses git worktrees** (`git worktree add`), one per branch,
+  so separate pieces of work never share a working tree.
+- Update `README.md` in the same PR when behaviour, configuration or the API
+  changes.
+- Never commit `.env`, `data/`, `secret.key` or database files.
