@@ -55,6 +55,7 @@ export const api = {
   createContact: (c) => request('POST', '/contacts', c),
   updateContact: (id, c) => request('PUT', `/contacts/${id}`, c),
   deleteContact: (id) => request('DELETE', `/contacts/${id}`),
+  search: (q, { limit = 20, offset = 0 } = {}) => request('GET', `/search?${new URLSearchParams({ q, limit, offset })}`),
   tickets: (params = {}) => request('GET', `/tickets?${new URLSearchParams(params)}`),
   ticket: (id) => request('GET', `/tickets/${id}`),
   createTicket: (t) => request('POST', '/tickets', t),
