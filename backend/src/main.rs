@@ -5,6 +5,7 @@ mod crypto;
 mod db;
 mod error;
 mod groups;
+mod monitors;
 mod notes;
 mod smtp;
 mod tickets;
@@ -28,6 +29,8 @@ pub struct AppState {
     /// Outbound HTTP (OIDC discovery, token and JWKS requests).
     pub http: reqwest::Client,
     pub secrets: crypto::SecretBox,
+    /// Health checks (runs the URL monitors).
+    pub monitors: monitors::Checker,
 }
 
 #[tokio::main]
@@ -51,7 +54,8 @@ async fn main() -> anyhow::Result<()> {
         .redirect(reqwest::redirect::Policy::limited(3))
         .user_agent(concat!("OneTicket/", env!("CARGO_PKG_VERSION")))
         .build()?;
-    let state = AppState { db, config: Arc::new(config), http, secrets };
+    let state = AppState { db, config: Arc::new(config), http, secrets, monitors: monitors::Checker::new()? };
+    monitors::spawn(state.clone());
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -62,7 +66,8 @@ async fn main() -> anyhow::Result<()> {
         .nest("/groups", groups::router())
         .nest("/oidc-providers", auth::oidc::admin_router())
         .nest("/smtp", smtp::router())
-        .nest("/note-email", notes::settings_router());
+        .nest("/note-email", notes::settings_router())
+        .nest("/monitors", monitors::router());
 
     // Serve the built Vue app; unknown paths fall back to index.html so the
     // client-side router can handle deep links like /tickets/TICK00001.
