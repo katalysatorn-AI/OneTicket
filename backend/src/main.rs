@@ -1,5 +1,6 @@
 mod auth;
 mod config;
+mod contacts;
 mod crypto;
 mod db;
 mod error;
@@ -54,6 +55,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/health", get(|| async { "ok" }))
         .nest("/auth", auth::router())
         .nest("/tickets", tickets::router())
+        .nest("/contacts", contacts::router())
         .nest("/users", users::router())
         .nest("/groups", groups::router())
         .nest("/oidc-providers", auth::oidc::admin_router())
