@@ -17,7 +17,25 @@ async function request(method, path, body) {
   return data
 }
 
+// Uploads an image as the raw request body; returns { url }.
+async function uploadImage(ticketId, file) {
+  const res = await fetch(`/api/tickets/${ticketId}/images`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': file.type },
+    body: file,
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const err = new Error(data?.error || (res.status === 413 ? 'the image is too large' : res.statusText))
+    err.status = res.status
+    throw err
+  }
+  return data
+}
+
 export const api = {
+  uploadImage,
   providers: () => request('GET', '/auth/providers'),
   me: () => request('GET', '/auth/me'),
   login: (username, password) => request('POST', '/auth/local/login', { username, password }),
