@@ -29,6 +29,7 @@ the admin from `.env`. The admin is only created when the database has no users.
 | `COOKIE_SECURE` | `true` | Keep `true` behind HTTPS; `false` only for plain-HTTP local testing |
 | `SESSION_DAYS` | `30` | Login session lifetime |
 | `PUBLIC_URL` | – | Public address, used for the OIDC callback URL |
+| `SECRET_KEY` | generated | Base64 32-byte key that encrypts stored secrets (SMTP password). If unset, one is generated into `secret.key` in the data dir |
 | `RUST_LOG` | `info` | Log level |
 
 ### Reverse proxy
@@ -118,6 +119,9 @@ administrator.
 - **Users** (admins): add users (with or without a password), edit profiles, manage their groups, disable or delete them, reset or remove passwords, and unlink SSO identities. Deleted users' tickets stay, with no creator or assignee.
 - **Groups** (admins): create, rename and delete groups, manage members, mark a group as granting admin, and map OIDC groups to it.
 - **OIDC providers** (admins): add and configure single sign-on providers.
+- **Email (SMTP)** (admins): the outgoing mail server (host, port, STARTTLS / TLS / none, login, from address) and a *Send test email* button. Nothing sends mail yet; `smtp::send()` is there for features to use.
+
+Secrets such as the SMTP password are encrypted with XChaCha20-Poly1305 before they're stored and are never returned by the API. The key is `SECRET_KEY`, or `secret.key` next to the database. **Back up `secret.key` with the database**: without it saved secrets can't be decrypted and have to be re-entered.
 
 ## API
 
@@ -134,6 +138,8 @@ administrator.
 | GET / POST | `/api/groups` | List groups / create (admin) |
 | GET / PATCH / DELETE | `/api/groups/{id}` | Group with members / rename / delete (admin) |
 | PUT / DELETE | `/api/groups/{id}/members/{user_id}` | Add / remove member (admin) |
+| GET / PUT | `/api/smtp` | SMTP settings (admin). `password` is write-only; empty keeps it, `clear_password: true` removes it |
+| POST | `/api/smtp/test` | `{to?}` sends a test email with the saved settings (admin); defaults to your own email |
 | GET | `/api/tickets?status=&parent=` | `parent=none` for top-level, or a ticket ID for its children |
 | POST | `/api/tickets` | `{title, description?, parent_id?, assignee_id?}` |
 | GET | `/api/tickets/TICK00001` | Ticket plus `ancestors` and `children` |

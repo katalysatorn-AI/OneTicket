@@ -11,6 +11,7 @@ import { session } from '../../session'
         <RouterLink to="/settings/users">Users</RouterLink>
         <RouterLink to="/settings/groups">Groups</RouterLink>
         <RouterLink to="/settings/oidc">OIDC providers</RouterLink>
+        <RouterLink to="/settings/email">Email (SMTP)</RouterLink>
       </template>
     </nav>
     <section class="pane"><RouterView /></section>

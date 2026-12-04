@@ -13,6 +13,9 @@ pub struct Config {
     pub public_url: Option<String>,
     pub admin_username: Option<String>,
     pub admin_password: Option<String>,
+    /// Base64 32-byte key for encrypting stored secrets. If unset, a key file
+    /// next to the database is used (see crypto.rs).
+    pub secret_key: Option<String>,
 }
 
 fn env_or(key: &str, default: &str) -> String {
@@ -30,6 +33,7 @@ impl Config {
             public_url: std::env::var("PUBLIC_URL").ok().filter(|v| !v.is_empty()),
             admin_username: std::env::var("ADMIN_USERNAME").ok().filter(|v| !v.is_empty()),
             admin_password: std::env::var("ADMIN_PASSWORD").ok().filter(|v| !v.is_empty()),
+            secret_key: std::env::var("SECRET_KEY").ok().filter(|v| !v.is_empty()),
         })
     }
 }
