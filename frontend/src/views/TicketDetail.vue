@@ -4,6 +4,8 @@ import { api, STATUSES, statusLabel } from '../api'
 import ContactPicker from '../components/ContactPicker.vue'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
+import MarkdownEditor from '../components/MarkdownEditor.vue'
+import { renderMarkdown } from '../markdown'
 
 const props = defineProps({ id: String })
 const ticket = ref(null)
@@ -167,12 +169,12 @@ watch(() => props.id, () => {
               {{ EMAIL_LABELS[n.email_status] }}<template v-if="n.email_to && n.email_status !== 'skipped'"> to {{ n.email_to }}</template><template v-if="n.email_error">: {{ n.email_error }}</template>
             </span>
           </div>
-          <p class="description">{{ n.body }}</p>
+          <div class="markdown note-body" v-html="renderMarkdown(n.body)" />
         </li>
         <li v-if="!notes.length" class="muted">No notes yet.</li>
       </ul>
       <form class="stack" @submit.prevent="addNote">
-        <textarea v-model="noteBody" rows="4" required placeholder="Add a note…" />
+        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" required placeholder="Add a note…" />
         <div class="row between">
           <label class="inline">
             <input type="checkbox" v-model="notePublic" /> Public note
