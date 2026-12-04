@@ -1,46 +1,63 @@
 <script setup>
-// A textarea for markdown with a live preview beside it (below it when
-// there's no room). Images pasted or dropped into it are uploaded to the
-// ticket and inserted as ![image](url); without a ticket (a ticket being
-// created) images can't be added yet.
-import { ref, computed, nextTick } from 'vue'
+// A single-box markdown editor with Obsidian-style live preview (see
+// editor/livePreview.js): the text is markdown, shown formatted, with the
+// markup revealed only on the line being edited. Images pasted or dropped
+// into it are uploaded to the ticket and inserted as ![image](url); without
+// a ticket (a ticket being created) images can't be added yet.
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { EditorState } from '@codemirror/state'
+import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { markdown, markdownLanguage, markdownKeymap } from '@codemirror/lang-markdown'
 import { api } from '../api'
-import { renderMarkdown } from '../markdown'
+import { livePreview } from '../editor/livePreview'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
   ticketId: { type: String, default: null },
   rows: { type: Number, default: 4 },
   placeholder: { type: String, default: '' },
-  required: Boolean,
 })
 const emit = defineEmits(['update:modelValue'])
 
 const MAX_BYTES = 10 * 1024 * 1024
 const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 
-const textarea = ref(null)
+const host = ref(null)
 const uploading = ref(0)
 const error = ref('')
-const html = computed(() => renderMarkdown(props.modelValue))
+let view
 
-function update(v) {
-  emit('update:modelValue', v)
+// Wraps the selection in `marker` (or removes it if already wrapped).
+function toggleWrap(marker) {
+  return (v) => {
+    const { from, to } = v.state.selection.main
+    const n = marker.length
+    const before = v.state.sliceDoc(from - n, from)
+    const after = v.state.sliceDoc(to, to + n)
+    if (before === marker && after === marker) {
+      v.dispatch({ changes: [{ from: from - n, to: from }, { from: to, to: to + n }], selection: { anchor: from - n, head: to - n } })
+    } else {
+      v.dispatch({
+        changes: [{ from, insert: marker }, { from: to, insert: marker }],
+        selection: { anchor: from + n, head: to + n },
+      })
+    }
+    return true
+  }
 }
 
-// Puts `text` at the cursor (replacing any selection) and moves the cursor
-// after it.
-async function insertAtCursor(text) {
-  const el = textarea.value
-  const v = props.modelValue
-  const start = el ? el.selectionStart : v.length
-  const end = el ? el.selectionEnd : v.length
-  update(v.slice(0, start) + text + v.slice(end))
-  await nextTick()
-  if (el) {
-    el.focus()
-    el.selectionStart = el.selectionEnd = start + text.length
-  }
+// Inserts `text` over the selection and puts the cursor after it.
+function insert(text) {
+  const { from, to } = view.state.selection.main
+  view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } })
+  view.focus()
+}
+
+// Replaces the first occurrence of `marker` in the document, if it's still there.
+function replaceMarker(marker, text) {
+  const at = view.state.doc.toString().indexOf(marker)
+  if (at >= 0) view.dispatch({ changes: { from: at, to: at + marker.length, insert: text } })
 }
 
 async function upload(files) {
@@ -59,14 +76,14 @@ async function upload(files) {
       continue
     }
     // A placeholder keeps the image's place while it uploads.
-    const marker = `![Uploading ${file.name || 'image'}…]()`
-    await insertAtCursor(marker)
+    const marker = `![Uploading ${file.name || 'image'} ${Date.now()}…]()`
+    insert(marker)
     uploading.value++
     try {
       const { url } = await api.uploadImage(props.ticketId, file)
-      update(props.modelValue.replace(marker, `![image](${url})`))
+      replaceMarker(marker, `![image](${url})`)
     } catch (e) {
-      update(props.modelValue.replace(marker, ''))
+      replaceMarker(marker, '')
       error.value = `Couldn't add the image: ${e.message}`
     } finally {
       uploading.value--
@@ -74,35 +91,73 @@ async function upload(files) {
   }
 }
 
-const imagesIn = (items) => [...(items ?? [])].filter((f) => f.type.startsWith('image/'))
+const imagesIn = (list) => [...(list ?? [])].filter((f) => f.type.startsWith('image/'))
 
-function onPaste(e) {
-  const files = imagesIn(e.clipboardData?.files)
-  if (!files.length) return
-  e.preventDefault()
-  upload(files)
-}
+onMounted(() => {
+  view = new EditorView({
+    parent: host.value,
+    state: EditorState.create({
+      doc: props.modelValue,
+      extensions: [
+        history(),
+        markdown({ base: markdownLanguage }),
+        livePreview,
+        EditorView.lineWrapping,
+        placeholderExt(props.placeholder),
+        keymap.of([
+          { key: 'Mod-b', run: toggleWrap('**') },
+          { key: 'Mod-i', run: toggleWrap('*') },
+          ...markdownKeymap,
+          ...historyKeymap,
+          ...defaultKeymap,
+          indentWithTab,
+        ]),
+        EditorView.contentAttributes.of({ 'aria-label': props.placeholder || 'Markdown editor', 'aria-multiline': 'true' }),
+        EditorView.theme({ '.cm-content': { minHeight: `${props.rows * 1.5}em` } }),
+        EditorView.domEventHandlers({
+          paste(e) {
+            const files = imagesIn(e.clipboardData?.files)
+            if (!files.length) return false
+            e.preventDefault()
+            upload(files)
+            return true
+          },
+          drop(e, v) {
+            const files = imagesIn(e.dataTransfer?.files)
+            if (!files.length) return false
+            e.preventDefault()
+            const pos = v.posAtCoords({ x: e.clientX, y: e.clientY })
+            if (pos != null) v.dispatch({ selection: { anchor: pos } })
+            upload(files)
+            return true
+          },
+        }),
+        EditorView.updateListener.of((u) => {
+          if (u.docChanged) emit('update:modelValue', u.state.doc.toString())
+        }),
+      ],
+    }),
+  })
+})
 
-function onDrop(e) {
-  const files = imagesIn(e.dataTransfer?.files)
-  if (!files.length) return
-  e.preventDefault()
-  upload(files)
-}
+// Changes from outside (cleared after posting, "Discard changes").
+watch(
+  () => props.modelValue,
+  (v) => {
+    if (view && v !== view.state.doc.toString()) {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: v } })
+    }
+  },
+)
+
+onBeforeUnmount(() => view?.destroy())
 </script>
 
 <template>
   <div class="md-editor">
-    <div class="md-panes">
-      <textarea ref="textarea" :value="modelValue" :rows="rows" :placeholder="placeholder" :required="required"
-                aria-label="Markdown" @input="update($event.target.value)" @paste="onPaste" @drop="onDrop" @dragover.prevent />
-      <div class="markdown md-preview" aria-live="polite" aria-label="Preview">
-        <div v-if="modelValue.trim()" v-html="html" />
-        <p v-else class="muted">Preview appears here as you type.</p>
-      </div>
-    </div>
+    <div ref="host" class="md-box" />
     <p class="hint">
-      Markdown: **bold**, *italic*, `code`, lists, [links](https://…).<template v-if="ticketId"> Paste or drop an image to add it.</template>
+      Markdown, formatted as you type (Ctrl+B bold, Ctrl+I italic; Ctrl+click opens a link).<template v-if="ticketId"> Paste or drop an image to add it.</template>
       <template v-if="uploading"> Uploading…</template>
     </p>
     <p v-if="error" class="error small">{{ error }}</p>

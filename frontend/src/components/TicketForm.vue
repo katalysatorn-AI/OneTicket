@@ -1,7 +1,8 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, defineAsyncComponent } from 'vue'
 import ContactPicker from './ContactPicker.vue'
-import MarkdownEditor from './MarkdownEditor.vue'
+// CodeMirror is large, so the editor loads only when a page shows it.
+const MarkdownEditor = defineAsyncComponent(() => import('./MarkdownEditor.vue'))
 
 // The fields every new ticket starts with. Emits `submit` with
 // { title, description, contact_id }; the page decides where it goes
