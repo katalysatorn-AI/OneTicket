@@ -2,6 +2,8 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { api, STATUSES, statusLabel } from '../api'
 import ContactPicker from '../components/ContactPicker.vue'
+import Modal from '../components/Modal.vue'
+import TicketForm from '../components/TicketForm.vue'
 
 const props = defineProps({ id: String })
 const ticket = ref(null)
@@ -74,14 +76,32 @@ async function addNote() {
 
 const EMAIL_LABELS = { pending: 'Sending email…', sent: 'Emailed', failed: 'Email failed', skipped: 'Not emailed' }
 
-const childTitle = ref('')
-async function addChild() {
+// --- Child and parent tickets ---
+const tab = ref('children')
+const newRelated = ref(null) // 'child' | 'parent' while its modal is open
+const relatedError = ref('')
+// Nearest first: the direct parent, then its parent, and so on.
+const parents = computed(() => [...(ticket.value?.ancestors ?? [])].reverse())
+
+function openNew(kind) {
+  relatedError.value = ''
+  newRelated.value = kind
+}
+
+async function createRelated(fields) {
+  relatedError.value = ''
   try {
-    await api.createTicket({ title: childTitle.value, parent_id: props.id })
-    childTitle.value = ''
-    load()
+    if (newRelated.value === 'child') {
+      await api.createTicket({ ...fields, parent_id: props.id })
+      tab.value = 'children'
+    } else {
+      await api.createParent(props.id, fields)
+      tab.value = 'parents'
+    }
+    newRelated.value = null
+    await load()
   } catch (e) {
-    error.value = e.message
+    relatedError.value = e.message
   }
 }
 
@@ -168,19 +188,52 @@ watch(() => props.id, () => {
       </form>
     </div>
 
-    <h2>Cascaded tickets</h2>
-    <ul class="children">
-      <li v-for="c in ticket.children" :key="c.id">
-        <RouterLink :to="`/tickets/${c.id}`" class="mono">{{ c.id }}</RouterLink>
-        {{ c.title }}
-        <span :class="['badge', c.status]">{{ statusLabel(c.status) }}</span>
-        <span v-if="c.child_count" class="muted small">+{{ c.child_count }}</span>
-      </li>
-      <li v-if="!ticket.children.length" class="muted">None yet.</li>
-    </ul>
-    <form class="row" @submit.prevent="addChild">
-      <input v-model="childTitle" placeholder="Cascade a new ticket from this one…" required />
-      <button>Add</button>
-    </form>
+    <div class="card stack related">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" :aria-selected="tab === 'children'" :class="{ active: tab === 'children' }" @click="tab = 'children'">
+          Child tickets <span class="count">{{ ticket.children.length }}</span>
+        </button>
+        <button type="button" role="tab" :aria-selected="tab === 'parents'" :class="{ active: tab === 'parents' }" @click="tab = 'parents'">
+          Parent tickets <span class="count">{{ parents.length }}</span>
+        </button>
+      </div>
+
+      <template v-if="tab === 'children'">
+        <ul class="children">
+          <li v-for="c in ticket.children" :key="c.id">
+            <RouterLink :to="`/tickets/${c.id}`" class="mono">{{ c.id }}</RouterLink>
+            {{ c.title }}
+            <span :class="['badge', c.status]">{{ statusLabel(c.status) }}</span>
+            <span v-if="c.child_count" class="muted small">+{{ c.child_count }}</span>
+          </li>
+          <li v-if="!ticket.children.length" class="muted">No child tickets.</li>
+        </ul>
+        <div><button type="button" @click="openNew('child')">Open new child ticket</button></div>
+      </template>
+
+      <template v-else>
+        <ul class="children">
+          <li v-for="(p, i) in parents" :key="p.id">
+            <RouterLink :to="`/tickets/${p.id}`" class="mono">{{ p.id }}</RouterLink>
+            {{ p.title }}
+            <span :class="['badge', p.status]">{{ statusLabel(p.status) }}</span>
+            <span class="muted small">{{ i === 0 ? 'direct parent' : `${i + 1} levels up` }}</span>
+          </li>
+          <li v-if="!parents.length" class="muted">This is a top-level ticket.</li>
+        </ul>
+        <div><button type="button" @click="openNew('parent')">Open new parent ticket</button></div>
+      </template>
+    </div>
+
+    <Modal :open="!!newRelated" @update:open="(v) => { if (!v) newRelated = null }"
+           :title="newRelated === 'parent' ? `New parent of ${ticket.id}` : `New child of ${ticket.id}`">
+      <p v-if="newRelated === 'parent' && parents.length" class="muted small" style="margin:0">
+        {{ ticket.id }} is currently under {{ parents[0].id }}. The new ticket goes between them:
+        {{ parents[0].id }} › new ticket › {{ ticket.id }}.
+      </p>
+      <TicketForm :contact="ticket.contact" :error="relatedError"
+                  :submit-label="newRelated === 'parent' ? 'Create parent' : 'Create child'"
+                  @submit="createRelated" />
+    </Modal>
   </template>
 </template>

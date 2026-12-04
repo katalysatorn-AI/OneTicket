@@ -84,3 +84,8 @@ dialog.modal::backdrop { background: rgb(0 0 0 / .4); }
 .email-status { color: var(--muted); }
 .email-status.sent { color: #17803d; }
 .email-status.failed { color: var(--danger); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+.tabs button { background: none; color: var(--muted); border-radius: 6px 6px 0 0; border-bottom: 2px solid transparent; }
+.tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs .count { font-size: 12px; padding: 0 6px; border-radius: 999px; background: var(--border); color: var(--fg); }
+.related .children { margin: 0; }
