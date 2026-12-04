@@ -10,7 +10,7 @@ use axum::{
     Json, Router,
 };
 use lettre::{
-    message::{header::ContentType, Mailbox, MultiPart},
+    message::{header::ContentType, Attachment, Mailbox, MultiPart, SinglePart},
     transport::smtp::authentication::Credentials,
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
 };
@@ -203,6 +203,28 @@ pub struct Email {
     pub subject: String,
     pub body: String,
     pub html: Option<String>,
+    /// Images the HTML refers to as `cid:<content_id>`, sent inline with it.
+    pub inline: Vec<InlineImage>,
+}
+
+pub struct InlineImage {
+    pub content_id: String,
+    pub content_type: String,
+    pub data: Vec<u8>,
+}
+
+/// Plain text and HTML alternatives. With inline images, the HTML and its
+/// images go together in a multipart/related part.
+fn plain_and_html(plain: String, html: String, inline: Vec<InlineImage>) -> anyhow::Result<MultiPart> {
+    if inline.is_empty() {
+        return Ok(MultiPart::alternative_plain_html(plain, html));
+    }
+    let mut related = MultiPart::related().singlepart(SinglePart::html(html));
+    for img in inline {
+        let ct = ContentType::parse(&img.content_type).context("invalid image type")?;
+        related = related.singlepart(Attachment::new_inline(img.content_id).body(img.data, ct));
+    }
+    Ok(MultiPart::alternative().singlepart(SinglePart::plain(plain)).multipart(related))
 }
 
 fn transport(s: &SmtpSettings, password: Option<String>) -> anyhow::Result<AsyncSmtpTransport<Tokio1Executor>> {
@@ -227,7 +249,7 @@ async fn send_with(state: &AppState, s: &SmtpSettings, email: Email) -> anyhow::
     let from = Mailbox::new(s.from_name.clone(), s.from_address.parse().context("invalid from address")?);
     let builder = Message::builder().from(from).to(email.to).subject(email.subject);
     let msg = match email.html {
-        Some(html) => builder.multipart(MultiPart::alternative_plain_html(email.body, html))?,
+        Some(html) => builder.multipart(plain_and_html(email.body, html, email.inline)?)?,
         None => builder.header(ContentType::TEXT_PLAIN).body(email.body)?,
     };
     transport(s, password)?.send(msg).await?;
@@ -277,6 +299,7 @@ async fn send_test(
             me.username, s.host, s.port, s.tls_mode.label()
         ),
         html: None,
+        inline: Vec::new(),
     };
     send_with(&state, &s, email).await.map_err(|e| {
         let reason = error_chain(&e);
