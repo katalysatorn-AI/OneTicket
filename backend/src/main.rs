@@ -1,8 +1,10 @@
 mod auth;
 mod config;
+mod crypto;
 mod db;
 mod error;
 mod groups;
+mod smtp;
 mod tickets;
 mod users;
 
@@ -21,6 +23,7 @@ use crate::config::Config;
 pub struct AppState {
     pub db: sqlx::SqlitePool,
     pub config: Arc<Config>,
+    pub secrets: crypto::SecretBox,
 }
 
 #[tokio::main]
@@ -35,14 +38,18 @@ async fn main() -> anyhow::Result<()> {
     let db = db::connect(&config.db_path).await?;
     users::bootstrap_admin(&db, &config).await?;
 
-    let state = AppState { db, config: Arc::new(config) };
+    let key_path = std::path::Path::new(&config.db_path).with_file_name("secret.key");
+    let secrets = crypto::SecretBox::load(config.secret_key.as_deref(), &key_path)?;
+
+    let state = AppState { db, config: Arc::new(config), secrets };
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
         .nest("/auth", auth::router())
         .nest("/tickets", tickets::router())
         .nest("/users", users::router())
-        .nest("/groups", groups::router());
+        .nest("/groups", groups::router())
+        .nest("/smtp", smtp::router());
 
     // Serve the built Vue app; unknown paths fall back to index.html so the
     // client-side router can handle deep links like /tickets/TICK00001.
