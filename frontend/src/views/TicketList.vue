@@ -2,13 +2,17 @@
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, STATUSES, statusLabel } from '../api'
+import { getPref, setPref } from '../prefs'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 
 const router = useRouter()
 const tickets = ref([])
-const status = ref('')
-const topLevelOnly = ref(true)
+// Filters start from the user's saved preference and are saved when changed.
+const FILTERS_KEY = 'ticketList.filters'
+const saved = getPref(FILTERS_KEY) || {}
+const status = ref(saved.status ?? '')
+const topLevelOnly = ref(saved.topLevelOnly ?? true)
 const error = ref('')
 const showNew = ref(false)
 const newError = ref('')
@@ -24,6 +28,9 @@ async function load() {
   }
 }
 watch([status, topLevelOnly], load, { immediate: true })
+watch([status, topLevelOnly], () => {
+  setPref(FILTERS_KEY, { status: status.value, topLevelOnly: topLevelOnly.value }).catch(() => {})
+})
 
 async function create(fields) {
   newError.value = ''

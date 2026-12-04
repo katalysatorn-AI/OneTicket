@@ -6,6 +6,7 @@ mod db;
 mod error;
 mod groups;
 mod notes;
+mod preferences;
 mod smtp;
 mod tickets;
 mod users;
@@ -58,6 +59,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/auth", auth::router())
         .nest("/tickets", tickets::router())
         .nest("/contacts", contacts::router())
+        .nest("/preferences", preferences::router())
         .nest("/users", users::router())
         .nest("/groups", groups::router())
         .nest("/oidc-providers", auth::oidc::admin_router())

@@ -160,6 +160,7 @@ tickets that are already resolved or closed are left alone.
 `/settings` in the UI:
 
 - **My profile** (everyone): name, email, job title, department, phone, and change your own password.
+- **Preferences** (everyone): theme (*Auto*, the default, follows your system's light/dark setting; or always *Light* / *Dark*). Preferences are saved to your account, so they follow you to any browser. The ticket list's status filter and *Top-level only* tickbox are remembered the same way.
 - **Users** (admins): add users (with or without a password), edit profiles, manage their groups, disable or delete them, reset or remove passwords, and unlink SSO identities. Deleted users' tickets stay, with no creator or assignee.
 - **Groups** (admins): create, rename and delete groups, manage members, mark a group as granting admin, and map OIDC groups to it.
 - **OIDC providers** (admins): add and configure single sign-on providers.
@@ -177,6 +178,7 @@ Secrets such as the SMTP password are encrypted with XChaCha20-Poly1305 before t
 | POST | `/api/auth/local/login` | `{username, password}` |
 | POST | `/api/auth/logout` | |
 | GET | `/api/auth/me` | Current user |
+| GET / PATCH | `/api/preferences` | Your own preferences as `{key: value}` (any JSON values) / merge `{key: value}`, where `null` removes a key. Keys: up to 64 of `A-Z a-z 0-9 . _ -` |
 | GET / POST | `/api/users` | List users / create user (admin) |
 | GET / PATCH | `/api/users/{id}` | User with groups / update profile (self or admin); `is_admin`, `is_active` admin only |
 | PUT | `/api/users/{id}/password` | `{new_password, current_password?}`; current password required for your own, admins can reset anyone's |

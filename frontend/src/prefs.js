@@ -1,0 +1,37 @@
+// The signed-in user's preferences, stored server-side (/api/preferences) so
+// they follow the user between browsers. The server stores any JSON per key;
+// the keys and their defaults live here.
+import { reactive } from 'vue'
+import { api } from './api'
+
+export const DEFAULTS = {
+  // 'auto' follows the operating system's light/dark setting.
+  theme: 'auto',
+  'ticketList.filters': { status: '', topLevelOnly: true },
+}
+
+// Only the keys the user has changed; everything else comes from DEFAULTS.
+const saved = reactive({})
+
+export function getPref(key) {
+  return key in saved ? saved[key] : DEFAULTS[key]
+}
+
+export async function loadPrefs() {
+  clearPrefs()
+  try {
+    Object.assign(saved, await api.preferences())
+  } catch {
+    // Not fatal: the defaults still work.
+  }
+}
+
+export function clearPrefs() {
+  for (const k of Object.keys(saved)) delete saved[k]
+}
+
+// Updates the preference straight away and saves it in the background.
+export async function setPref(key, value) {
+  saved[key] = value
+  await api.updatePreferences({ [key]: value })
+}
