@@ -3,7 +3,7 @@
 
 use axum::{
     extract::{Path, Query, State},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -276,6 +276,61 @@ async fn create(
 }
 
 #[derive(Deserialize)]
+pub struct NewParent {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    pub assignee_id: Option<i64>,
+    pub contact_id: Option<i64>,
+}
+
+/// Creates a ticket and makes it this ticket's parent. A ticket has only one
+/// parent, so if it already had one, the new ticket is inserted between them:
+/// old parent -> new ticket -> this ticket.
+async fn create_parent(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<String>,
+    Json(req): Json<NewParent>,
+) -> AppResult<Json<Ticket>> {
+    let id = path_id(&id)?;
+    let title = req.title.trim();
+    if title.is_empty() {
+        return Err(AppError::BadRequest("title is required".into()));
+    }
+    check_contact(&state, req.contact_id).await?;
+
+    let mut tx = state.db.begin().await?;
+    let old_parent: Option<i64> = sqlx::query_scalar::<_, Option<i64>>("SELECT parent_id FROM tickets WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let new_id = sqlx::query(
+        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, contact_id)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(old_parent)
+    .bind(title)
+    .bind(&req.description)
+    .bind(me.id)
+    .bind(req.assignee_id)
+    .bind(req.contact_id)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    sqlx::query(
+        "UPDATE tickets SET parent_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
+    )
+    .bind(new_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(fetch(&state, new_id).await?))
+}
+
+#[derive(Deserialize)]
 pub struct UpdateTicket {
     pub title: Option<String>,
     pub description: Option<String>,
@@ -345,6 +400,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/{id}", get(get_one).patch(update))
+        .route("/{id}/parent", post(create_parent))
         .route("/{id}/notes", get(notes::list).post(notes::create))
 }
 
