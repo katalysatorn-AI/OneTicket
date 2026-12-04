@@ -14,6 +14,7 @@ import GroupEdit from './views/settings/GroupEdit.vue'
 import OidcProviders from './views/settings/OidcProviders.vue'
 import OidcEdit from './views/settings/OidcEdit.vue'
 import Smtp from './views/settings/Smtp.vue'
+import NoteEmail from './views/settings/NoteEmail.vue'
 import { session, loadSession } from './session'
 import './style.css'
 
@@ -38,6 +39,7 @@ const router = createRouter({
         { path: 'oidc', component: OidcProviders, meta: { admin: true } },
         { path: 'oidc/:id', component: OidcEdit, props: true, meta: { admin: true } },
         { path: 'email', component: Smtp, meta: { admin: true } },
+        { path: 'note-email', component: NoteEmail, meta: { admin: true } },
       ],
     },
   ],
