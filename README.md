@@ -138,6 +138,14 @@ sent in the background and the note shows whether it was *Emailed*,
 *Email failed* (with the mail server's error) or *Not emailed* (no contact,
 no email address, or SMTP turned off).
 
+Notes are written in **markdown** (bold, italics, lists, links, code,
+tables; single line breaks are kept), with a *Preview* tab before posting.
+Raw HTML is shown as text. **Paste or drop an image** (PNG, JPEG, GIF or
+WebP, up to 10 MB) into the note box to upload it to the ticket and insert
+it into the note. Images are served only to signed-in users; a public note
+email carries its images inline, so the contact sees them without signing
+in. The plain-text part of the email is the note's markdown.
+
 **Cascading.** A ticket has at most one parent and any number of children.
 The *Child tickets* and *Parent tickets* tabs on a ticket list them, and
 each tab can open a new ticket on that side. A new parent is inserted
@@ -206,7 +214,9 @@ When a URL goes down, a ticket *"{name} is down"* is opened with the error, in t
 | GET | `/api/tickets/TICK00001` | Ticket plus `ancestors` and `children` |
 | PATCH | `/api/tickets/TICK00001` | Any of `title`, `description`, `status`, `assignee_id` (null unassigns), `contact_id` (null clears), `resolve_children`, `resolve_when_children_done` |
 | POST | `/api/tickets/TICK00001/parent` | `{title, description?, assignee_id?, contact_id?}` creates a ticket and makes it this ticket's parent, inserted below any existing parent |
-| GET / POST | `/api/tickets/TICK00001/notes` | List notes / add `{body, is_public?}`. Public notes include `email_status` (`pending`, `sent`, `failed`, `skipped`), `email_to` and `email_error` |
+| GET / POST | `/api/tickets/TICK00001/notes` | List notes / add `{body, is_public?}` (`body` is markdown). Public notes include `email_status` (`pending`, `sent`, `failed`, `skipped`), `email_to` and `email_error` |
+| POST | `/api/tickets/TICK00001/images` | Raw image as the body (PNG, JPEG, GIF or WebP, up to 10 MB; type is read from the file). Returns `{url}` to put in a note as `![image](url)` |
+| GET | `/api/images/{token}` | An uploaded note image |
 | GET / PUT | `/api/note-email` | `{greeting, signature}` for public note emails (admin) |
 | GET / POST | `/api/monitors` | List health checks / add `{urls: [...], interval_secs?, timeout_secs?, expected_status?, failure_threshold?}`, one check per URL (admin) |
 | PATCH / DELETE | `/api/monitors/{id}` | Any of `name`, `url`, `enabled`, `interval_secs`, `timeout_secs`, `expected_status` (null for any 2xx), `failure_threshold` / delete (admin) |
