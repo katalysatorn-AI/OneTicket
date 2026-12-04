@@ -4,18 +4,22 @@ import { api, displayName } from '../../api'
 import ProfileFields from '../../components/ProfileFields.vue'
 
 const users = ref([])
+const groups = ref([])
 const error = ref('')
 const showNew = ref(false)
-const blank = () => ({ username: '', password: '', is_admin: false, display_name: '', email: '', job_title: '', department: '', phone: '' })
+const blank = () => ({ username: '', password: '', group_ids: [], display_name: '', email: '', job_title: '', department: '', phone: '' })
 const form = ref(blank())
 
 const load = async () => (users.value = await api.users())
-onMounted(load)
+onMounted(async () => {
+  load()
+  groups.value = await api.groups()
+})
 
 async function create() {
   error.value = ''
   try {
-    await api.createUser(form.value)
+    await api.createUser({ ...form.value, password: form.value.password || null })
     form.value = blank()
     showNew.value = false
     load()
@@ -34,15 +38,24 @@ async function create() {
   <form v-if="showNew" class="card stack" @submit.prevent="create">
     <div class="grid2">
       <label>Username <input v-model="form.username" autocomplete="off" required /></label>
-      <label>Initial password <input v-model="form.password" type="password" autocomplete="new-password" minlength="8" required /></label>
+      <label>Initial password <span class="hint">Leave blank for an SSO-only user</span>
+        <input v-model="form.password" type="password" autocomplete="new-password" minlength="8" />
+      </label>
     </div>
     <ProfileFields v-model="form" />
-    <label class="inline"><input type="checkbox" v-model="form.is_admin" /> Administrator</label>
+    <div class="stack">
+      <span class="small">Groups</span>
+      <div class="row">
+        <label v-for="g in groups" :key="g.id" class="inline">
+          <input type="checkbox" :value="g.id" v-model="form.group_ids" /> {{ g.name }}
+        </label>
+      </div>
+    </div>
     <div class="row"><button>Create user</button><span v-if="error" class="error">{{ error }}</span></div>
   </form>
 
   <table class="tickets">
-    <thead><tr><th>Username</th><th>Name</th><th>Job title</th><th>Email</th><th>Role</th></tr></thead>
+    <thead><tr><th>Username</th><th>Name</th><th>Job title</th><th>Email</th><th></th></tr></thead>
     <tbody>
       <tr v-for="u in users" :key="u.id" :class="{ inactive: !u.is_active }">
         <td><RouterLink :to="`/settings/users/${u.id}`" class="mono">{{ u.username }}</RouterLink></td>
@@ -51,6 +64,7 @@ async function create() {
         <td>{{ u.email || '—' }}</td>
         <td>
           <span v-if="u.is_admin" class="badge open">admin</span>
+          <span v-if="!u.has_password" class="badge">SSO only</span>
           <span v-if="!u.is_active" class="badge closed">disabled</span>
         </td>
       </tr>

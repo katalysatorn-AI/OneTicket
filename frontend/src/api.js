@@ -26,7 +26,10 @@ export const api = {
   user: (id) => request('GET', `/users/${id}`),
   createUser: (u) => request('POST', '/users', u),
   updateUser: (id, patch) => request('PATCH', `/users/${id}`, patch),
+  deleteUser: (id) => request('DELETE', `/users/${id}`),
   setPassword: (id, body) => request('PUT', `/users/${id}/password`, body),
+  clearPassword: (id) => request('DELETE', `/users/${id}/password`),
+  unlinkIdentity: (id, identityId) => request('DELETE', `/users/${id}/identities/${identityId}`),
   groups: () => request('GET', '/groups'),
   group: (id) => request('GET', `/groups/${id}`),
   createGroup: (g) => request('POST', '/groups', g),
@@ -34,6 +37,14 @@ export const api = {
   deleteGroup: (id) => request('DELETE', `/groups/${id}`),
   addMember: (id, userId) => request('PUT', `/groups/${id}/members/${userId}`),
   removeMember: (id, userId) => request('DELETE', `/groups/${id}/members/${userId}`),
+  addMapping: (id, m) => request('POST', `/groups/${id}/oidc-mappings`, m),
+  removeMapping: (id, mappingId) => request('DELETE', `/groups/${id}/oidc-mappings/${mappingId}`),
+  oidcProviders: () => request('GET', '/oidc-providers'),
+  oidcProvider: (id) => request('GET', `/oidc-providers/${id}`),
+  createOidcProvider: (p) => request('POST', '/oidc-providers', p),
+  updateOidcProvider: (id, p) => request('PATCH', `/oidc-providers/${id}`, p),
+  deleteOidcProvider: (id) => request('DELETE', `/oidc-providers/${id}`),
+  testOidcProvider: (id) => request('POST', `/oidc-providers/${id}/test`),
   tickets: (params = {}) => request('GET', `/tickets?${new URLSearchParams(params)}`),
   ticket: (id) => request('GET', `/tickets/${id}`),
   createTicket: (t) => request('POST', '/tickets', t),
@@ -52,3 +63,8 @@ export const PROFILE_FIELDS = [
   { key: 'phone', label: 'Phone', type: 'tel' },
 ]
 export const displayName = (u) => u?.display_name || u?.username
+export const sourceLabel = (src, providers = []) => {
+  if (!src || src === 'manual') return 'manual'
+  const id = Number(src.split(':')[1])
+  return `synced from ${providers.find((p) => p.id === id)?.name || 'SSO'}`
+}

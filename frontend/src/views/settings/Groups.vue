@@ -31,14 +31,17 @@ async function create() {
     <span v-if="error" class="error">{{ error }}</span>
   </form>
   <table class="tickets">
-    <thead><tr><th>Name</th><th>Description</th><th>Members</th></tr></thead>
+    <thead><tr><th>Name</th><th>Description</th><th>Members</th><th></th></tr></thead>
     <tbody>
       <tr v-for="g in groups" :key="g.id">
         <td><RouterLink :to="`/settings/groups/${g.id}`">{{ g.name }}</RouterLink></td>
         <td>{{ g.description || '—' }}</td>
         <td>{{ g.member_count }}</td>
+        <td>
+          <span v-if="g.grants_admin" class="badge open">grants admin</span>
+          <span v-if="g.is_system" class="badge">built-in</span>
+        </td>
       </tr>
-      <tr v-if="!groups.length"><td colspan="3" class="muted">No groups yet.</td></tr>
     </tbody>
   </table>
 </template>

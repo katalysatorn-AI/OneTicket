@@ -66,7 +66,7 @@ async function addChild() {
         </label>
       </div>
       <p class="description">{{ ticket.description || 'No description.' }}</p>
-      <p class="muted small">Opened by {{ ticket.created_by }} · {{ ticket.created_at }} · updated {{ ticket.updated_at }}</p>
+      <p class="muted small">Opened by {{ ticket.created_by || 'a deleted user' }} · {{ ticket.created_at }} · updated {{ ticket.updated_at }}</p>
     </div>
 
     <h2>Cascaded tickets</h2>
