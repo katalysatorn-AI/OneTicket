@@ -6,8 +6,9 @@
 //! - the term appears anywhere (60)
 //! - a word, or the start of a word, is within a typo or two of the term
 //!   (one for terms of 4+ characters, two for 8+): 45 / 35, less per typo
-//! - in short fields only (names, titles, ids), the term's letters appear in
-//!   order close together, like "tkdsc" in "ticket description" (20)
+//! - in short fields only (names, titles), the term's letters appear in
+//!   order close together from the start of a word, like "tkdsc" in
+//!   "ticket description" (20)
 
 /// How many typos (insertions, deletions, substitutions or swaps) a term of
 /// this length may have.
@@ -30,15 +31,16 @@ pub fn word_start(text: &str, term: &str) -> Option<usize> {
         .find(|&i| i == 0 || !text[..i].chars().next_back().is_some_and(is_word_char))
 }
 
-/// The letters of `term` in order within `text`, spanning at most three
-/// times the term's length.
+/// The letters of `term` in order within `text`, starting at the start of a
+/// word and spanning at most twice the term's length (plus two).
 fn subsequence(text: &str, term: &str) -> bool {
     let term: Vec<char> = term.chars().collect();
-    let limit = term.len() * 3;
+    let limit = term.len() * 2 + 2;
     let text: Vec<char> = text.chars().collect();
-    // Try each place the first letter appears, so a stray early match
+    // Try each word starting with the first letter, so a loose early match
     // doesn't hide a tight one later.
-    (0..text.len()).filter(|&i| text[i] == term[0]).any(|start| {
+    let word_starts = (0..text.len()).filter(|&i| text[i] == term[0] && (i == 0 || !is_word_char(text[i - 1])));
+    word_starts.into_iter().any(|start| {
         let mut t = 0;
         for (i, &c) in text[start..].iter().enumerate() {
             if i >= limit {
@@ -151,8 +153,9 @@ mod tests {
     fn loose_matching_only_in_short_fields() {
         assert!(score("ticket description", "tkdsc", true).is_some());
         assert!(score("ticket description", "tkdsc", false).is_none());
-        // Letters spread too far apart don't count.
+        // Letters spread too far apart, or not from the start of a word, don't count.
         assert!(score("a long title with b somewhere and c", "abc", true).is_none());
+        assert!(score("network engineer", "toner", true).is_none());
     }
 
     #[test]
