@@ -49,6 +49,8 @@ struct TicketRow {
     contact_id: Option<i64>,
     contact_name: Option<String>,
     contact_email: Option<String>,
+    resolve_children: bool,
+    resolve_when_children_done: bool,
     created_at: String,
     updated_at: String,
     child_count: i64,
@@ -75,6 +77,10 @@ pub struct Ticket {
     pub assignee_id: Option<i64>,
     /// The affected user / caller, if one is set.
     pub contact: Option<TicketContact>,
+    /// Resolving this ticket also resolves its open children.
+    pub resolve_children: bool,
+    /// This ticket is resolved once all its children are resolved or closed.
+    pub resolve_when_children_done: bool,
     pub created_at: String,
     pub updated_at: String,
     pub child_count: i64,
@@ -95,6 +101,8 @@ impl From<TicketRow> for Ticket {
                 (Some(id), Some(name)) => Some(TicketContact { id, name, email: r.contact_email }),
                 _ => None,
             },
+            resolve_children: r.resolve_children,
+            resolve_when_children_done: r.resolve_when_children_done,
             created_at: r.created_at,
             updated_at: r.updated_at,
             child_count: r.child_count,
@@ -106,6 +114,7 @@ const SELECT: &str = "
     SELECT t.id, t.parent_id, t.title, t.description, t.status,
            c.username AS created_by, a.username AS assignee, t.assignee_id,
            t.contact_id, ct.name AS contact_name, ct.email AS contact_email,
+           t.resolve_children, t.resolve_when_children_done,
            t.created_at, t.updated_at,
            (SELECT COUNT(*) FROM tickets k WHERE k.parent_id = t.id) AS child_count
     FROM tickets t
@@ -341,6 +350,8 @@ pub struct UpdateTicket {
     /// `Some(None)` (JSON null) clears the affected user / caller.
     #[serde(default, deserialize_with = "double_option")]
     pub contact_id: Option<Option<i64>>,
+    pub resolve_children: Option<bool>,
+    pub resolve_when_children_done: Option<bool>,
 }
 
 /// Distinguishes "field absent" (None) from "field: null" (Some(None)).
@@ -366,7 +377,7 @@ async fn update(
         return Err(AppError::BadRequest("title cannot be empty".into()));
     }
     let description = req.description.unwrap_or(current.description);
-    let status = req.status.unwrap_or(current.status);
+    let status = req.status.unwrap_or_else(|| current.status.clone());
     check_status(&status)?;
     let assignee = match req.assignee_id {
         Some(a) => a,
@@ -380,20 +391,130 @@ async fn update(
         None => current.contact.map(|c| c.id),
     };
 
+    let resolve_children = req.resolve_children.unwrap_or(current.resolve_children);
+    let resolve_when_done = req.resolve_when_children_done.unwrap_or(current.resolve_when_children_done);
+
+    // What the resolve rules need to look at after this change.
+    let mut work = Vec::new();
+    if status != current.status && is_done(&status) {
+        work.push(Rule::Done(id));
+    }
+    if resolve_children && !current.resolve_children && status == "resolved" {
+        work.push(Rule::ResolveChildren(id));
+    }
+    if resolve_when_done && !current.resolve_when_children_done {
+        work.push(Rule::CheckChildren(id));
+    }
+
+    let mut tx = state.db.begin().await?;
     sqlx::query(
         "UPDATE tickets SET title = ?, description = ?, status = ?, assignee_id = ?, contact_id = ?,
+                resolve_children = ?, resolve_when_children_done = ?,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?",
     )
     .bind(title)
     .bind(description)
-    .bind(status)
+    .bind(&status)
     .bind(assignee)
     .bind(contact)
+    .bind(resolve_children)
+    .bind(resolve_when_done)
     .bind(id)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    apply_resolve_rules(&mut tx, work).await?;
+    tx.commit().await?;
     Ok(Json(fetch(&state, id).await?))
+}
+
+fn is_done(status: &str) -> bool {
+    status == "resolved" || status == "closed"
+}
+
+/// A step for `apply_resolve_rules`.
+enum Rule {
+    /// This ticket just became resolved or closed: resolve its children if
+    /// it asks for that, and check whether its parent can now be resolved.
+    Done(i64),
+    /// Resolve this ticket's open children (and onwards down the tree).
+    ResolveChildren(i64),
+    /// Resolve this ticket if it asks for it and all its children are done.
+    CheckChildren(i64),
+}
+
+/// Applies the resolve rules, following the knock-on effects up and down the
+/// tree: resolving a child can resolve its parent, which can resolve the
+/// grandparent, and resolving a parent can resolve its children's children.
+/// Tickets that are already resolved or closed are never changed.
+async fn apply_resolve_rules(tx: &mut sqlx::SqliteConnection, mut work: Vec<Rule>) -> AppResult<()> {
+    const SET_RESOLVED: &str = "UPDATE tickets SET status = 'resolved',
+        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?";
+    // Tickets form a tree, so this ends; the cap is a guard against bad data.
+    let mut steps = 0;
+    while let Some(rule) = work.pop() {
+        steps += 1;
+        if steps > 10_000 {
+            tracing::warn!("resolve rules stopped after 10000 steps");
+            break;
+        }
+        match rule {
+            Rule::Done(id) => {
+                let (status, resolve_children, parent): (String, bool, Option<i64>) =
+                    sqlx::query_as("SELECT status, resolve_children, parent_id FROM tickets WHERE id = ?")
+                        .bind(id)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                if status == "resolved" && resolve_children {
+                    work.push(Rule::ResolveChildren(id));
+                }
+                if let Some(p) = parent {
+                    work.push(Rule::CheckChildren(p));
+                }
+            }
+            Rule::ResolveChildren(id) => {
+                let open: Vec<i64> = sqlx::query_scalar(
+                    "SELECT id FROM tickets WHERE parent_id = ? AND status NOT IN ('resolved', 'closed')",
+                )
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+                for child in open {
+                    sqlx::query(SET_RESOLVED).bind(child).execute(&mut *tx).await?;
+                    // Only downwards: the parent is already resolved.
+                    let resolve_theirs: bool = sqlx::query_scalar("SELECT resolve_children FROM tickets WHERE id = ?")
+                        .bind(child)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                    if resolve_theirs {
+                        work.push(Rule::ResolveChildren(child));
+                    }
+                }
+            }
+            Rule::CheckChildren(id) => {
+                let (status, wants): (String, bool) =
+                    sqlx::query_as("SELECT status, resolve_when_children_done FROM tickets WHERE id = ?")
+                        .bind(id)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                if !wants || is_done(&status) {
+                    continue;
+                }
+                let (children, open): (i64, i64) = sqlx::query_as(
+                    "SELECT COUNT(*), COUNT(*) FILTER (WHERE status NOT IN ('resolved', 'closed'))
+                     FROM tickets WHERE parent_id = ?",
+                )
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+                if children > 0 && open == 0 {
+                    sqlx::query(SET_RESOLVED).bind(id).execute(&mut *tx).await?;
+                    work.push(Rule::Done(id));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn router() -> Router<AppState> {
