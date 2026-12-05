@@ -1276,8 +1276,79 @@ async fn run_resolve_rules(tx: &mut sqlx::SqliteConnection, mut work: Vec<Rule>)
     Ok(())
 }
 
+/// The most tickets one bulk edit changes.
+pub const BULK_MAX: usize = 500;
+/// What a bulk edit may change.
+const BULK_FIELDS: [&str; 4] = ["status", "priority", "assignment_group_id", "assignee_id"];
+
+#[derive(Deserialize)]
+pub struct BulkEdit {
+    pub ids: Vec<String>,
+    /// The same fields as PATCH /api/tickets/{id}, limited to BULK_FIELDS.
+    pub changes: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct BulkOutcome {
+    pub id: String,
+    /// Why this ticket wasn't changed; None when it was.
+    pub error: Option<String>,
+}
+
+/// Checks a bulk edit before anything changes: known fields only, at least
+/// one, ids that parse, not too many. Returns the ids, without repeats.
+pub fn check_bulk(req: &BulkEdit) -> AppResult<Vec<i64>> {
+    if req.changes.is_empty() {
+        return Err(AppError::BadRequest("choose something to change".into()));
+    }
+    if let Some(k) = req.changes.keys().find(|k| !BULK_FIELDS.contains(&k.as_str())) {
+        return Err(AppError::BadRequest(format!("{k} can't be changed in bulk; only {}", BULK_FIELDS.join(", "))));
+    }
+    if req.ids.is_empty() || req.ids.len() > BULK_MAX {
+        return Err(AppError::BadRequest(format!("choose 1 to {BULK_MAX} tickets")));
+    }
+    let mut ids = Vec::with_capacity(req.ids.len());
+    for s in &req.ids {
+        let id = path_id(s)?;
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+/// POST /api/tickets/bulk: the same change to many tickets. Each ticket is
+/// changed on its own, exactly as PATCH would (same checks, history,
+/// cascades and notifications), so one that can't change (closed, assignee
+/// not in its group, ...) doesn't stop the others. Returns each outcome.
+async fn bulk(State(state): State<AppState>, CurrentUser(me): CurrentUser, Json(req): Json<BulkEdit>) -> AppResult<Json<Vec<BulkOutcome>>> {
+    let ids = check_bulk(&req)?;
+    // UpdateTicket isn't Clone (its double options), so it's parsed again
+    // for each ticket; the first parse reports bad values before any change.
+    let parse = || -> AppResult<UpdateTicket> {
+        serde_json::from_value(serde_json::Value::Object(req.changes.clone()))
+            .map_err(|e| AppError::BadRequest(format!("invalid change: {e}")))
+    };
+    parse()?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        let change = parse()?;
+        let res = update(State(state.clone()), CurrentUser(me.clone()), Path(format_id(id)), Json(change)).await;
+        out.push(BulkOutcome {
+            id: format_id(id),
+            error: res.err().map(|e| match e {
+                AppError::Internal(_) => "something went wrong".to_string(),
+                AppError::NotFound => "not found".to_string(),
+                e => e.to_string(),
+            }),
+        });
+    }
+    Ok(Json(out))
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/bulk", post(bulk))
         .route("/", get(list).post(create))
         .route("/{id}", get(get_one).patch(update))
         .route("/{id}/parent", post(create_parent))
@@ -1285,6 +1356,24 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/images", images::upload_route())
         .route("/{id}/history", get(crate::audit::history))
         .route("/{id}/ci-task", get(crate::webhooks::get_ci_task).post(crate::webhooks::do_ci_task))
+}
+
+#[cfg(test)]
+mod bulk_tests {
+    use super::*;
+
+    fn req(ids: &[&str], changes: serde_json::Value) -> BulkEdit {
+        BulkEdit { ids: ids.iter().map(|s| s.to_string()).collect(), changes: changes.as_object().unwrap().clone() }
+    }
+
+    #[test]
+    fn checks_bulk_edits() {
+        assert_eq!(check_bulk(&req(&["TICK00001", "2", "TICK00001"], serde_json::json!({"status": "resolved"}))).unwrap(), vec![1, 2]);
+        assert!(check_bulk(&req(&["1"], serde_json::json!({}))).is_err());
+        assert!(check_bulk(&req(&["1"], serde_json::json!({"title": "x"}))).is_err());
+        assert!(check_bulk(&req(&[], serde_json::json!({"status": "open"}))).is_err());
+        assert!(check_bulk(&req(&["nope"], serde_json::json!({"status": "open"}))).is_err());
+    }
 }
 
 #[cfg(test)]
