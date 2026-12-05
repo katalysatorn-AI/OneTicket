@@ -42,9 +42,21 @@ Retire a CI once the work on it is done: decommissioning tickets come **before**
 - A new CI can't start out retired.
 - An admin can **Reactivate** a CI retired by mistake; it goes back to *active*.
 
-## Notes
+## History and notes
 
-Each CI has a log of **notes**. Notes are internal and never emailed. OneTicket logs every status change there itself (*Status changed from active to retired*).
+The **History** card on a CI shows its notes and every change to it, **newest first**, with the box for adding a note at the top. Notes are internal and never emailed. *Show changes* (on by default, shared with tickets, remembered per browser) can hide everything but the notes.
+
+Each change shows who made it, when, and the old and new value. Recorded:
+
+- creating the CI, its name, description, status, kind, owner group, contact and parent,
+- attributes added, removed, changed or moved in the list,
+- child CIs added or removed (on the parent, also when a child is deleted),
+- tickets linked or unlinked,
+- URL checks and webhook services linked or unlinked.
+
+Who works as for [ticket history](02-tickets.md#history-and-notes): the user, how OneTicket made a change itself (e.g. *Webhook "Pangolin"*), or *OneTicket*.
+
+History is recorded from 0.15.0 on. For older CIs it starts with when they were created, their notes, children and status changes. Before 0.15.0 status changes were logged as notes (*Status changed from active to retired.*); they now appear as changes instead.
 
 ## Health checks
 

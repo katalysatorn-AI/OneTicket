@@ -36,6 +36,7 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status) and `
 | GET / PUT / DELETE | `/api/cis/{id}` | CI with `ancestors`, `children`, `attributes`, `notes`, `tickets` and `checks` / replace (owner group or admin; 409 if retired; retiring is refused while open tickets are about it) / delete (admin; children move up) |
 | POST | `/api/cis/{id}/notes` | Add `{body}` to the CI's log (anyone; 409 if retired). Never emailed |
 | POST | `/api/cis/{id}/reactivate` | Undo a retirement (admin) |
+| GET | `/api/cis/{id}/history` | Every change to the CI, newest first, shaped like the ticket history. `field`: `created`, `name`, `description`, `status`, `kind`, `owner_group`, `contact`, `parent`, `child`, `attribute`, `attribute_moved`, `ticket`, `monitor`, `service`, `note`. Attributes are `"key: value"`; `attribute_moved` has the key in `old_value` and its new place (1 = first) in `new_value` |
 | GET / POST | `/api/ci-kinds` | List kinds with `ci_count` / add `{name}` (admin) |
 | PUT / DELETE | `/api/ci-kinds/{id}` | Rename `{name}` / delete (admin; 409 while in use) |
 | GET / POST | `/api/contacts?q=` | List contacts (`q` searches name and email) / create `{name, email?}` |
