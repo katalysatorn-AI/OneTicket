@@ -42,6 +42,8 @@ pub enum Kind {
     SlaWarning,
     /// A ticket is past its due date.
     SlaBreached,
+    /// Mentioned in a note (watchers.rs).
+    Mention,
 }
 
 impl Kind {
@@ -53,6 +55,7 @@ impl Kind {
             Kind::Status => "status",
             Kind::SlaWarning => "sla_warning",
             Kind::SlaBreached => "sla_breached",
+            Kind::Mention => "mention",
         }
     }
 }
@@ -64,8 +67,11 @@ pub enum Who {
     Group(i64),
     /// The members of a group, keeping the detail as given.
     GroupMembers(i64),
-    /// Whoever opened the ticket, and its assignee.
+    /// Whoever opened the ticket, its assignee and its watchers.
     Followers,
+    /// The followers, except these users (e.g. mentioned in the note, so
+    /// they get a mention instead).
+    FollowersExcept(Vec<i64>),
 }
 
 /// Notifies `who` (except `actor`, and anyone deactivated) about ticket
@@ -95,8 +101,8 @@ async fn write(
     mut detail: String,
 ) -> anyhow::Result<()> {
     let db = &state.db;
-    let mut users = match who {
-        Who::User(u) => vec![u],
+    let mut users = match &who {
+        Who::User(u) => vec![*u],
         Who::Group(g) => {
             detail = sqlx::query_scalar("SELECT name FROM groups WHERE id = ?").bind(g).fetch_one(db).await?;
             sqlx::query_scalar("SELECT user_id FROM group_members WHERE group_id = ?").bind(g).fetch_all(db).await?
@@ -104,13 +110,16 @@ async fn write(
         Who::GroupMembers(g) => {
             sqlx::query_scalar("SELECT user_id FROM group_members WHERE group_id = ?").bind(g).fetch_all(db).await?
         }
-        Who::Followers => {
+        Who::Followers | Who::FollowersExcept(_) => {
             let (by, assignee): (i64, Option<i64>) =
                 sqlx::query_as("SELECT created_by, assignee_id FROM tickets WHERE id = ?")
                     .bind(ticket_id)
                     .fetch_one(db)
                     .await?;
-            std::iter::once(by).chain(assignee).collect()
+            let watchers: Vec<i64> =
+                sqlx::query_scalar("SELECT user_id FROM ticket_watchers WHERE ticket_id = ?").bind(ticket_id).fetch_all(db).await?;
+            let except = if let Who::FollowersExcept(e) = &who { e.clone() } else { vec![] };
+            std::iter::once(by).chain(assignee).chain(watchers).filter(|u| !except.contains(u)).collect()
         }
     };
     users.sort_unstable();

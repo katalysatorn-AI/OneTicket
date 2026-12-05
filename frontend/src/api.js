@@ -17,6 +17,25 @@ export async function request(method, path, body) {
   return data
 }
 
+// Uploads any file as the raw request body; returns the attachment.
+async function uploadFile(ticketId, file, noteId) {
+  const q = new URLSearchParams({ name: file.name })
+  if (noteId) q.set('note_id', noteId)
+  const res = await fetch(`/api/tickets/${ticketId}/attachments?${q}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const err = new Error(data?.error || (res.status === 413 ? `${file.name} is too large` : res.statusText))
+    err.status = res.status
+    throw err
+  }
+  return data
+}
+
 // Uploads an image as the raw request body; returns { url }.
 async function uploadImage(ticketId, file) {
   const res = await fetch(`/api/tickets/${ticketId}/images`, {
@@ -80,6 +99,13 @@ export const api = {
   // description_template, note_template, assignment_group_id, impact, degradation, enabled,
   // position, group_ids, ci_ids, variables: [{ key, label, kind, required, options, help }] }
   portalForms: () => request('GET', '/portal-forms'),
+  // API tokens: yours, or every token for admins (all = true).
+  tokens: (all = false) => request('GET', `/tokens${all ? '?all=true' : ''}`),
+  // { name, expires_in_days, service_account_id? } -> { token (shown once), ...info }
+  createToken: (t) => request('POST', '/tokens', t),
+  revokeToken: (id) => request('DELETE', `/tokens/${id}`),
+  serviceAccounts: () => request('GET', '/service-accounts'),
+  createServiceAccount: (a) => request('POST', '/service-accounts', a),
   portalInfo: () => request('GET', '/portal-forms/info'),
   createPortalForm: (f) => request('POST', '/portal-forms', f),
   updatePortalForm: (id, f) => request('PUT', `/portal-forms/${id}`, f),
@@ -167,6 +193,23 @@ export const api = {
   createParent: (id, t) => request('POST', `/tickets/${id}/parent`, t),
   notes: (id) => request('GET', `/tickets/${id}/notes`),
   addNote: (id, note) => request('POST', `/tickets/${id}/notes`, note),
+  // File attachments: the ticket's files; upload one (on a note with noteId); remove one.
+  attachments: (id) => request('GET', `/tickets/${id}/attachments`),
+  uploadAttachment: (id, file, noteId) => uploadFile(id, file, noteId),
+  deleteAttachment: (aid) => request('DELETE', `/attachments/${aid}`),
+  // Watchers: [{ id, username, name }]; watch / unwatch return the new list.
+  watchers: (id) => request('GET', `/tickets/${id}/watchers`),
+  watch: (id) => request('PUT', `/tickets/${id}/watch`),
+  unwatch: (id) => request('DELETE', `/tickets/${id}/watch`),
+  // Canned responses: shared ones and mine; { name, body, shared }.
+  cannedResponses: () => request('GET', '/canned-responses'),
+  createCannedResponse: (c) => request('POST', '/canned-responses', c),
+  updateCannedResponse: (id, c) => request('PUT', `/canned-responses/${id}`, c),
+  deleteCannedResponse: (id) => request('DELETE', `/canned-responses/${id}`),
+  // Reports for a period (dates, both included); CSV at /api/reports/tickets.csv.
+  report: (from, to) => request('GET', `/reports?${new URLSearchParams({ from, to })}`),
+  // Bulk edit: the same change (status, priority, assignment_group_id, assignee_id) to many tickets; [{ id, error }].
+  bulkEditTickets: (ids, changes) => request('POST', '/tickets/bulk', { ids, changes }),
   // Emails a contact on the ticket a single-use link to see it and reply; { to, expires_at }.
   sendContactLink: (id, contactId) => request('POST', `/tickets/${id}/contact-access`, { contact_id: contactId }),
   noteEmail: () => request('GET', '/note-email'),

@@ -3,20 +3,25 @@
 // editor/livePreview.js): the text is markdown, shown formatted, with the
 // markup revealed only on the line being edited. Images pasted or dropped
 // into it are uploaded to the ticket and inserted as ![image](url); without
-// a ticket (a ticket being created) images can't be added yet.
+// a ticket (a ticket being created) images can't be added yet. Given
+// `mentionUsers`, typing @ offers those people in a dropdown (mentions.js).
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage, markdownKeymap } from '@codemirror/lang-markdown'
+import { autocompletion } from '@codemirror/autocomplete'
 import { api } from '../api'
 import { livePreview } from '../editor/livePreview'
+import { mentionAt, mentionMatches } from '../mentions'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
   ticketId: { type: String, default: null },
   rows: { type: Number, default: 4 },
   placeholder: { type: String, default: '' },
+  // People offered after @ (null: no mention dropdown).
+  mentionUsers: { type: Array, default: null },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -91,6 +96,23 @@ async function upload(files) {
   }
 }
 
+// Suggests people while an @mention is being typed; picking one inserts
+// `@username `. Reads the prop on every keystroke, so users loaded after
+// the editor appear too.
+function mentionSource(ctx) {
+  const line = ctx.state.doc.lineAt(ctx.pos)
+  const at = mentionAt(line.text.slice(0, ctx.pos - line.from))
+  if (!at) return null
+  const options = mentionMatches(props.mentionUsers, at.query).map((u) => ({
+    label: '@' + u.username,
+    detail: u.display_name || '',
+    apply: '@' + u.username + ' ',
+    type: 'variable',
+  }))
+  if (!options.length) return null
+  return { from: line.from + at.from, options, filter: false }
+}
+
 const imagesIn = (list) => [...(list ?? [])].filter((f) => f.type.startsWith('image/'))
 
 onMounted(() => {
@@ -102,6 +124,7 @@ onMounted(() => {
         history(),
         markdown({ base: markdownLanguage }),
         livePreview,
+        ...(props.mentionUsers ? [autocompletion({ override: [mentionSource], icons: false })] : []),
         EditorView.lineWrapping,
         placeholderExt(props.placeholder),
         keymap.of([

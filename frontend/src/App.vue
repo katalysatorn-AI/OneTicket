@@ -72,6 +72,7 @@ async function logout() {
       <RouterLink to="/tickets">Tickets</RouterLink>
       <RouterLink to="/contacts">Contacts</RouterLink>
       <RouterLink to="/cis">Configuration Items</RouterLink>
+      <RouterLink to="/reports">Reports</RouterLink>
       <RouterLink to="/settings">Settings</RouterLink>
       <NotificationBell />
       <span class="muted">{{ session.user.display_name || session.user.username }}</span>

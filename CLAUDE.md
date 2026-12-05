@@ -95,6 +95,12 @@ Conventions:
 
 - Auth is pluggable; every method ends with `session::start(user_id)`, which
   sets an HttpOnly session cookie. The rest of the app only sees a user.
+- **API tokens** (`tokens.rs`): `Authorization: Bearer ot_…` on the staff
+  API acts as the token's user (`CurrentUser` checks it first). Personal
+  tokens act as their maker; service tokens act as a *service account*
+  (`users.is_service`), which can't sign in, isn't a contact and doesn't
+  count as an admin left. Tokens expire, are stored hashed, can't make
+  tokens, and are ignored by the service portal.
 - **Local:** username + password hashed with **argon2id** and a random
   per-user salt.
 - **OIDC** (e.g. **PocketID**): providers configured in Settings, with PKCE,

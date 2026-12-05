@@ -51,6 +51,8 @@ function text(n) {
       return `${who} assigned ${n.ticket} to ${n.detail || 'your group'}`
     case 'note':
       return `${who} added a note to ${n.ticket}`
+    case 'mention':
+      return `${who} mentioned you on ${n.ticket}`
     case 'status':
       return `${who} set ${n.ticket} to ${statusLabel(n.detail)}`
     case 'sla_warning':

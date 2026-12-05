@@ -72,6 +72,7 @@ async function save() {
   try {
     const saved = await api.updateTicketSettings({
       close_after_days: Number(form.value.close_after_days),
+      attachment_max_mb: Number(form.value.attachment_max_mb),
       default_assignment_group_id: form.value.default_assignment_group_id || null,
     })
     form.value = { ...saved, default_assignment_group_id: saved.default_assignment_group_id ?? '' }
@@ -90,6 +91,10 @@ async function save() {
     new child or parent tickets. If the problem comes back, it gets a new ticket (health checks do this too).
   </p>
   <form v-if="form" class="card stack" @submit.prevent="save">
+    <label>Largest file attachment
+      <span class="row"><input v-model="form.attachment_max_mb" type="number" min="1" max="100" required style="width:7em" /> MB</span>
+      <span class="hint">Between 1 and 100. Files are stored in the database, so large ones make it (and its backups) grow.</span>
+    </label>
     <label>Close resolved tickets after
       <span class="row"><input v-model="form.close_after_days" type="number" min="1" max="365" required style="width:7em" /> days</span>
       <span class="hint">Between 1 and 365. A change applies to tickets that are already resolved, counted from when they were resolved.</span>

@@ -6,6 +6,7 @@ import TicketList from './views/TicketList.vue'
 import TicketDetail from './views/TicketDetail.vue'
 import Contacts from './views/Contacts.vue'
 import Cis from './views/Cis.vue'
+import Reports from './views/Reports.vue'
 import CiDetail from './views/CiDetail.vue'
 import Search from './views/Search.vue'
 import Settings from './views/settings/Settings.vue'
@@ -24,6 +25,8 @@ import Monitors from './views/settings/Monitors.vue'
 import CiKinds from './views/settings/CiKinds.vue'
 import Personalisation from './views/settings/Personalisation.vue'
 import PortalForms from './views/settings/PortalForms.vue'
+import ApiTokens from './views/settings/ApiTokens.vue'
+import CannedResponses from './views/settings/CannedResponses.vue'
 import { session, loadSession } from './session'
 import { getPref } from './prefs'
 import { homeRoute } from './home'
@@ -49,6 +52,7 @@ const router = createRouter({
     { path: '/tickets/:id', component: TicketDetail, props: true },
     { path: '/contacts', component: Contacts },
     { path: '/cis', component: Cis },
+    { path: '/reports', component: Reports },
     { path: '/cis/:id', component: CiDetail, props: true },
     { path: '/search', component: Search },
     {
@@ -58,6 +62,8 @@ const router = createRouter({
         { path: '', redirect: '/settings/profile' },
         { path: 'profile', component: Profile },
         { path: 'preferences', component: Preferences },
+        { path: 'tokens', component: ApiTokens },
+        { path: 'canned-responses', component: CannedResponses },
         { path: 'users', component: Users, meta: { admin: true } },
         { path: 'users/:id', component: UserEdit, props: true, meta: { admin: true } },
         { path: 'groups', component: Groups, meta: { admin: true } },
