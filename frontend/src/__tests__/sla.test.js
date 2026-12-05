@@ -27,3 +27,37 @@ describe('sla', () => {
     expect(fromLocalInput('')).toBeNull()
   })
 })
+
+describe('sla table', () => {
+  it('formats durations', async () => {
+    const { duration } = await import('../sla')
+    expect(duration(240)).toBe('4 h')
+    expect(duration(15)).toBe('15 min')
+    expect(duration(3 * 1440 + 120)).toBe('3 days 2 h')
+    expect(duration(1440)).toBe('1 day')
+    expect(duration(0)).toBe('0 min')
+  })
+
+  it('builds response and resolution rows', async () => {
+    const { slaRows } = await import('../sla')
+    const now = Date.parse('2026-12-05T12:00:00Z')
+    const t = {
+      created_at: '2026-12-05T10:00:00Z',
+      status: 'in_progress',
+      respond_by: '2026-12-05T10:15:00Z',
+      responded_at: '2026-12-05T10:05:00Z',
+      response_sla: 'met',
+      due_at: '2026-12-05T14:00:00Z',
+      due_by_hand: false,
+      sla: 'on_track',
+    }
+    const [resp, res] = slaRows(t, now)
+    expect(resp).toMatchObject({ name: 'Response', target: '15 min', state: 'met', margin: '10 min early' })
+    expect(res).toMatchObject({ name: 'Resolution', target: '4 h', at: null, state: 'on_track', margin: '2 h left' })
+    const late = slaRows({ ...t, respond_by: null, due_at: '2026-12-05T11:00:00Z', due_by_hand: true, sla: 'overdue' }, now)
+    expect(late).toHaveLength(1)
+    expect(late[0]).toMatchObject({ target: 'set by hand', margin: '1 h over' })
+    const done = slaRows({ ...t, respond_by: null, status: 'resolved', resolved_at: '2026-12-05T15:00:00Z', sla: 'missed' }, now)
+    expect(done[0]).toMatchObject({ at: '2026-12-05T15:00:00Z', margin: '1 h late' })
+  })
+})

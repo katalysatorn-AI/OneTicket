@@ -10,7 +10,7 @@ import HistoryChange from '../components/HistoryChange.vue'
 import { timeline } from '../history'
 import { IMPACTS, DEGRADATIONS, PRIORITIES, priorityLabel, lookup } from '../priority'
 import Modal from '../components/Modal.vue'
-import { SLA_LABELS, RESPONSE_LABELS, relative, toLocalInput, fromLocalInput } from '../sla'
+import { SLA_LABELS, RESPONSE_LABELS, relative, toLocalInput, fromLocalInput, slaRows } from '../sla'
 import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
 const MarkdownEditor = defineAsyncComponent(() => import('../components/MarkdownEditor.vue'))
@@ -440,6 +440,28 @@ onUnmounted(stopLive)
         </template>
         <li v-if="!historyRows.length" class="muted">No notes yet.</li>
       </ul>
+    </div>
+
+    <div v-if="slaRows(ticket).length" class="card stack">
+      <h2 class="card-title">SLAs</h2>
+      <div class="table-wrap">
+        <table class="sla-table">
+          <thead><tr><th>SLA</th><th>Target</th><th>Due</th><th>Met at</th><th>Margin</th><th>State</th></tr></thead>
+          <tbody>
+            <tr v-for="r in slaRows(ticket)" :key="r.name">
+              <td>{{ r.name }}</td>
+              <td>{{ r.target }}</td>
+              <td :title="r.due">{{ when(r.due) }}</td>
+              <td>{{ r.at ? when(r.at) : '—' }}</td>
+              <td>{{ r.margin }}</td>
+              <td>
+                <span v-if="r.state" :class="['badge', `sla-${r.state}`]">{{ (r.name === 'Response' ? RESPONSE_LABELS : SLA_LABELS)[r.state] }}</span>
+                <span v-else class="muted">—</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <div class="card stack related">

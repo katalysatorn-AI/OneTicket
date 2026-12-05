@@ -354,3 +354,6 @@ table.tickets th { background: var(--tint); }
 .sla-overdue { background: #c0392b; color: #fff; }
 .muted.sla-missed { color: #c0392b; }
 .sla-row { flex-wrap: wrap; gap: 6px; }
+.sla-pending { background: color-mix(in srgb, #2e9e5b 18%, transparent); color: inherit; }
+.badge.sla-met { background: color-mix(in srgb, #2e9e5b 30%, transparent); color: inherit; }
+.badge.sla-missed { background: color-mix(in srgb, #c0392b 25%, transparent); color: inherit; }
