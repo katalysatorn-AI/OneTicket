@@ -38,6 +38,10 @@ pub enum Kind {
     AssignedGroup,
     Note,
     Status,
+    /// A ticket's due date is close (sla.rs).
+    SlaWarning,
+    /// A ticket is past its due date.
+    SlaBreached,
 }
 
 impl Kind {
@@ -47,6 +51,8 @@ impl Kind {
             Kind::AssignedGroup => "assigned_group",
             Kind::Note => "note",
             Kind::Status => "status",
+            Kind::SlaWarning => "sla_warning",
+            Kind::SlaBreached => "sla_breached",
         }
     }
 }
@@ -56,6 +62,8 @@ pub enum Who {
     User(i64),
     /// The members of a group.
     Group(i64),
+    /// The members of a group, keeping the detail as given.
+    GroupMembers(i64),
     /// Whoever opened the ticket, and its assignee.
     Followers,
 }
@@ -64,8 +72,13 @@ pub enum Who {
 /// `ticket_id`, in the background. For `Who::Group` the detail is the
 /// group's name.
 pub fn notify(state: &AppState, who: Who, ticket_id: i64, kind: Kind, actor: &User, detail: String) {
+    notify_as(state, who, ticket_id, kind, actor.id, detail)
+}
+
+/// `notify`, by user id: for OneTicket's own system user, which isn't a
+/// `User` (sla.rs).
+pub fn notify_as(state: &AppState, who: Who, ticket_id: i64, kind: Kind, actor: i64, detail: String) {
     let state = state.clone();
-    let actor = actor.id;
     tokio::spawn(async move {
         if let Err(e) = write(&state, who, ticket_id, kind, actor, detail).await {
             tracing::warn!("couldn't write notifications for {}: {e}", format_id(ticket_id));
@@ -86,6 +99,9 @@ async fn write(
         Who::User(u) => vec![u],
         Who::Group(g) => {
             detail = sqlx::query_scalar("SELECT name FROM groups WHERE id = ?").bind(g).fetch_one(db).await?;
+            sqlx::query_scalar("SELECT user_id FROM group_members WHERE group_id = ?").bind(g).fetch_all(db).await?
+        }
+        Who::GroupMembers(g) => {
             sqlx::query_scalar("SELECT user_id FROM group_members WHERE group_id = ?").bind(g).fetch_all(db).await?
         }
         Who::Followers => {

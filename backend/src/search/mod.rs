@@ -103,6 +103,8 @@ struct TicketCtx {
     assignment_group_id: Option<i64>,
     contact_ids: Vec<i64>,
     ci_ids: Vec<i64>,
+    /// The SLA state (sla.rs): on_track, due_soon, overdue, met, missed.
+    sla: Option<String>,
 }
 
 /// How loosely a field may match.
@@ -213,6 +215,8 @@ fn value_matches(v: &Value, c: &Candidate, me: i64) -> bool {
         Value::Is(Is::Mine) => t.is_some_and(|t| t.assignee_id == Some(me)),
         Value::Is(Is::Public) => c.is_public == Some(true),
         Value::Is(Is::Internal) => c.is_public == Some(false),
+        Value::Is(Is::Overdue) => t.is_some_and(|t| t.sla.as_deref() == Some("overdue")),
+        Value::Is(Is::DueSoon) => t.is_some_and(|t| matches!(t.sla.as_deref(), Some("due_soon" | "overdue"))),
         // Children of the ticket, and for notes, notes on its children.
         Value::Ticket(p) => t.is_some_and(|t| t.parent_id == Some(*p)),
         Value::NoParent => t.is_some_and(|t| t.parent_id.is_none()),
@@ -362,11 +366,13 @@ async fn load(
             ticket_cis.entry(t).or_default().push(c);
         }
         type Row =
-            (i64, Option<i64>, String, String, String, i64, Option<i64>, Option<i64>, Option<i64>, String, String);
-        let rows: Vec<Row> = sqlx::query_as(
+            (i64, Option<i64>, String, String, String, i64, Option<i64>, Option<i64>, Option<i64>, String, String, Option<String>);
+        let rows: Vec<Row> = sqlx::query_as(concat!(
             "SELECT id, parent_id, title, description, status, priority, created_by, assignee_id, assignment_group_id,
-                    created_at, updated_at FROM tickets",
-        )
+                    created_at, updated_at, ",
+            crate::sla::sla_state_sql!(),
+            " FROM tickets t"
+        ))
         .fetch_all(&state.db)
         .await?;
         for (
@@ -381,6 +387,7 @@ async fn load(
             assignment_group_id,
             created_at,
             updated_at,
+            sla,
         ) in rows
         {
             let description = plain_text(&description);
@@ -397,6 +404,7 @@ async fn load(
                 assignment_group_id,
                 contact_ids,
                 ci_ids,
+                sla,
             };
             tickets.insert(id, (ctx.clone(), title.clone()));
             if !kinds.contains(&Kind::Ticket) {
@@ -984,6 +992,7 @@ mod tests {
                 assignment_group_id: None,
                 contact_ids: vec![],
                 ci_ids: vec![],
+                sla: None,
             }),
             author_id: Some(1),
             is_public: None,
