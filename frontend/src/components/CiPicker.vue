@@ -6,8 +6,9 @@ import { api } from '../api'
 // Typing searches CIs by name, or by ID ("CI00001"). `exclude` hides one CI
 // (e.g. the CI being edited, which can't be its own parent). Retired CIs
 // are left out with `hide-retired`: they can't get new tickets or children.
-// With `allow-create`, a new CI can be made on the spot (name, kind, owner
-// group) and is picked straight away; `create-name` suggests its name.
+// With `allow-create`, a search that matches nothing offers to create a CI
+// by that name on the spot (name, kind, owner group); it is picked straight
+// away.
 const model = defineModel({ default: null })
 const props = defineProps({
   exclude: { type: String, default: '' },
@@ -106,7 +107,6 @@ function pick(c) {
     <template v-else>
       <div class="row">
         <input v-model="query" type="search" :placeholder="placeholder" @keydown.enter.prevent />
-        <button v-if="allowCreate" type="button" class="link small nowrap" @click="startCreate">+ New Configuration Item</button>
         <button v-if="changing" type="button" class="link" @click="changing = false; query = ''">Cancel</button>
       </div>
       <ul v-if="query.trim() && searched" class="picker-results">
