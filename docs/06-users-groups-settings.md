@@ -1,0 +1,28 @@
+# Users, groups and settings
+
+## Permissions
+
+Admin rights come from groups. Members of any group marked **Members are administrators** are admins; the built-in **Administrators** group always is and can't be deleted.
+
+OneTicket refuses any change that would leave no active administrator: removing a member, disabling or deleting a user, or deleting a provider.
+
+## Settings pages
+
+Everything is under `/settings` in the UI.
+
+| Page | Who | What |
+|---|---|---|
+| **My profile** | everyone | Name, email, job title, department, phone, and change your own password. Email can only be changed by an admin unless *Let users change their own email* is on. Name and email managed by an identity provider are read-only ([authentication](05-authentication.md#fields-managed-by-the-provider)) |
+| **Preferences** | everyone | Theme (*Auto*, the default, follows the system light/dark setting; or always *Light* / *Dark*) and whether to be emailed when a ticket is assigned to you (on by default). Saved to your account, so they follow you to any browser. The ticket list's status filter and *Top-level only* tickbox are remembered the same way |
+| **Users** | admins | Add users (with or without a password), edit profiles, manage their groups, disable or delete them, reset or remove passwords, unlink SSO identities. Deleted users' tickets stay, with no creator or assignee. Emails are unique. Fields managed by an identity provider can't be edited, not even by admins. The *Let users change their own email* toggle (off by default) lives here; an email a user sets themselves is flagged on their page with a **Confirm email** button, because SSO won't link by it until an admin confirms it |
+| **Groups** | admins | Create, rename and delete groups, manage members, mark a group as granting admin or as an **assignment group** (tickets can be assigned to it; see [assignment groups](02-tickets.md#assignment-groups)), map OIDC groups to it |
+| **OIDC providers** | admins | Add and configure single sign-on providers; see [Authentication and SSO](05-authentication.md) |
+| **Email (SMTP)** | admins | The outgoing mail server (host, port, STARTTLS / TLS / none, login, from address) and a *Send test email* button. Public notes and assignment emails are sent through it |
+| **Public note email** | admins | The greeting (`{name}` is the contacts' names, e.g. "Ann and Bob") and signature around public notes |
+| **Health checks** | admins | URL monitors and webhooks; see [Health checks and webhooks](07-health-checks.md) |
+
+## Stored secrets
+
+Secrets such as the SMTP password are encrypted with XChaCha20-Poly1305 before they're stored and are never returned by the API (they are write-only). The key is `SECRET_KEY`, or `secret.key` next to the database.
+
+**Back up `secret.key` with the database**: without it saved secrets can't be decrypted and have to be re-entered.

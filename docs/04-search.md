@@ -1,0 +1,34 @@
+# Search
+
+The search box in the top bar (**Ctrl+K**, or **/**) searches everything: tickets, notes, contacts and users, plus groups, health checks and settings pages for admins.
+
+- It shows the top 5 matches as you type.
+- **Enter** or *Search for more* opens the search page, with tabs per kind, removable filter chips, an *Add filter* menu and paging.
+- The query is in the URL (`/search?q=...`), so a search can be bookmarked or shared.
+
+## Matching
+
+- Words match fuzzily: a typo or two, part of a word, or letters in order (`tkdsc` finds "ticket description") still match, and better matches rank higher.
+- Every word has to match.
+- `"quoted phrases"` must appear as written.
+- `-word` leaves out anything containing it.
+- A ticket number (`42`, `TICK00042`) jumps straight to that ticket.
+
+## Filters
+
+Filters are written inline. Typing a filter name and a colon offers its values.
+
+| Filter | Example | Matches |
+|---|---|---|
+| `type:` | `type:note` | ticket, note, contact, user, group, monitor, page |
+| `status:` | `status:open,blocked` | ticket status (a comma means "or") |
+| `is:` | `is:open`, `is:done`, `is:mine`, `is:unassigned`, `is:public` | open = not resolved/closed; public/internal for notes |
+| `assigned:` | `assigned:blair`, `assigned:me`, `assigned:none` | the assignee, by username or (part of) their name or email |
+| `by:` | `by:sam` | who opened the ticket or wrote the note |
+| `contact:` | `contact:"Ann Lee"` | any of the ticket's contacts, by name or email |
+| `parent:` | `parent:TICK00012` | child tickets of a ticket |
+| `after:` / `before:` | `after:2026-11-01`, `after:7d`, `before:today` | when it was created |
+
+- Put `-` in front of a filter to negate it (`-is:done`).
+- Ticket filters also apply to notes, through the note's ticket, and leave out the kinds they can't apply to (a contact has no assignee).
+- An unknown filter value is left out with a warning; an unknown filter name is searched as text.
