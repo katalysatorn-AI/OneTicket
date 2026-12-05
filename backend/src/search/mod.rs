@@ -285,7 +285,7 @@ const PAGES: &[(&str, &str, &str, bool)] = &[
     ("OIDC providers", "/settings/oidc", "settings sso single sign-on login pocketid", true),
     ("Email (SMTP)", "/settings/email", "settings mail server", true),
     ("Public note email", "/settings/note-email", "settings greeting signature", true),
-    ("Health checks", "/settings/health-checks", "settings monitors uptime urls", true),
+    ("Health checks", "/settings/health-checks", "settings monitors uptime urls webhooks pangolin", true),
 ];
 
 async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMap<i64, User>) -> AppResult<Vec<Candidate>> {
@@ -470,6 +470,34 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
                 url: "/settings/health-checks".into(),
                 created_at: Some(created_at),
                 sort_time: updated_at,
+                long_text: None,
+                ticket_number: None,
+                ticket: None,
+                author_id: None,
+                is_public: None,
+            });
+        }
+    }
+
+    // Services reported by webhook checks are health checks too.
+    if me.is_admin && kinds.contains(&Kind::Monitor) {
+        let rows: Vec<(i64, String, String, Option<String>, String, String)> = sqlx::query_as(
+            "SELECT s.id, s.name, w.name, s.last_status, s.state_changed_at, s.last_event_at
+             FROM webhook_services s JOIN webhooks w ON w.id = s.webhook_id",
+        )
+        .fetch_all(&state.db)
+        .await?;
+        for (id, name, hook, status, changed_at, event_at) in rows {
+            out.push(Candidate {
+                kind: Kind::Monitor,
+                id: format!("w{id}"),
+                fields: vec![(low(&name), 3, Field::Short), (low(&hook), 1, Field::Short)],
+                title: name,
+                subtitle: Some(format!("via webhook {hook} · {}", status.as_deref().unwrap_or("unknown"))),
+                status: None,
+                url: "/settings/health-checks".into(),
+                created_at: Some(changed_at),
+                sort_time: event_at,
                 long_text: None,
                 ticket_number: None,
                 ticket: None,
