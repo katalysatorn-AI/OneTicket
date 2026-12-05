@@ -1,11 +1,12 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { readTicketNotifications } from '../notifications'
 import { api, SETTABLE_STATUSES, statusLabel } from '../api'
 import ContactsPicker from '../components/ContactsPicker.vue'
 import CisPicker from '../components/CisPicker.vue'
 import CiTaskCard from '../components/CiTaskCard.vue'
+import TicketHistory from '../components/TicketHistory.vue'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
@@ -17,6 +18,10 @@ import { assignChanged, mergeById } from '../merge'
 
 const props = defineProps({ id: String })
 const route = useRoute()
+const router = useRouter()
+// ?tab=history shows the History tab, so it can be linked to.
+const view = computed(() => (route.query.tab === 'history' ? 'history' : 'details'))
+const setView = (v) => router.replace({ query: { ...route.query, tab: v === 'history' ? 'history' : undefined } })
 const ticket = ref(null)
 // Closed tickets are read-only: the server refuses changes, and the page
 // shows them without editing controls.
@@ -245,6 +250,13 @@ onUnmounted(stopLive)
       › <span class="mono">{{ ticket.id }}</span>
     </nav>
 
+    <!-- Details (the page as it always was) and History (every change). -->
+    <div class="tabs page-tabs" role="tablist">
+      <button type="button" role="tab" :class="{ active: view === 'details' }" :aria-selected="view === 'details'" @click="setView('details')">Details</button>
+      <button type="button" role="tab" :class="{ active: view === 'history' }" :aria-selected="view === 'history'" @click="setView('history')">History</button>
+    </div>
+    <template v-if="view === 'details'">
+
     <div class="card stack">
       <p v-if="others.length" class="presence" aria-live="polite">
         <span v-for="v in others" :key="v.user_id" :class="['presence-item', v.activity]">{{ describe(v) }}</span>
@@ -418,5 +430,7 @@ onUnmounted(stopLive)
                   :submit-label="newRelated === 'parent' ? 'Create parent' : 'Create child'"
                   @submit="createRelated" />
     </Modal>
+    </template>
+    <TicketHistory v-else :ticket-id="ticket.id" :updated-at="ticket.updated_at" />
   </template>
 </template>

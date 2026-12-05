@@ -257,3 +257,11 @@ td.forget { text-align: right; }
 .bell-list li button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 4px 8px 12px; text-align: left; color: var(--fg); }
 .bell-list li.unread button { border-left: 3px solid var(--accent); padding-left: 9px; font-weight: 600; }
 .bell-list li.unread .muted { font-weight: 400; }
+.page-tabs { margin-bottom: 16px; }
+.history { list-style: none; margin: 0; padding: 0; }
+.history li { display: grid; grid-template-columns: 9rem 1fr; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.history li:first-child { border-top: none; }
+.history .when { color: var(--muted); font-size: 13px; }
+.history .change { display: flex; flex-direction: column; gap: 2px; }
+.history del { color: var(--muted); }
+.history pre.text { white-space: pre-wrap; margin: 4px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 13px; max-height: 12rem; overflow: auto; }

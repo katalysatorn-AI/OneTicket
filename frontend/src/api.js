@@ -55,6 +55,8 @@ export const api = {
   notifications: (params = {}) => request('GET', `/notifications?${new URLSearchParams(params)}`),
   // { ids?, ticket?, all? } -> { unread }
   readNotifications: (which) => request('POST', '/notifications/read', which),
+  // Every change to a ticket, newest first: [{ id, field, old_value, new_value, actor, via, created_at }].
+  ticketHistory: (ticketId) => request('GET', `/tickets/${ticketId}/history`),
   // The webhook service a "Create a CI for ..." task ticket is about, or null.
   ciTask: (ticketId) => request('GET', `/tickets/${ticketId}/ci-task`),
   // Settle it: link the service to ciId ("CI00003"), or null for no CI (admin).
