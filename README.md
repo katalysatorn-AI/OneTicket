@@ -8,6 +8,9 @@ children, to any depth, and resolving can cascade up and down the chain.
 
 - Cascading tickets with per-ticket resolve rules
 - Contacts (the affected person) who get public notes by email
+- A service portal where people raise requests from forms and follow their
+  own tickets
+- SLAs: response and resolution targets, due dates and warnings
 - Markdown notes and descriptions with pasted images
 - Fuzzy search over everything, with inline filters
 - Local accounts and single sign-on through any OIDC provider (PocketID,
@@ -15,8 +18,8 @@ children, to any depth, and resolving can cascade up and down the chain.
 - Health checks and webhooks (Pangolin, Uptime Kuma) that open and resolve
   tickets by themselves
 
-It runs as one Docker container (Rust backend, Vue frontend, SQLite) on one
-port, meant to sit behind a reverse proxy.
+It runs as one Docker container (Rust backend, Vue frontend, SQLite) on two
+ports, the app and the service portal, meant to sit behind a reverse proxy.
 
 ## Quick start
 
@@ -49,6 +52,9 @@ Set these in `.env`:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ONETICKET_PORT` | `8470` | Host port the app is published on |
+| `ONETICKET_PORTAL_PORT` | `8480` | Host port the service portal is published on |
+| `PORTAL_PORT` | `8480` | `off` turns the service portal off |
+| `PORTAL_PUBLIC_URL` | – | Address users reach the portal on, e.g. `https://help.example.com`. Needed for SSO on the portal |
 | `ONETICKET_DATA_DIR` | `./data` | Host directory for the database; writable by UID 10001 |
 | `PUBLIC_URL` | – | Address users reach OneTicket on, e.g. `https://tickets.example.com`. Needed for SSO, links in emails and webhook URLs |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | – | Initial admin, first start only |
@@ -74,13 +80,21 @@ unencrypted, but such installs are unsupported.
 
 ## Reverse proxy
 
-Send everything to port 8470. Example (Caddy):
+Send the app's site to port 8470 and the service portal's to 8480. Example
+(Caddy):
 
 ```
 tickets.example.com {
     reverse_proxy localhost:8470
 }
+help.example.com {
+    reverse_proxy localhost:8480
+}
 ```
+
+For SSO on the portal, add its callback
+(`https://help.example.com/api/auth/oidc/<slug>/callback`) at the provider
+as well.
 
 ## Backups and upgrades
 
