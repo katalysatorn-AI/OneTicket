@@ -9,7 +9,7 @@ There is **one CI type**, as there is one ticket type. What a CI is comes from i
 ## Fields
 
 - **ID:** `CI` plus a number, padded like ticket IDs: `CI00001`.
-- **Name**, **kind**, and **status**: *active*, *maintenance* or *retired*.
+- **Name**, **kind**, and **status**: *active*, *maintenance* or *retired*. In *maintenance*, its [health checks log outages on it instead of opening tickets](07-health-checks.md#cis-in-maintenance).
 - **Owner group:** its members can edit the CI.
 - **Contact:** an optional [contact](03-contacts.md), e.g. whoever the CI belongs to.
 - **Description** (markdown) and free **details**: name/value pairs such as IP address, serial number or location.

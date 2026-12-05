@@ -12,7 +12,7 @@ The search box in the top bar (**Ctrl+K**, or **/**) searches everything: ticket
 - Every word has to match.
 - `"quoted phrases"` must appear as written.
 - `-word` leaves out anything containing it.
-- A ticket number (`42`, `TICK00042`) jumps straight to that ticket.
+- A ticket or CI number (`42`, `TICK00042`, `CI00042`) jumps straight to it; a bare number finds both the ticket and the CI with that number.
 
 ## Filters
 

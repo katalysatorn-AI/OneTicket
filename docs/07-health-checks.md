@@ -83,3 +83,13 @@ Any of these formats work:
 - An Uptime Kuma webhook.
 
 Statuses like *down*, *offline*, *unhealthy*, *degraded*, *critical* and *firing* count as down. *up*, *online*, *healthy*, *ok* and *resolved* count as up. Anything else is logged and ignored. `?service=` overrides a body in another format.
+
+### CIs in maintenance
+
+While a check's CI has the status **maintenance**, its outages open no tickets. When a URL check or webhook service linked to it goes down, OneTicket writes a **note on the CI** instead, e.g. *URL check "Plex": https://plex.example.com is down (timeout). No ticket opened: this CI is in maintenance.*, and another when it's back up. Repeats of the same outage add nothing.
+
+- No ticket is opened, reopened or noted during maintenance. An outage ticket that was still open from before is resolved as usual when the service comes back.
+- The webhook log says *down during maintenance of CI00042; logged on the CI, no ticket*.
+- The health checks page shows a **maintenance** badge next to the check's CI, and the CI's page says it is in maintenance.
+- Set the CI back to *active* to get tickets again.
+
