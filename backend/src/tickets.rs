@@ -47,9 +47,6 @@ struct TicketRow {
     assignee_id: Option<i64>,
     assignment_group_id: Option<i64>,
     assignment_group: Option<String>,
-    contact_id: Option<i64>,
-    contact_name: Option<String>,
-    contact_email: Option<String>,
     resolve_children: bool,
     resolve_when_children_done: bool,
     created_at: String,
@@ -57,8 +54,8 @@ struct TicketRow {
     child_count: i64,
 }
 
-/// The affected user / caller, as shown on a ticket.
-#[derive(Serialize)]
+/// An affected user / caller, as shown on a ticket.
+#[derive(Serialize, Clone, sqlx::FromRow)]
 pub struct TicketContact {
     pub id: i64,
     pub name: String,
@@ -79,8 +76,9 @@ pub struct Ticket {
     /// The team the ticket is assigned to; the assignee, if any, is a member.
     pub assignment_group_id: Option<i64>,
     pub assignment_group: Option<String>,
-    /// The affected user / caller, if one is set.
-    pub contact: Option<TicketContact>,
+    /// The affected users / callers, in the order they were added. Public
+    /// notes are emailed to all of them.
+    pub contacts: Vec<TicketContact>,
     /// Resolving this ticket also resolves its open children.
     pub resolve_children: bool,
     /// This ticket is resolved once all its children are resolved or closed.
@@ -103,10 +101,7 @@ impl From<TicketRow> for Ticket {
             assignee_id: r.assignee_id,
             assignment_group_id: r.assignment_group_id,
             assignment_group: r.assignment_group,
-            contact: match (r.contact_id, r.contact_name) {
-                (Some(id), Some(name)) => Some(TicketContact { id, name, email: r.contact_email }),
-                _ => None,
-            },
+            contacts: Vec::new(), // filled in by `with_contacts`
             resolve_children: r.resolve_children,
             resolve_when_children_done: r.resolve_when_children_done,
             created_at: r.created_at,
@@ -120,15 +115,36 @@ const SELECT: &str = "
     SELECT t.id, t.parent_id, t.title, t.description, t.status,
            c.username AS created_by, a.username AS assignee, t.assignee_id,
            t.assignment_group_id, ag.name AS assignment_group,
-           t.contact_id, ct.name AS contact_name, ct.email AS contact_email,
            t.resolve_children, t.resolve_when_children_done,
            t.created_at, t.updated_at,
            (SELECT COUNT(*) FROM tickets k WHERE k.parent_id = t.id) AS child_count
     FROM tickets t
     LEFT JOIN users c ON c.id = t.created_by
     LEFT JOIN users a ON a.id = t.assignee_id
-    LEFT JOIN groups ag ON ag.id = t.assignment_group_id
-    LEFT JOIN contacts ct ON ct.id = t.contact_id";
+    LEFT JOIN groups ag ON ag.id = t.assignment_group_id";
+
+/// Turns rows into tickets with their contacts (one query for all of them).
+async fn with_contacts(db: &sqlx::SqlitePool, rows: Vec<TicketRow>) -> AppResult<Vec<Ticket>> {
+    let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
+    let links: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as(
+        "SELECT tc.ticket_id, c.id, c.name, c.email FROM ticket_contacts tc JOIN contacts c ON c.id = tc.contact_id
+         WHERE tc.ticket_id IN (SELECT value FROM json_each(?)) ORDER BY tc.ticket_id, tc.position, c.id",
+    )
+    .bind(serde_json::to_string(&ids).unwrap_or_default())
+    .fetch_all(db)
+    .await?;
+    let mut by_ticket: std::collections::HashMap<i64, Vec<TicketContact>> = std::collections::HashMap::new();
+    for (tid, id, name, email) in links {
+        by_ticket.entry(tid).or_default().push(TicketContact { id, name, email });
+    }
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let contacts = by_ticket.remove(&r.id).unwrap_or_default();
+            Ticket { contacts, ..Ticket::from(r) }
+        })
+        .collect())
+}
 
 async fn fetch(state: &AppState, id: i64) -> AppResult<Ticket> {
     let row: TicketRow = sqlx::query_as(&format!("{SELECT} WHERE t.id = ?"))
@@ -136,7 +152,7 @@ async fn fetch(state: &AppState, id: i64) -> AppResult<Ticket> {
         .fetch_optional(&state.db)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(row.into())
+    Ok(with_contacts(&state.db, vec![row]).await?.remove(0))
 }
 
 fn path_id(s: &str) -> AppResult<i64> {
@@ -187,7 +203,7 @@ async fn list(
         query = query.bind(s);
     }
     let rows = query.fetch_all(&state.db).await?;
-    Ok(Json(rows.into_iter().map(Ticket::from).collect()))
+    Ok(Json(with_contacts(&state.db, rows).await?))
 }
 
 #[derive(Serialize)]
@@ -225,8 +241,8 @@ async fn get_one(
 
     Ok(Json(TicketDetail {
         ticket,
-        ancestors: ancestors.into_iter().map(Ticket::from).collect(),
-        children: children.into_iter().map(Ticket::from).collect(),
+        ancestors: with_contacts(&state.db, ancestors).await?,
+        children: with_contacts(&state.db, children).await?,
     }))
 }
 
@@ -240,8 +256,9 @@ pub struct CreateTicket {
     pub assignee_id: Option<i64>,
     /// An assignment group; the assignee, if given, must be a member.
     pub assignment_group_id: Option<i64>,
-    /// The affected user / caller (a contact id).
-    pub contact_id: Option<i64>,
+    /// The affected users / callers (contact ids), in order.
+    #[serde(default)]
+    pub contact_ids: Vec<i64>,
 }
 
 /// Checks an assignment group / assignee pair: the group must be an
@@ -309,15 +326,35 @@ fn notify_assignment(
     }
 }
 
-/// Rejects a contact id that doesn't exist, with a clearer message than the
-/// foreign key error would give.
-async fn check_contact(state: &AppState, contact_id: Option<i64>) -> AppResult<()> {
-    if let Some(cid) = contact_id {
-        let found: Option<i64> =
-            sqlx::query_scalar("SELECT id FROM contacts WHERE id = ?").bind(cid).fetch_optional(&state.db).await?;
-        if found.is_none() {
-            return Err(AppError::BadRequest("unknown contact".into()));
+/// Drops repeats (keeping the first) and rejects contact ids that don't
+/// exist, with a clearer message than the foreign key error would give.
+async fn check_contacts(state: &AppState, ids: &[i64]) -> AppResult<Vec<i64>> {
+    let mut out: Vec<i64> = Vec::new();
+    for &id in ids {
+        if !out.contains(&id) {
+            out.push(id);
         }
+    }
+    let found: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE id IN (SELECT value FROM json_each(?))")
+        .bind(serde_json::to_string(&out).unwrap_or_default())
+        .fetch_one(&state.db)
+        .await?;
+    if found as usize != out.len() {
+        return Err(AppError::BadRequest("unknown contact".into()));
+    }
+    Ok(out)
+}
+
+/// Replaces a ticket's contacts with `ids`, in that order.
+async fn set_contacts(tx: &mut sqlx::SqliteConnection, ticket_id: i64, ids: &[i64]) -> AppResult<()> {
+    sqlx::query("DELETE FROM ticket_contacts WHERE ticket_id = ?").bind(ticket_id).execute(&mut *tx).await?;
+    for (position, id) in ids.iter().enumerate() {
+        sqlx::query("INSERT INTO ticket_contacts (ticket_id, contact_id, position) VALUES (?, ?, ?)")
+            .bind(ticket_id)
+            .bind(id)
+            .bind(position as i64)
+            .execute(&mut *tx)
+            .await?;
     }
     Ok(())
 }
@@ -339,11 +376,12 @@ async fn create(
         }
         None => None,
     };
-    check_contact(&state, req.contact_id).await?;
+    let contacts = check_contacts(&state, &req.contact_ids).await?;
     check_assignment(&state.db, req.assignment_group_id, req.assignee_id, None).await?;
+    let mut tx = state.db.begin().await?;
     let res = sqlx::query(
-        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id, contact_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id)
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(parent)
     .bind(title)
@@ -351,10 +389,11 @@ async fn create(
     .bind(me.id)
     .bind(req.assignee_id)
     .bind(req.assignment_group_id)
-    .bind(req.contact_id)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
     let id = res.last_insert_rowid();
+    set_contacts(&mut tx, id, &contacts).await?;
+    tx.commit().await?;
     notify_assignment(&state, id, &me, (None, None), (req.assignment_group_id, req.assignee_id));
     Ok(Json(fetch(&state, id).await?))
 }
@@ -366,7 +405,8 @@ pub struct NewParent {
     pub description: String,
     pub assignee_id: Option<i64>,
     pub assignment_group_id: Option<i64>,
-    pub contact_id: Option<i64>,
+    #[serde(default)]
+    pub contact_ids: Vec<i64>,
 }
 
 /// Creates a ticket and makes it this ticket's parent. A ticket has only one
@@ -383,7 +423,7 @@ async fn create_parent(
     if title.is_empty() {
         return Err(AppError::BadRequest("title is required".into()));
     }
-    check_contact(&state, req.contact_id).await?;
+    let contacts = check_contacts(&state, &req.contact_ids).await?;
     check_assignment(&state.db, req.assignment_group_id, req.assignee_id, None).await?;
 
     let mut tx = state.db.begin().await?;
@@ -393,8 +433,8 @@ async fn create_parent(
         .await?
         .ok_or(AppError::NotFound)?;
     let new_id = sqlx::query(
-        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id, contact_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id)
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(old_parent)
     .bind(title)
@@ -402,10 +442,10 @@ async fn create_parent(
     .bind(me.id)
     .bind(req.assignee_id)
     .bind(req.assignment_group_id)
-    .bind(req.contact_id)
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
+    set_contacts(&mut tx, new_id, &contacts).await?;
     sqlx::query("UPDATE tickets SET parent_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
         .bind(new_id)
         .bind(id)
@@ -429,9 +469,9 @@ pub struct UpdateTicket {
     /// the same request sets the assignee.
     #[serde(default, deserialize_with = "double_option")]
     pub assignment_group_id: Option<Option<i64>>,
-    /// `Some(None)` (JSON null) clears the affected user / caller.
-    #[serde(default, deserialize_with = "double_option")]
-    pub contact_id: Option<Option<i64>>,
+    /// Replaces the contacts (affected users / callers), in order; `[]`
+    /// removes them all.
+    pub contact_ids: Option<Vec<i64>>,
     pub resolve_children: Option<bool>,
     pub resolve_when_children_done: Option<bool>,
 }
@@ -484,12 +524,9 @@ async fn update(
         let check_assignee = assignee.filter(|a| Some(*a) != current.assignee_id || group != keep);
         check_assignment(&state.db, group, check_assignee, keep).await?;
     }
-    let contact = match req.contact_id {
-        Some(c) => {
-            check_contact(&state, c).await?;
-            c
-        }
-        None => current.contact.map(|c| c.id),
+    let contacts = match &req.contact_ids {
+        Some(ids) => Some(check_contacts(&state, ids).await?),
+        None => None,
     };
 
     let resolve_children = req.resolve_children.unwrap_or(current.resolve_children);
@@ -509,7 +546,7 @@ async fn update(
 
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        "UPDATE tickets SET title = ?, description = ?, status = ?, assignee_id = ?, assignment_group_id = ?, contact_id = ?,
+        "UPDATE tickets SET title = ?, description = ?, status = ?, assignee_id = ?, assignment_group_id = ?,
                 resolve_children = ?, resolve_when_children_done = ?,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?",
@@ -519,12 +556,14 @@ async fn update(
     .bind(&status)
     .bind(assignee)
     .bind(group)
-    .bind(contact)
     .bind(resolve_children)
     .bind(resolve_when_done)
     .bind(id)
     .execute(&mut *tx)
     .await?;
+    if let Some(ids) = &contacts {
+        set_contacts(&mut tx, id, ids).await?;
+    }
     apply_resolve_rules(&mut tx, work).await?;
     tx.commit().await?;
     // Tell a new assignee, or a newly set group (not on unassigning, or a

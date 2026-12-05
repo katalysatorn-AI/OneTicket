@@ -1,6 +1,7 @@
 //! Notes on a ticket. Internal notes are for resolvers only. Public notes are
-//! also emailed to the ticket's contact (the affected user / caller), wrapped
-//! in the greeting and signature admins set in Settings.
+//! also emailed to the ticket's contacts (the affected users / callers), in
+//! one email to all of them, wrapped in the greeting and signature admins set
+//! in Settings.
 //!
 //! Note bodies are markdown. Emails carry the markdown as the plain-text part
 //! and a rendered, sanitised copy as the HTML part, with any pasted images
@@ -82,40 +83,72 @@ pub struct NewNote {
     pub is_public: bool,
 }
 
-/// Who a public note on this ticket would go to, and its subject line.
-/// Err holds the reason it can't be sent, which is recorded on the note.
-struct Recipient {
-    name: String,
-    mailbox: Mailbox,
+/// Who a public note on this ticket goes to (one email, everyone in To),
+/// and its subject line. Err holds the reason it can't be sent, which is
+/// recorded on the note.
+struct Recipients {
+    /// For `{name}` in the greeting: "Ann", "Ann and Bob", "Ann, Bob and Cy".
+    names: String,
+    mailboxes: Vec<Mailbox>,
     subject: String,
+    /// Contacts left out (no or a bad address), recorded on the note.
+    left_out: Option<String>,
 }
 
-async fn recipient(state: &AppState, ticket_id: i64) -> AppResult<Result<Recipient, (Option<String>, String)>> {
-    let row: (String, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT t.title, c.name, c.email FROM tickets t
-         LEFT JOIN contacts c ON c.id = t.contact_id WHERE t.id = ?",
+impl Recipients {
+    /// The addresses, as stored on the note.
+    fn to(&self) -> String {
+        self.mailboxes.iter().map(|m| m.email.to_string()).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// "Ann", "Ann and Bob", "Ann, Bob and Cy".
+pub fn join_names(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+async fn recipients(state: &AppState, ticket_id: i64) -> AppResult<Result<Recipients, (Option<String>, String)>> {
+    let title: String =
+        sqlx::query_scalar("SELECT title FROM tickets WHERE id = ?").bind(ticket_id).fetch_one(&state.db).await?;
+    let contacts: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT c.name, c.email FROM ticket_contacts tc JOIN contacts c ON c.id = tc.contact_id
+         WHERE tc.ticket_id = ? ORDER BY tc.position, c.id",
     )
     .bind(ticket_id)
-    .fetch_one(&state.db)
+    .fetch_all(&state.db)
     .await?;
-    let (title, name, email) = row;
-    let Some(name) = name else {
+    if contacts.is_empty() {
         return Ok(Err((None, "the ticket has no contact".into())));
-    };
-    let Some(email) = email else {
-        return Ok(Err((None, format!("{name} has no email address"))));
-    };
-    let Ok(addr) = email.parse::<lettre::Address>() else {
-        return Ok(Err((Some(email.clone()), format!("'{email}' is not a valid email address"))));
+    }
+    let (mut names, mut mailboxes, mut problems) = (Vec::new(), Vec::new(), Vec::new());
+    for (name, email) in contacts {
+        match email.as_deref().map(|e| (e, e.parse::<lettre::Address>())) {
+            None => problems.push(format!("{name} has no email address")),
+            Some((e, Err(_))) => problems.push(format!("'{e}' is not a valid email address")),
+            Some((_, Ok(addr))) => {
+                mailboxes.push(Mailbox::new(Some(name.clone()), addr));
+                names.push(name);
+            }
+        }
+    }
+    let left_out = (!problems.is_empty()).then(|| problems.join("; "));
+    if mailboxes.is_empty() {
+        return Ok(Err((None, left_out.unwrap_or_default())));
+    }
+    let r = Recipients {
+        names: join_names(&names),
+        mailboxes,
+        subject: format!("Update on {}: {}", format_id(ticket_id), title),
+        left_out,
     };
     if !smtp::load(&state.db).await?.enabled {
-        return Ok(Err((Some(email), "sending email is turned off in Settings".into())));
+        return Ok(Err((Some(r.to()), "sending email is turned off in Settings".into())));
     }
-    Ok(Ok(Recipient {
-        mailbox: Mailbox::new(Some(name.clone()), addr),
-        name,
-        subject: format!("Update on {}: {}", format_id(ticket_id), title),
-    }))
+    Ok(Ok(r))
 }
 
 pub async fn create(
@@ -134,8 +167,8 @@ pub async fn create(
     let (status, to, error, send) = if !req.is_public {
         (None, None, None, None)
     } else {
-        match recipient(&state, tid).await? {
-            Ok(r) => (Some("pending"), Some(r.mailbox.email.to_string()), None, Some(r)),
+        match recipients(&state, tid).await? {
+            Ok(r) => (Some("pending"), Some(r.to()), r.left_out.clone(), Some(r)),
             Err((to, why)) => (Some("skipped"), to, Some(why), None),
         }
     };
@@ -170,14 +203,16 @@ pub async fn create(
 }
 
 /// Sends a public note and records the outcome on it.
-async fn deliver(state: AppState, note_id: i64, ticket_id: i64, r: Recipient, body: String) {
+async fn deliver(state: AppState, note_id: i64, ticket_id: i64, r: Recipients, body: String) {
+    // Kept on the note after a successful send, so the UI shows who missed out.
+    let left_out = r.left_out.clone();
     let outcome = async {
         let s = load_settings(&state.db).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-        let greeting = s.greeting.replace("{name}", &r.name);
+        let greeting = s.greeting.replace("{name}", &r.names);
         let (html_body, tokens) = markdown_html(&body);
         let inline = inline_images(&state.db, tokens).await?;
         let email = smtp::Email {
-            to: r.mailbox,
+            to: r.mailboxes,
             subject: r.subject,
             body: plain_email(&greeting, &body, &s.signature, ticket_id),
             html: Some(html_email(&greeting, &html_body, &s.signature, ticket_id)),
@@ -188,7 +223,7 @@ async fn deliver(state: AppState, note_id: i64, ticket_id: i64, r: Recipient, bo
     .await;
 
     let (status, error) = match outcome {
-        Ok(()) => ("sent", None),
+        Ok(()) => ("sent", left_out),
         Err(e) => {
             let reason = smtp::error_chain(&e);
             tracing::warn!(note_id, "public note email failed: {reason}");
@@ -368,6 +403,15 @@ pub fn settings_router() -> Router<AppState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joins_names_for_the_greeting() {
+        let n = |v: &[&str]| join_names(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(n(&[]), "");
+        assert_eq!(n(&["Ann"]), "Ann");
+        assert_eq!(n(&["Ann", "Bob"]), "Ann and Bob");
+        assert_eq!(n(&["Ann", "Bob", "Cy"]), "Ann, Bob and Cy");
+    }
 
     #[test]
     fn escapes_html() {

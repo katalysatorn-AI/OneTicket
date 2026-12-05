@@ -30,7 +30,7 @@ pub struct Contact {
 
 const SELECT: &str = "
     SELECT c.id, c.name, c.email, c.created_at, c.updated_at,
-           (SELECT COUNT(*) FROM tickets t WHERE t.contact_id = c.id) AS ticket_count
+           (SELECT COUNT(*) FROM ticket_contacts tc WHERE tc.contact_id = c.id) AS ticket_count
     FROM contacts c";
 
 async fn fetch(state: &AppState, id: i64) -> AppResult<Contact> {

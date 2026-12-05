@@ -199,7 +199,8 @@ async fn put_settings(
 /// An email to send. `body` is the plain-text version; `html`, when given,
 /// is sent alongside it so mail clients can show whichever they prefer.
 pub struct Email {
-    pub to: Mailbox,
+    /// Everyone the email goes to, all in To (they see each other).
+    pub to: Vec<Mailbox>,
     pub subject: String,
     pub body: String,
     pub html: Option<String>,
@@ -247,7 +248,10 @@ async fn send_with(state: &AppState, s: &SmtpSettings, email: Email) -> anyhow::
     }
     let password = s.password_enc.as_deref().map(|p| state.secrets.decrypt(p)).transpose()?;
     let from = Mailbox::new(s.from_name.clone(), s.from_address.parse().context("invalid from address")?);
-    let builder = Message::builder().from(from).to(email.to).subject(email.subject);
+    let mut builder = Message::builder().from(from).subject(email.subject);
+    for to in email.to {
+        builder = builder.to(to);
+    }
     let msg = match email.html {
         Some(html) => builder.multipart(plain_and_html(email.body, html, email.inline)?)?,
         None => builder.header(ContentType::TEXT_PLAIN).body(email.body)?,
@@ -291,7 +295,7 @@ async fn send_test(
         to.parse().map_err(|_| AppError::BadRequest(format!("'{to}' is not a valid email address")))?;
     let s = load(&state.db).await?;
     let email = Email {
-        to: Mailbox::new(None, to_addr),
+        to: vec![Mailbox::new(None, to_addr)],
         subject: "OneTicket test email".into(),
         body: format!(
             "This is a test email from OneTicket, sent by {} to check the SMTP settings.\n\n\
