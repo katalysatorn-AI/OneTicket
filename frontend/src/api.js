@@ -167,6 +167,8 @@ export const api = {
   createParent: (id, t) => request('POST', `/tickets/${id}/parent`, t),
   notes: (id) => request('GET', `/tickets/${id}/notes`),
   addNote: (id, note) => request('POST', `/tickets/${id}/notes`, note),
+  // Emails a contact on the ticket a single-use link to see it and reply; { to, expires_at }.
+  sendContactLink: (id, contactId) => request('POST', `/tickets/${id}/contact-access`, { contact_id: contactId }),
   noteEmail: () => request('GET', '/note-email'),
   updateNoteEmail: (s) => request('PUT', '/note-email', s),
   monitors: () => request('GET', '/monitors'),
