@@ -74,7 +74,10 @@ async function copy() {
     <div><button type="button" class="link" @click="created = null">Done</button></div>
   </div>
 
-  <form class="card stack" @submit.prevent="create">
+  <p v-if="!session.user?.can_create_tokens" class="notice small">
+    You can't make API tokens. An administrator can add you to a group whose members can create API tokens.
+  </p>
+  <form v-if="session.user?.can_create_tokens" class="card stack" @submit.prevent="create">
     <h3 class="card-title">New token</h3>
     <div class="row">
       <label class="grow">Name <input v-model="form.name" required maxlength="100" placeholder="e.g. Backup script" /></label>

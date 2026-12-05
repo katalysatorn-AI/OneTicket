@@ -25,6 +25,8 @@ pub struct Group {
     pub name: String,
     pub description: String,
     pub grants_admin: bool,
+    /// Members may make personal API tokens (tokens.rs).
+    pub grants_tokens: bool,
     /// Tickets can be assigned to this group.
     pub is_assignment: bool,
     /// For assignment groups: how a ticket given this group and no assignee
@@ -61,7 +63,7 @@ pub struct GroupDetail {
 }
 
 const SELECT: &str =
-    "SELECT g.id, g.name, g.description, g.grants_admin, g.is_assignment, g.auto_assign, g.is_system, g.created_at,
+    "SELECT g.id, g.name, g.description, g.grants_admin, g.grants_tokens, g.is_assignment, g.auto_assign, g.is_system, g.created_at,
     (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS member_count
     FROM groups g";
 
@@ -136,6 +138,7 @@ pub struct GroupInput {
     pub name: Option<String>,
     pub description: Option<String>,
     pub grants_admin: Option<bool>,
+    pub grants_tokens: Option<bool>,
     pub is_assignment: Option<bool>,
     /// `off`, `round_robin` or `least_busy`.
     pub auto_assign: Option<String>,
@@ -211,13 +214,14 @@ async fn create(
     let auto = req.auto_assign.clone().unwrap_or_else(|| "off".into());
     check_auto_assign(&auto)?;
     let res = sqlx::query(
-        "INSERT INTO groups (name, description, grants_admin, is_assignment, auto_assign) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO groups (name, description, grants_admin, is_assignment, auto_assign, grants_tokens) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(name)
     .bind(req.description.unwrap_or_default().trim())
     .bind(req.grants_admin.unwrap_or(false))
     .bind(req.is_assignment.unwrap_or(false))
     .bind(&auto)
+    .bind(req.grants_tokens.unwrap_or(false))
     .execute(&state.db)
     .await
     .map_err(|e| unique_name(e, name))?;
@@ -246,13 +250,14 @@ async fn update(
     // Turning is_assignment off leaves tickets already assigned to the group
     // as they are; it just can't be picked for tickets any more.
     sqlx::query(
-        "UPDATE groups SET name = ?, description = ?, grants_admin = ?, is_assignment = ?, auto_assign = ? WHERE id = ?",
+        "UPDATE groups SET name = ?, description = ?, grants_admin = ?, is_assignment = ?, auto_assign = ?, grants_tokens = ? WHERE id = ?",
     )
     .bind(&name)
     .bind(description)
     .bind(req.grants_admin.unwrap_or(current.grants_admin))
     .bind(req.is_assignment.unwrap_or(current.is_assignment))
     .bind(&auto)
+    .bind(req.grants_tokens.unwrap_or(current.grants_tokens))
         .bind(id)
         .execute(&mut *tx)
         .await

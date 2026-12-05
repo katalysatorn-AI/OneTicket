@@ -6,6 +6,10 @@
 //!   admin, that can't sign in (no password, no SSO). Its groups decide what
 //!   it may do.
 //!
+//! Personal tokens can be made by admins and by members of a group with
+//! `grants_tokens` ("Members can create API tokens"). Taking that away
+//! doesn't revoke tokens already made: admins revoke them.
+//!
 //! Every token has an expiry. Its owner can revoke it, and admins can see
 //! and revoke every token. Tokens are stored as SHA-256 hashes and shown
 //! once, when made. A token can't make other tokens, and the service portal
@@ -151,6 +155,11 @@ async fn create(
         return Err(AppError::BadRequest(format!("expires_in_days must be 1 to {MAX_DAYS}")));
     }
     let owner = match req.service_account_id {
+        None if !me.can_create_tokens => {
+            return Err(AppError::BadRequest(
+                "you may not make API tokens: ask an administrator to add you to a group that allows it".into(),
+            ))
+        }
         None => me.id,
         Some(id) => {
             require_admin(&me)?;
@@ -335,6 +344,24 @@ mod tests {
         sqlx::query("UPDATE users SET is_active = 1 WHERE id = ?").bind(sam).execute(&db).await.unwrap();
         sqlx::query("UPDATE api_tokens SET revoked_at = 'x'").execute(&db).await.unwrap();
         assert!(authenticate(&db, &good).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn only_admins_and_token_groups_may_make_tokens() {
+        let db = db().await;
+        let sam = sqlx::query("INSERT INTO users (username) VALUES ('sam')").execute(&db).await.unwrap().last_insert_rowid();
+        let can = || {
+            let db = db.clone();
+            async move { User::by_id(&db, sam).await.unwrap().unwrap().can_create_tokens }
+        };
+        assert!(!can().await);
+        let g = sqlx::query("INSERT INTO groups (name, grants_tokens) VALUES ('Scripters', 1)").execute(&db).await.unwrap().last_insert_rowid();
+        sqlx::query("INSERT INTO group_members (group_id, user_id) VALUES (?, ?)").bind(g).bind(sam).execute(&db).await.unwrap();
+        assert!(can().await);
+        sqlx::query("UPDATE groups SET grants_tokens = 0, grants_admin = 1 WHERE id = ?").bind(g).execute(&db).await.unwrap();
+        assert!(can().await);
+        sqlx::query("UPDATE groups SET grants_admin = 0 WHERE id = ?").bind(g).execute(&db).await.unwrap();
+        assert!(!can().await);
     }
 
     #[tokio::test]

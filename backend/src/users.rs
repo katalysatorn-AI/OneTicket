@@ -42,6 +42,8 @@ pub struct User {
     /// A service account (tokens.rs): can't sign in; only its API tokens
     /// act as it.
     pub is_service: bool,
+    /// May make personal API tokens: an admin, or in a group that grants it.
+    pub can_create_tokens: bool,
 }
 
 /// Select users as alias `u`; append WHERE / JOIN / ORDER BY as needed.
@@ -55,7 +57,9 @@ pub const USER_SELECT: &str = "SELECT u.id, u.username, u.display_name, u.email,
     (SELECT p.name FROM oidc_providers p WHERE p.id = u.managed_by) AS managed_by,
     (u.managed_by IS NOT NULL AND u.managed_name) AS managed_name,
     (u.managed_by IS NOT NULL AND u.managed_email) AS managed_email,
-    u.email_self_set, u.is_service
+    u.email_self_set, u.is_service,
+    EXISTS (SELECT 1 FROM group_members tm JOIN groups tg ON tg.id = tm.group_id
+            WHERE tm.user_id = u.id AND (tg.grants_admin = 1 OR tg.grants_tokens = 1)) AS can_create_tokens
     FROM (SELECT * FROM users WHERE is_system = 0) u";
 
 /// SQL for the id of the built-in system user (migration 0025): the author
