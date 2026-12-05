@@ -422,6 +422,7 @@ async fn open_ci_task(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event, 
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
+    crate::groups::auto_assign(&mut *tx, id).await?;
     Ok(id)
 }
 
@@ -578,6 +579,7 @@ async fn open_ticket(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event) -
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
+    crate::groups::auto_assign(&mut *tx, id).await?;
     Ok(id)
 }
 
