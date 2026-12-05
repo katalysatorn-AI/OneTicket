@@ -31,6 +31,7 @@ mod presence;
 mod queues;
 mod search;
 mod smtp;
+mod mail_in;
 mod tickets;
 mod users;
 mod verify;
@@ -86,6 +87,7 @@ async fn main() -> anyhow::Result<()> {
     let (db, encrypted) = db::connect(&config).await?;
     if let Some(old) = &old_secrets {
         smtp::rekey(&db, old, &secrets).await?;
+        mail_in::rekey(&db, old, &secrets).await?;
         auth::oidc::rekey(&db, old, &secrets).await?;
     }
     auth::oidc::seal_existing(&db, &secrets).await?;
@@ -113,6 +115,7 @@ async fn main() -> anyhow::Result<()> {
     presence::spawn_sweeper(state.clone());
     autoclose::spawn(state.clone());
     sla::spawn(state.clone());
+    mail_in::spawn(state.clone());
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -134,6 +137,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/groups", groups::router())
         .nest("/oidc-providers", auth::oidc::admin_router())
         .nest("/smtp", smtp::router())
+        .nest("/mail-in", mail_in::router())
         .nest("/note-email", notes::settings_router())
         .nest("/ticket-settings", autoclose::settings_router())
         .nest("/priority", priority::router())

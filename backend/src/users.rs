@@ -71,6 +71,13 @@ impl User {
     pub async fn by_id<'e, E: sqlx::SqliteExecutor<'e>>(db: E, id: i64) -> sqlx::Result<Option<User>> {
         sqlx::query_as(&format!("{USER_SELECT} WHERE u.id = ?")).bind(id).fetch_optional(db).await
     }
+
+    /// The system user (SYSTEM_USER_SQL), for what OneTicket does through
+    /// code that acts as a user, e.g. opening a ticket from an email.
+    pub async fn system<'e, E: sqlx::SqliteExecutor<'e>>(db: E) -> sqlx::Result<User> {
+        let select = USER_SELECT.replace("WHERE is_system = 0", "WHERE is_system = 1");
+        sqlx::query_as(&format!("{select} ORDER BY u.id LIMIT 1")).fetch_one(db).await
+    }
 }
 
 pub fn require_admin(me: &User) -> AppResult<()> {

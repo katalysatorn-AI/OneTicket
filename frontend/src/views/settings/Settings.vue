@@ -21,6 +21,7 @@ import { session } from '../../session'
         <RouterLink to="/settings/groups">Groups</RouterLink>
         <RouterLink to="/settings/oidc">OIDC providers</RouterLink>
         <RouterLink to="/settings/email">Email (SMTP)</RouterLink>
+        <RouterLink to="/settings/email-in">Email in</RouterLink>
         <RouterLink to="/settings/note-email">Public note email</RouterLink>
         <RouterLink to="/settings/health-checks">Health checks</RouterLink>
       </template>
