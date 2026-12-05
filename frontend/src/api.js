@@ -76,8 +76,9 @@ export const api = {
   // Queues: saved ticket queries, shared with users and groups.
   queues: () => request('GET', '/queues'),
   queue: (id) => request('GET', `/queues/${id}`),
-  queueTickets: (id) => request('GET', `/queues/${id}/tickets`),
-  previewQueue: (q) => request('GET', `/queues/preview?q=${encodeURIComponent(q)}`),
+  // One page: { tickets, total, limit, offset, sort, warnings }.
+  queueTickets: (id, params = {}) => request('GET', `/queues/${id}/tickets?${new URLSearchParams(params)}`),
+  previewQueue: (q) => request('GET', `/queues/preview?${new URLSearchParams({ q, limit: 1 })}`),
   createQueue: (q) => request('POST', '/queues', q),
   updateQueue: (id, patch) => request('PATCH', `/queues/${id}`, patch),
   deleteQueue: (id) => request('DELETE', `/queues/${id}`),
@@ -143,6 +144,9 @@ export const api = {
   updateContact: (id, c) => request('PUT', `/contacts/${id}`, c),
   deleteContact: (id) => request('DELETE', `/contacts/${id}`),
   search: (q, { limit = 20, offset = 0 } = {}) => request('GET', `/search?${new URLSearchParams({ q, limit, offset })}`),
+  // One page of tickets: { tickets, total, limit, offset, sort, warnings }.
+  // params: status, priority (comma lists), parent, q (search syntax), sort,
+  // limit, offset.
   tickets: (params = {}) => request('GET', `/tickets?${new URLSearchParams(params)}`),
   ticket: (id) => request('GET', `/tickets/${id}`),
   createTicket: (t) => request('POST', '/tickets', t),

@@ -151,7 +151,7 @@ const dropShare = (kind, id) => (shares[kind].value = shares[kind].value.filter(
 
       <p class="hint query-preview">
         <span v-if="mode === 'simple'" class="mono">{{ query || '—' }} · </span>
-        <template v-if="preview">{{ preview.tickets.length }} {{ preview.tickets.length === 1 ? 'ticket matches' : 'tickets match' }} now</template>
+        <template v-if="preview">{{ preview.total }} {{ preview.total === 1 ? 'ticket matches' : 'tickets match' }} now</template>
       </p>
       <p v-for="w in preview?.warnings ?? []" :key="w" class="error small">{{ w }}</p>
     </div>

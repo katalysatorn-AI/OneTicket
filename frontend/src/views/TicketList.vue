@@ -8,6 +8,7 @@ import { onTicketsChanged } from '../live'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 import QueueEditor from '../components/QueueEditor.vue'
+import { PAGE_SIZES, pageInfo, offsetOf, toggleSort, sortMark } from '../paging'
 
 const router = useRouter()
 const route = useRoute()
@@ -16,7 +17,16 @@ const tickets = ref([])
 const FILTERS_KEY = 'ticketList.filters'
 const saved = getPref(FILTERS_KEY) || {}
 const status = ref(saved.status ?? '')
+const priority = ref(saved.priority ?? '')
 const topLevelOnly = ref(saved.topLevelOnly ?? true)
+// Search syntax, e.g. `group:"Service Desk" assigned:me Berlin` (see Search).
+const text = ref(saved.text ?? '')
+const sort = ref(saved.sort ?? '-id')
+const limit = ref(PAGE_SIZES.includes(saved.limit) ? saved.limit : 50)
+const offset = ref(0)
+const total = ref(0)
+const warnings = ref([])
+const info = computed(() => pageInfo(offset.value, limit.value, total.value))
 const error = ref('')
 const showNew = ref(false)
 const newError = ref('')
@@ -27,7 +37,6 @@ const newError = ref('')
 const queues = ref([])
 const queueId = computed(() => (route.query.queue ? Number(route.query.queue) : null))
 const queue = computed(() => queues.value.find((q) => q.id === queueId.value) ?? null)
-const queueWarnings = ref([])
 const editing = ref(null) // null, 'new' or the queue being edited
 const newQuery = ref('')
 
@@ -35,30 +44,62 @@ async function loadQueues() {
   queues.value = await api.queues().catch(() => queues.value)
 }
 
+// The server pages, sorts and filters: only the page shown is loaded.
+let seq = 0
 async function load() {
-  if (queueId.value) {
-    try {
-      const r = await api.queueTickets(queueId.value)
-      tickets.value = r.tickets
-      queueWarnings.value = r.warnings
-      error.value = ''
-    } catch (e) {
-      tickets.value = []
-      error.value = e.status === 404 ? 'This queue no longer exists, or isn’t shared with you.' : e.message
-    }
-    return
-  }
-  const params = {}
-  if (status.value) params.status = status.value
-  if (topLevelOnly.value) params.parent = 'none'
+  const mine = ++seq
+  const paging = { sort: queueId.value ? queueSort.value : sort.value, limit: limit.value, offset: offset.value }
   try {
-    tickets.value = await api.tickets(params)
+    let r
+    if (queueId.value) {
+      r = await api.queueTickets(queueId.value, paging)
+    } else {
+      const params = { ...paging }
+      if (status.value) params.status = status.value
+      if (priority.value) params.priority = priority.value
+      if (topLevelOnly.value) params.parent = 'none'
+      if (text.value.trim()) params.q = text.value.trim()
+      r = await api.tickets(params)
+    }
+    if (mine !== seq) return // a newer load started meanwhile
+    tickets.value = r.tickets
+    total.value = r.total
+    warnings.value = r.warnings
     error.value = ''
+    // The list shrank under us (e.g. tickets resolved): show the last page.
+    if (!r.tickets.length && r.total && offset.value) offset.value = offsetOf(info.value.pages, limit.value, r.total)
   } catch (e) {
-    error.value = e.message
+    if (mine !== seq) return
+    tickets.value = []
+    total.value = 0
+    error.value = queueId.value && e.status === 404 ? 'This queue no longer exists, or isn’t shared with you.' : e.message
   }
 }
-watch([status, topLevelOnly, queueId], load, { immediate: true })
+// Queues have their own sort (newest change first), not saved.
+const queueSort = ref('-updated')
+const sortKey = computed(() => (queueId.value ? queueSort.value : sort.value))
+function sortBy(key) {
+  if (queueId.value) queueSort.value = toggleSort(queueSort.value, key)
+  else sort.value = toggleSort(sort.value, key)
+}
+function goTo(page) {
+  offset.value = offsetOf(page, limit.value, total.value)
+}
+// Typing in the filter box reloads once the typing stops.
+const typed = ref(text.value)
+let typing = null
+watch(typed, (v) => {
+  clearTimeout(typing)
+  typing = setTimeout(() => (text.value = v), 300)
+})
+// A new filter, sort or page size starts at the first page.
+watch([status, priority, topLevelOnly, text, sort, queueSort, limit, queueId], () => {
+  if (offset.value) offset.value = 0
+  else load()
+})
+watch(offset, load)
+watch(queueId, () => (queueSort.value = '-updated'))
+onMounted(load)
 onMounted(loadQueues)
 watch(
   () => route.query.new_queue,
@@ -93,8 +134,15 @@ onMounted(() => (stopLive = onTicketsChanged(() => {
   loadQueues()
 })))
 onUnmounted(() => stopLive?.())
-watch([status, topLevelOnly], () => {
-  setPref(FILTERS_KEY, { status: status.value, topLevelOnly: topLevelOnly.value }).catch(() => {})
+watch([status, priority, topLevelOnly, text, sort, limit], () => {
+  setPref(FILTERS_KEY, {
+    status: status.value,
+    priority: priority.value,
+    topLevelOnly: topLevelOnly.value,
+    text: text.value,
+    sort: sort.value,
+    limit: limit.value,
+  }).catch(() => {})
 })
 
 async function create(fields) {
@@ -141,19 +189,35 @@ async function create(fields) {
     <span v-if="!queue.can_edit && queue.owner" class="muted small">· shared by {{ queue.owner }}</span>
     <button v-if="queue.can_edit" type="button" class="link small" @click="editing = queue">Edit</button>
   </div>
-  <p v-for="w in queue ? queueWarnings : []" :key="w" class="error small">{{ w }}</p>
+  <p v-for="w in warnings" :key="w" class="error small">{{ w }}</p>
   <div v-if="!queueId" class="row filters">
     <select v-model="status">
       <option value="">All statuses</option>
       <option v-for="s in STATUSES" :key="s" :value="s">{{ statusLabel(s) }}</option>
     </select>
+    <select v-model="priority" aria-label="Priority">
+      <option value="">All priorities</option>
+      <option value="1">P1</option>
+      <option value="2">P2</option>
+      <option value="3">P3</option>
+      <option value="4">P4</option>
+      <option value="1,2">P1 and P2</option>
+    </select>
+    <input v-model="typed" type="search" class="grow" aria-label="Filter"
+           placeholder='Filter, e.g. group:"Service Desk" assigned:me Berlin' />
     <label class="inline"><input type="checkbox" v-model="topLevelOnly" /> Top-level only</label>
   </div>
 
   <p v-if="error" class="error">{{ error }}</p>
   <table class="tickets">
     <thead>
-      <tr><th>ID</th><th>Short description</th><th>Priority</th><th>Status</th><th>Contacts</th><th>Group</th><th>Assignee</th><th>Children</th></tr>
+      <tr>
+        <th v-for="c in [['id', 'ID'], ['title', 'Short description'], ['priority', 'Priority'], ['status', 'Status']]" :key="c[0]"
+            :aria-sort="sortMark(sortKey, c[0]) === '▲' ? 'ascending' : sortMark(sortKey, c[0]) ? 'descending' : 'none'">
+          <button type="button" class="link sort" @click="sortBy(c[0])">{{ c[1] }} {{ sortMark(sortKey, c[0]) }}</button>
+        </th>
+        <th>Contacts</th><th>Group</th><th>Assignee</th><th>Children</th>
+      </tr>
     </thead>
     <tbody>
       <tr v-for="t in tickets" :key="t.id">
@@ -169,6 +233,18 @@ async function create(fields) {
       <tr v-if="!tickets.length"><td colspan="8" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
     </tbody>
   </table>
+  <div class="row pager">
+    <span class="muted small">{{ total ? `${info.from.toLocaleString()}–${info.to.toLocaleString()} of ${total.toLocaleString()}` : '' }}</span>
+    <span class="grow"></span>
+    <button type="button" :disabled="info.page <= 1" @click="goTo(1)" aria-label="First page">«</button>
+    <button type="button" :disabled="info.page <= 1" @click="goTo(info.page - 1)">Previous</button>
+    <span class="small">Page {{ info.page }} of {{ info.pages }}</span>
+    <button type="button" :disabled="info.page >= info.pages" @click="goTo(info.page + 1)">Next</button>
+    <button type="button" :disabled="info.page >= info.pages" @click="goTo(info.pages)" aria-label="Last page">»</button>
+    <select v-model.number="limit" aria-label="Tickets per page">
+      <option v-for="n in PAGE_SIZES" :key="n" :value="n">{{ n }} per page</option>
+    </select>
+  </div>
   </div>
   </div>
 </template>
