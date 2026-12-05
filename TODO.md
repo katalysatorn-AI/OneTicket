@@ -7,7 +7,6 @@ Planned work, roughly in order of interest. Remove an item when its PR merges.
 
 1.0.0 promises a stable API, configuration and data model: after it, breaking changes need 2.0.0. These settle what is still moving and make changes safe to ship.
 
-- [ ] **Full encryption (option).** A setting to encrypt all data at rest, not only stored secrets: the whole database (e.g. SQLCipher), uploaded images and the backups in `data/backups/`, with the key from `SECRET_KEY` / `secret.key`. Off by default; turning it on encrypts an existing database in place. Document key loss (data is unrecoverable) and key rotation.
 - [ ] **Restore drill.** Restore a backup from `data/backups/` into a scratch instance, check that it starts and the data is complete, and document the steps.
 - [ ] **Stable API reference.** Review docs-hub `08-api.md` as the 1.0 contract: consistent names and errors, nothing internal exposed.
 - [ ] **Release 1.0.0.** Once the items above are done: bump to `1.0.0`, tag and release, and pin docs-hub to it.
