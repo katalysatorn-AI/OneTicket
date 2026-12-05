@@ -26,10 +26,21 @@ while :; do
       if [ -f "$data/oneticket.db" ]; then
         mkdir -p "$data/backups"
         backup="$data/backups/oneticket-$(date -u +%Y%m%dT%H%M%SZ)-before-${version:-update}.db"
-        if sqlite3 "$data/oneticket.db" ".backup '$backup'"; then
+        if [ "$(head -c 15 "$data/oneticket.db")" = "SQLite format 3" ]; then
+          sqlite3 "$data/oneticket.db" ".backup '$backup'"
+        else
+          # Encrypted (ENCRYPT_DATA): sqlite3 can't read it, so stop OneTicket
+          # (it is about to be replaced anyway) and copy the file, with its
+          # write-ahead log. The backup stays encrypted with SECRET_KEY.
+          docker stop "${CONTAINER:-oneticket}" >/dev/null &&
+            cp "$data/oneticket.db" "$backup" &&
+            { [ ! -s "$data/oneticket.db-wal" ] || cp "$data/oneticket.db-wal" "$backup-wal"; }
+        fi
+        if [ $? -eq 0 ]; then
           chown 10001 "$backup" "$data/backups" 2>/dev/null
           log "backed up the database to $backup"
-          ls -1t "$data/backups"/oneticket-*.db 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm -f
+          ls -1t "$data/backups"/oneticket-*.db 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" |
+            while read -r old; do rm -f "$old" "$old-wal"; done
         else
           ok=0
           log "backup failed: not updating"
