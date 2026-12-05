@@ -5,6 +5,7 @@ mod priority;
 mod security;
 mod portal;
 mod sla;
+mod watchers;
 mod branding;
 mod cis;
 mod config;
