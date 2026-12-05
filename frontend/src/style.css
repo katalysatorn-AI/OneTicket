@@ -277,3 +277,41 @@ td.forget { text-align: right; }
 .pager button:disabled { opacity: .45; cursor: default; }
 .pager select { padding: 4px 8px; }
 th button.link.sort { color: inherit; font-weight: inherit; white-space: nowrap; }
+
+/* Clearer separation between sections (cards), between History entries, and
+   between groups in forms and settings. Tints are mixed from the theme's
+   own colours, so they work in light and dark themes alike. */
+:root { --tint: color-mix(in srgb, var(--fg) 4%, var(--card)); --tint-strong: color-mix(in srgb, var(--fg) 8%, var(--card)); }
+.card { box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 8%, transparent); margin-bottom: 20px; }
+/* A card's heading row: a tinted strip with a rule under it. */
+.card > .card-head { margin: -20px -20px 4px; padding: 12px 20px; background: var(--tint); border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; }
+.card > .tabs.card-head { padding-bottom: 0; }
+.card-title, .card h2 { letter-spacing: -.01em; }
+
+/* History: notes are boxed (public ones tinted with the accent), changes are
+   lighter lines between them. Each entry's who/when sits on its own line. */
+.notes { display: flex; flex-direction: column; gap: 10px; }
+.notes > li { margin-bottom: 0; padding: 10px 14px; border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 6px; background: var(--card); }
+.notes > li.public { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, var(--card)); }
+.notes > li.change-row { border: 0; border-left: 2px dashed var(--border); border-radius: 0; background: none; padding: 2px 0 2px 14px; margin-left: 1px; color: var(--muted); font-size: 14px; }
+.notes > li.change-row .change { color: var(--fg); }
+.entry-head { gap: 8px; }
+.notes > li:not(.change-row) .entry-head { padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.notes > li.target { box-shadow: 0 0 0 2px var(--accent); }
+
+/* Facts (ticket and CI fields): a faint rule between rows. */
+dl.facts { gap: 0 16px; }
+dl.facts dt, dl.facts dd { padding: 6px 0; border-bottom: 1px solid var(--border); }
+dl.facts dt:last-of-type, dl.facts dd:last-of-type { border-bottom: 0; }
+
+/* Forms and settings: more room between fields, and a rule between groups. */
+form.stack { gap: 16px; }
+fieldset.plain + fieldset.plain { border-top: 1px solid var(--border); padding-top: 16px; }
+fieldset.plain legend { font-size: 15px; margin-bottom: 8px; }
+label { font-weight: 500; }
+label.inline { font-weight: normal; }
+
+/* Ticket list: a rule between rows and a hover tint. */
+table.tickets td { border-top: 1px solid var(--border); }
+table.tickets tbody tr:hover { background: var(--tint); }
+table.tickets th { background: var(--tint); }

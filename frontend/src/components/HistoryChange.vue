@@ -28,7 +28,7 @@ const show = (field, v) =>
 </script>
 
 <template>
-  <div class="row small">
+  <div class="row small entry-head">
     <strong>{{ who(e) }}</strong>
     <span class="muted">{{ e.created_at }}</span>
   </div>
