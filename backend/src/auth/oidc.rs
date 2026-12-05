@@ -734,7 +734,7 @@ async fn resolve_user(db: &SqlitePool, p: &Provider, info: &ClaimInfo) -> Result
                         info.sub
                     );
                     return Err(user_err(
-                        "A OneTicket account with your email exists, but it can't be linked automatically. Ask an administrator to link it.",
+                        "A OneTicket account with your email exists, but it can't be linked automatically. Ask an administrator to confirm the email on your account.",
                     ));
                 }
                 [(id, true, false, false)] => {

@@ -36,6 +36,9 @@ pub struct User {
     pub managed_name: bool,
     /// The provider sets `email`; it can't be edited in OneTicket.
     pub managed_email: bool,
+    /// The user set their current email themselves, so SSO won't adopt this
+    /// account by it until an admin confirms it.
+    pub email_self_set: bool,
 }
 
 /// Select users as alias `u`; append WHERE / JOIN / ORDER BY as needed.
@@ -46,7 +49,8 @@ pub const USER_SELECT: &str = "SELECT u.id, u.username, u.display_name, u.email,
     u.is_active, u.created_at,
     (SELECT p.name FROM oidc_providers p WHERE p.id = u.managed_by) AS managed_by,
     (u.managed_by IS NOT NULL AND u.managed_name) AS managed_name,
-    (u.managed_by IS NOT NULL AND u.managed_email) AS managed_email
+    (u.managed_by IS NOT NULL AND u.managed_email) AS managed_email,
+    u.email_self_set
     FROM users u";
 
 impl User {
@@ -307,6 +311,9 @@ pub struct UpdateUser {
     pub profile: Profile,
     /// Admin only.
     pub is_active: Option<bool>,
+    /// Admin only: trust the user's current email for SSO adoption.
+    #[serde(default)]
+    pub confirm_email: bool,
 }
 
 /// Users can edit their own profile; admins can edit anyone's and
@@ -322,7 +329,7 @@ async fn update(
     Path(id): Path<i64>,
     Json(req): Json<UpdateUser>,
 ) -> AppResult<Json<UserDetail>> {
-    if me.id != id || req.is_active.is_some() {
+    if me.id != id || req.is_active.is_some() || req.confirm_email {
         require_admin(&me)?;
     }
     if me.id == id && req.is_active == Some(false) {
@@ -353,6 +360,8 @@ async fn update(
             return Err(AppError::BadRequest("only an administrator can change your email".into()));
         }
         ensure_email_free(&state.db, email.as_deref(), Some(id)).await?;
+    } else if req.confirm_email {
+        email_self_set = Some(false);
     }
     let mut tx = state.db.begin().await?;
     let res = sqlx::query(
