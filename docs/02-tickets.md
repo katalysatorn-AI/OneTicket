@@ -55,7 +55,7 @@ This is kept in memory only, never in the database. After a restart it fills bac
 
 Tick tickets in the ticket list or a queue (or the whole page) to open the **bulk bar**. It sets any of status, priority, assignment group (or none) and assignee (or unassigned); the assignee list follows the chosen group. **Apply** asks first.
 
-Each ticket changes on its own, exactly as a single edit would, with the same checks, history, cascades, notifications and SLA triggers. A ticket that can't change (closed, assignee not in its group, priority set by the matrix) doesn't stop the others: the result says how many changed and why the rest didn't, and those stay selected. Global search results have no checkboxes; search in the ticket list's filter box instead.
+Each ticket changes on its own, exactly as a single edit would, with the same checks, history, cascades, notifications and SLA triggers. A ticket that can't change (closed, assignee not in its group, priority set by the matrix) doesn't stop the others: the result says how many changed and why the rest didn't, and those stay selected. Global search results have no checkboxes; search in the ticket list's filter box instead. In automatic priority mode the bar has no Priority choice, since the matrix sets priorities.
 
 ## Queues
 
@@ -150,7 +150,10 @@ History is recorded from 0.14.0 on. For older tickets it starts with when they w
 Add notes at the top of a ticket's History card.
 
 - **Internal notes** stay inside OneTicket.
-- A **public note** is also emailed to the ticket's [contacts](03-contacts.md), as plain text and HTML, between the greeting and signature set in *Settings › Public note email*. It is **one email with every contact in To**, so they can see who else got it; `{name}` in the greeting becomes e.g. "Ann and Bob". Contacts without a usable email address are left out, and the note names them. The note is always saved; the email is sent in the background and the note shows whether it was *Emailed*, *Email failed* (with the mail server's error) or *Not emailed* (no contacts, none with an email address, or SMTP turned off). The hint next to *Public note* says who the email will go to before you post.
+- A **public note** is also emailed to the ticket's [contacts](03-contacts.md), as plain text and HTML, between the greeting and signature set in *Settings › Public note email*, with the note's files attached (up to 20 MB in all; files past that are named on the note).
+  - With `PORTAL_PUBLIC_URL` set, **each contact gets their own email** with a single-use [access link](03-contacts.md#access-links) to see the ticket and reply; `{name}` in the greeting is that contact. If some sends fail, the note is *Emailed* and names them.
+  - Without it, it is **one email with every contact in To**, so they can see who else got it; `{name}` becomes e.g. "Ann and Bob".
+  Contacts without a usable email address are left out, and the note names them. The note is always saved; the email is sent in the background and the note shows whether it was *Emailed*, *Email failed* (with the mail server's error) or *Not emailed* (no contacts, none with an email address, or SMTP turned off). The hint next to *Public note* says who the email will go to before you post.
 
 ## Markdown and images
 
@@ -204,7 +207,7 @@ Attach any file (logs, PDFs, …) to a ticket in its **Attachments** card (*Add 
 - Admins set the **size limit** in *Settings → Tickets* (1–100 MB, default 25), checked in the browser and on the server.
 - Files are stored in the database, so they are encrypted and backed up with it.
 - The uploader or an admin can remove a file, except on a closed ticket. Adding and removing files show in the history as *Attachment* changes.
-- Public note emails don't carry a note's files, and the service portal doesn't show them.
+- Files on **public notes** show on the service portal and the contact access page, as downloads. Portal replies can carry files; contacts with an access link can download files but not add them.
 
 ## Canned responses
 

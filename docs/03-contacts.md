@@ -16,7 +16,8 @@ A contact is a name and an optional email address (unique when set). Contacts th
 
 Contacts never sign in, but staff can email one a **single-use link** to their ticket: *Send an access link* under the ticket's *Contacts* (contacts with an email address only). It needs SMTP and `PORTAL_PUBLIC_URL`; without them the button says so.
 
+- Public notes also carry a fresh link for each contact, once `PORTAL_PUBLIC_URL` is set (see [Notes](02-tickets.md#notes)).
 - The email carries `<PORTAL_PUBLIC_URL>/c/<token>`, valid for **7 days**. An internal note records who it went to. If the email can't be sent, the link is deleted.
 - Opening it on the service portal redeems the token **once** for a **one-day** session; using it again fails ("already used or expired: ask for a new one").
-- The contact sees the title, status and **public notes only**, and can reply. A reply is a public note labelled "Name (contact)": not emailed, it notifies followers as usual, and it doesn't count as the team responding for the SLA. *Leave this page* ends the session.
+- The contact sees the title, status, **public notes only** and their files, and can reply. A reply is a public note labelled "Name (contact)": not emailed, it notifies followers as usual, and it doesn't count as the team responding for the SLA. *Leave this page* ends the session.
 - Only SHA-256 hashes of tokens are stored. The session cookie `oneticket_contact` is HttpOnly, SameSite=Strict, limited to `/api/portal/contact`, and reaches only its own ticket while the contact is still on it.
