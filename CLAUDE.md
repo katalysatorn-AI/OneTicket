@@ -115,13 +115,30 @@ only), `COOKIE_SECURE` (`false` only for plain-HTTP local testing),
 `SESSION_DAYS`, `SECRET_KEY`, `RUST_LOG`. Inside the container `PORT`,
 `DB_PATH` and `STATIC_DIR` are set by the Dockerfile / compose file.
 
-Build and run with Docker (the usual path; Rust and Node may not be
-installed on the host):
+Production runs the published image, never a local build:
+
+- GitHub Actions (`.github/workflows/docker.yml`) builds
+  `ghcr.io/katalysatorn/oneticket`: `X.Y.Z`, `X.Y` and `latest` from a
+  release tag `vX.Y.Z`, `edge` from `main`. So a release is: merge, tag the
+  merge commit, push the tag.
+- `compose.yml` runs that image (`ONETICKET_TAG`, default `latest`).
+  `compose.autoupdate.yml` adds a container that pulls every few minutes,
+  backs up the database to `data/backups/` and redeploys
+  (`deploy/autoupdate.sh`).
+- The production directory (`/opt/stacks/oneticket`, data in `./data`) uses
+  `COMPOSE_FILE=compose.yml:compose.autoupdate.yml`. **Never build, check out
+  branches or run tests there.** Do development in the separate non-production
+  checkout.
+
+Development and non-production build from source with
+`COMPOSE_FILE=compose.yml:compose.build.yml` in `.env`, which also renames
+the container (`ONETICKET_CONTAINER`, default `oneticket-dev`) so it can
+never replace production:
 
 ```sh
-cp .env.example .env
+cp .env.example .env    # set COMPOSE_FILE=compose.yml:compose.build.yml, a port and a data dir
 mkdir -p data && sudo chown 10001 data
-docker compose up -d --build        # http://localhost:8470
+docker compose up -d --build
 ```
 
 Without Docker:
@@ -137,21 +154,20 @@ cd frontend && npm run build                  # production build into dist/
 If `cargo` is not available, a full `docker compose build` is the check that
 the backend and frontend compile. `GET /api/health` returns `ok`.
 
-The container on port **8470** serves the real database in `./data`
-(`ONETICKET_DATA_DIR`). Treat that data as live:
+The production container (`oneticket`, port **8470**) serves the real
+database. Treat that data as live:
 
-- **Never run a branch build against `./data`.** Migrations run on start and
-  can't be undone, so a branch that adds one breaks `main` with
+- **Never run a branch build against production data.** Migrations run on
+  start and can't be undone, so a branch that adds one breaks `main` with
   `migration N was previously applied but is missing in the resolved
-  migrations` until the branch merges. This took OneTicket down once.
+  migrations` until the branch merges. This took OneTicket down twice.
 - **Test branches on a throwaway instance:** a copy of the database in a
   scratch directory, another port and another container name, e.g.
-  `mkdir -p /tmp/ot-e2e && cp data/oneticket.db /tmp/ot-e2e/ && sudo chown -R 10001 /tmp/ot-e2e`,
-  then `docker run --rm -d --name oneticket-e2e -p 8471:8470 --env-file .env -e DB_PATH=/data/oneticket.db -v /tmp/ot-e2e:/data <image>`.
+  `docker run --rm -d --name oneticket-e2e -p 8471:8470 -e COOKIE_SECURE=false -e DB_PATH=/data/oneticket.db -v <scratch dir>:/data <image>`.
   Copy `secret.key` too if the test needs stored secrets.
-- Deploy to 8470 only from `main`, after the PR is merged. Back up the
-  database first (`sqlite3 data/oneticket.db ".backup data/backup-<date>.db"`).
-- Never remove or replace the `oneticket` container for a test.
+- Production only ever gets released images, through the auto-updater, which
+  backs up the database first. Never remove or replace the `oneticket`
+  container by hand, and never for a test.
 
 ## Working rules
 
