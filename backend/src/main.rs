@@ -25,6 +25,7 @@ mod search;
 mod smtp;
 mod tickets;
 mod users;
+mod verify;
 mod webhooks;
 
 use std::sync::Arc;
@@ -68,6 +69,9 @@ async fn main() -> anyhow::Result<()> {
     let key_path = std::path::Path::new(&config.db_path).with_file_name("secret.key");
     let secrets = crypto::SecretBox::load(config.secret_key.as_deref(), &key_path)?;
     let old_secrets = config.old_secret_key.as_deref().map(crypto::SecretBox::from_base64).transpose()?;
+    if std::env::args().nth(1).as_deref() == Some("verify") {
+        return verify::run(&config, &secrets, old_secrets.as_ref()).await;
+    }
     let (db, encrypted) = db::connect(&config).await?;
     if let Some(old) = &old_secrets {
         smtp::rekey(&db, old, &secrets).await?;
