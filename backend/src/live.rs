@@ -1,10 +1,13 @@
 //! Live updates. Browsers keep `GET /api/events` open (server-sent events)
-//! and get a `tickets` event whenever tickets may have changed; they then
-//! reload what they show through the normal API. Events carry no data, so
-//! they can't leak anything a user couldn't already fetch.
+//! and get a `tickets` event whenever tickets may have changed, and a
+//! `presence` event naming a ticket whenever who is viewing or writing on it
+//! changes; they then reload what they show through the normal API. Events
+//! carry nothing else, so they can't leak anything a user couldn't already
+//! fetch.
 //!
-//! Changes are announced by a middleware on the API (any successful write)
-//! and by background jobs that change tickets (health checks).
+//! Ticket changes are announced by a middleware on the API (any successful
+//! write) and by background jobs that change tickets (health checks).
+//! Presence changes are announced by `presence`.
 
 use std::{convert::Infallible, time::Duration};
 
@@ -22,30 +25,48 @@ use axum::{
 use tokio::sync::broadcast;
 use tokio_stream::{wrappers::BroadcastStream, Stream, StreamExt};
 
-use crate::{auth::CurrentUser, AppState};
+use crate::{auth::CurrentUser, tickets::format_id, AppState};
+
+#[derive(Clone, Copy)]
+enum Change {
+    Tickets,
+    /// Who is on this ticket (database id) changed.
+    Presence(i64),
+}
 
 #[derive(Clone)]
 pub struct Live {
-    tx: broadcast::Sender<()>,
+    tx: broadcast::Sender<Change>,
 }
 
 impl Live {
     pub fn new() -> Self {
-        // Small: a lagging listener just gets one event for many changes.
-        let (tx, _) = broadcast::channel(16);
+        // A lagging listener gets one `tickets` event for whatever it missed.
+        let (tx, _) = broadcast::channel(64);
         Self { tx }
     }
 
     /// Tell every open browser that tickets may have changed.
     pub fn tickets_changed(&self) {
         // Err only means nobody is listening.
-        let _ = self.tx.send(());
+        let _ = self.tx.send(Change::Tickets);
+    }
+
+    /// Tell every open browser that who is on a ticket changed.
+    pub fn presence_changed(&self, ticket: i64) {
+        let _ = self.tx.send(Change::Presence(ticket));
     }
 
     fn stream(&self) -> impl Stream<Item = Result<Event, Infallible>> {
-        // Lagged receivers still get an event: they missed something. The
-        // data must not be empty: browsers silently drop events without data.
-        BroadcastStream::new(self.tx.subscribe()).map(|_| Ok(Event::default().event("tickets").data("changed")))
+        // Lagged receivers get a `tickets` event: they missed something (a
+        // missed presence change heals at the next heartbeat). The data must
+        // not be empty: browsers silently drop events without data.
+        BroadcastStream::new(self.tx.subscribe()).map(|change| {
+            Ok(match change {
+                Ok(Change::Presence(id)) => Event::default().event("presence").data(format_id(id)),
+                Ok(Change::Tickets) | Err(_) => Event::default().event("tickets").data("changed"),
+            })
+        })
     }
 }
 
@@ -64,7 +85,7 @@ pub fn router() -> Router<AppState> {
 }
 
 /// Paths (under /api) whose writes never change tickets.
-const QUIET: &[&str] = &["/auth", "/preferences", "/events"];
+const QUIET: &[&str] = &["/auth", "/preferences", "/events", "/presence"];
 
 /// Middleware for the API: after any successful write that could touch
 /// tickets, announce it. Cheap and hard to forget when adding endpoints.

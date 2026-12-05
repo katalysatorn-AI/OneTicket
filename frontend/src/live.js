@@ -1,8 +1,10 @@
 // Live updates from the server (GET /api/events, server-sent events). One
 // connection per tab, opened while at least one view is listening. Events
-// carry no data: listeners reload what they show through the normal API.
+// carry no data beyond a ticket id for `presence`: listeners reload what they
+// show through the normal API.
 
 const listeners = new Set()
+const presenceListeners = new Set() // called with a ticket id, or null for "any"
 let source = null
 let lostConnection = false
 
@@ -10,14 +12,22 @@ function notify() {
   for (const fn of listeners) fn()
 }
 
+function notifyPresence(ticketId) {
+  for (const fn of presenceListeners) fn(ticketId)
+}
+
 function connect() {
   if (source) return
   source = new EventSource('/api/events')
   source.addEventListener('tickets', notify)
+  source.addEventListener('presence', (e) => notifyPresence(e.data))
   // The browser reconnects by itself; changes made while the connection was
   // down were missed, so reload once it's back.
   source.addEventListener('open', () => {
-    if (lostConnection) notify()
+    if (lostConnection) {
+      notify()
+      notifyPresence(null)
+    }
     lostConnection = false
   })
   source.addEventListener('error', () => {
@@ -38,10 +48,25 @@ export function onTicketsChanged(fn, wait = 300) {
   return () => {
     clearTimeout(timer)
     listeners.delete(debounced)
-    if (!listeners.size && source) {
-      source.close()
-      source = null
-      lostConnection = false
-    }
+    disconnectIfIdle()
+  }
+}
+
+// Calls fn(ticketId) when who is viewing or writing on a ticket changed
+// (ticketId null: possibly any ticket). Returns a function that stops.
+export function onPresenceChanged(fn) {
+  presenceListeners.add(fn)
+  connect()
+  return () => {
+    presenceListeners.delete(fn)
+    disconnectIfIdle()
+  }
+}
+
+function disconnectIfIdle() {
+  if (!listeners.size && !presenceListeners.size && source) {
+    source.close()
+    source = null
+    lostConnection = false
   }
 }

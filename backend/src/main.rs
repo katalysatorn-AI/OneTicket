@@ -11,6 +11,7 @@ mod monitors;
 mod notes;
 mod notify;
 mod preferences;
+mod presence;
 mod search;
 mod smtp;
 mod tickets;
@@ -39,6 +40,8 @@ pub struct AppState {
     pub monitors: monitors::Checker,
     /// Live updates to open browsers (`/api/events`).
     pub live: live::Live,
+    /// Who is viewing or writing on which ticket (`/api/presence`).
+    pub presence: presence::Presence,
 }
 
 #[tokio::main]
@@ -67,8 +70,10 @@ async fn main() -> anyhow::Result<()> {
         secrets,
         monitors: monitors::Checker::new()?,
         live: live::Live::new(),
+        presence: presence::Presence::default(),
     };
     monitors::spawn(state.clone());
+    presence::spawn_sweeper(state.clone());
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -88,6 +93,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/webhook-checks", webhooks::router())
         .nest("/webhooks", webhooks::receiver())
         .nest("/events", live::router())
+        .nest("/presence", presence::router())
         .layer(axum::middleware::from_fn_with_state(state.clone(), live::announce_writes));
 
     // Serve the built Vue app; unknown paths fall back to index.html so the
