@@ -5,7 +5,6 @@ Planned work, roughly in order of interest. Remove an item when its PR merges.
 
 ## After 1.0
 
-- [ ] **Watchers and @mentions.** Follow any ticket to get its notifications, and mention someone in a note (`@blair`) to notify them.
 - [ ] **Canned responses.** Saved note texts with placeholders (`{contact}`, `{ticket}`) that resolvers insert into notes.
 - [ ] **Reports.** Open tickets by group and priority, mean time to resolve, outages per CI, and CSV export.
 - [ ] **Bulk edit.** Select tickets in a queue or search and change their status, group or assignee at once.

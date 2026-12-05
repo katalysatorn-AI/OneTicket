@@ -7,6 +7,7 @@ mod security;
 mod portal;
 mod sla;
 mod tokens;
+mod watchers;
 mod branding;
 mod cis;
 mod config;

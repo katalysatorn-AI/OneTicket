@@ -3,6 +3,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComp
 import { useRoute } from 'vue-router'
 import { readTicketNotifications } from '../notifications'
 import { api, SETTABLE_STATUSES, statusLabel } from '../api'
+import { session } from '../session'
 import ContactsPicker from '../components/ContactsPicker.vue'
 import CisPicker from '../components/CisPicker.vue'
 import CiTaskCard from '../components/CiTaskCard.vue'
@@ -178,6 +179,7 @@ async function loadNotes({ fresh = false } = {}) {
   clearTimeout(pollTimer)
   const id = props.id
   const next = await api.notes(id).catch(() => null)
+  if (fresh) loadWatchers()
   if (fresh) loadFiles()
   if (id !== props.id || !next) return
   // Merge so existing notes keep their DOM; only new or changed ones render.
@@ -196,6 +198,18 @@ async function scrollToNote() {
 }
 watch(() => route.hash, scrollToNote)
 onUnmounted(() => clearTimeout(pollTimer))
+
+// --- Watching: get this ticket's notifications ---
+const watchers = ref([])
+const watching = computed(() => watchers.value.some((w) => w.id === session.user?.id))
+async function loadWatchers() {
+  const id = props.id
+  const next = await api.watchers(id).catch(() => null)
+  if (id === props.id && next) watchers.value = next
+}
+async function toggleWatch() {
+  watchers.value = await (watching.value ? api.unwatch(props.id) : api.watch(props.id))
+}
 
 // --- Attachments: the ticket's own files, and files on notes ---
 const files = ref([])
@@ -439,6 +453,13 @@ onUnmounted(stopLive)
         <CisPicker :model-value="ticket.cis" @update:model-value="patch({ ci_ids: $event.map((c) => c.id) })" />
       </div>
       <p class="muted small">Opened by {{ ticket.created_by || 'a deleted user' }} · {{ ticket.created_at }} · updated {{ ticket.updated_at }}</p>
+      <div class="row small watch-row">
+        <button type="button" class="secondary small" :aria-pressed="watching" @click="toggleWatch">{{ watching ? '★ Watching' : '☆ Watch' }}</button>
+        <span v-if="watchers.length" class="muted" :title="watchers.map((w) => w.name).join(', ')">
+          {{ watchers.length }} watching: {{ watchers.map((w) => w.name).slice(0, 3).join(', ') }}<template v-if="watchers.length > 3"> and {{ watchers.length - 3 }} more</template>
+        </span>
+        <span v-else class="hint">Watch to get this ticket's notifications.</span>
+      </div>
     </div>
 
     <CiTaskCard :ticket-id="ticket.id" :updated-at="ticket.updated_at" @done="load(); loadNotes()" />
@@ -449,7 +470,7 @@ onUnmounted(stopLive)
         <label class="inline small"><input v-model="showChanges" type="checkbox" /> Show changes</label>
       </div>
       <form v-if="!closed" class="stack" @submit.prevent="addNote">
-        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" placeholder="Add a note…" />
+        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" :mention-users="users" placeholder="Add a note… (type @ to notify someone)" />
         <p v-if="othersWriting('note').length" class="hint presence-hint">{{ othersWriting('note').join(', ') }} {{ othersWriting('note').length === 1 ? 'is' : 'are' }} also writing a note.</p>
         <div class="row between">
           <label class="inline">

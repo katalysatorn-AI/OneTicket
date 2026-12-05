@@ -1277,7 +1277,7 @@ async fn run_resolve_rules(tx: &mut sqlx::SqliteConnection, mut work: Vec<Rule>)
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new()
+    crate::watchers::routes(Router::new())
         .route("/", get(list).post(create))
         .route("/{id}", get(get_one).patch(update))
         .route("/{id}/parent", post(create_parent))
