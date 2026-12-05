@@ -201,6 +201,11 @@ export const api = {
   watchers: (id) => request('GET', `/tickets/${id}/watchers`),
   watch: (id) => request('PUT', `/tickets/${id}/watch`),
   unwatch: (id) => request('DELETE', `/tickets/${id}/watch`),
+  // Canned responses: shared ones and mine; { name, body, shared }.
+  cannedResponses: () => request('GET', '/canned-responses'),
+  createCannedResponse: (c) => request('POST', '/canned-responses', c),
+  updateCannedResponse: (id, c) => request('PUT', `/canned-responses/${id}`, c),
+  deleteCannedResponse: (id) => request('DELETE', `/canned-responses/${id}`),
   noteEmail: () => request('GET', '/note-email'),
   updateNoteEmail: (s) => request('PUT', '/note-email', s),
   monitors: () => request('GET', '/monitors'),

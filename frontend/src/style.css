@@ -396,3 +396,6 @@ button.small { padding: 4px 10px; font-size: 13px; }
 .md-editor .cm-tooltip-autocomplete > ul > li { padding: 4px 10px; }
 .md-editor .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--accent); color: #fff; }
 .md-editor .cm-completionDetail { margin-left: 8px; font-style: normal; opacity: 0.75; }
+
+.canned-preview { max-width: 40em; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.canned-select { width: auto; }

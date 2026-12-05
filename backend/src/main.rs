@@ -2,6 +2,7 @@ mod auth;
 mod audit;
 mod attachments;
 mod autoclose;
+mod canned;
 mod priority;
 mod security;
 mod portal;
@@ -118,6 +119,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/tickets", tickets::router())
         .nest("/images", images::router())
         .nest("/attachments", attachments::router())
+        .nest("/canned-responses", canned::router())
         .nest("/search", search::router())
         .nest("/contacts", contacts::router())
         .nest("/cis", cis::router())
