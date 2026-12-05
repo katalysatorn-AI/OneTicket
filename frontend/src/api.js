@@ -183,6 +183,11 @@ export const api = {
   smtp: () => request('GET', '/smtp'),
   updateSmtp: (s) => request('PUT', '/smtp', s),
   testSmtp: (to) => request('POST', '/smtp/test', { to }),
+  // Email in (admin): the IMAP mailbox read for new tickets and replies, with the latest emails read.
+  mailIn: () => request('GET', '/mail-in'),
+  updateMailIn: (s) => request('PUT', '/mail-in', s),
+  // Check the mailbox now: { handled, error }.
+  checkMailIn: () => request('POST', '/mail-in/check'),
   contacts: (q = '') => request('GET', `/contacts${q ? `?${new URLSearchParams({ q })}` : ''}`),
   contact: (id) => request('GET', `/contacts/${id}`),
   createContact: (c) => request('POST', '/contacts', c),
