@@ -6,6 +6,7 @@ import TicketList from './views/TicketList.vue'
 import TicketDetail from './views/TicketDetail.vue'
 import Contacts from './views/Contacts.vue'
 import Cis from './views/Cis.vue'
+import Reports from './views/Reports.vue'
 import CiDetail from './views/CiDetail.vue'
 import Search from './views/Search.vue'
 import Settings from './views/settings/Settings.vue'
@@ -49,6 +50,7 @@ const router = createRouter({
     { path: '/tickets/:id', component: TicketDetail, props: true },
     { path: '/contacts', component: Contacts },
     { path: '/cis', component: Cis },
+    { path: '/reports', component: Reports },
     { path: '/cis/:id', component: CiDetail, props: true },
     { path: '/search', component: Search },
     {

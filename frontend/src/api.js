@@ -167,6 +167,8 @@ export const api = {
   createParent: (id, t) => request('POST', `/tickets/${id}/parent`, t),
   notes: (id) => request('GET', `/tickets/${id}/notes`),
   addNote: (id, note) => request('POST', `/tickets/${id}/notes`, note),
+  // Reports for a period (dates, both included); CSV at /api/reports/tickets.csv.
+  report: (from, to) => request('GET', `/reports?${new URLSearchParams({ from, to })}`),
   noteEmail: () => request('GET', '/note-email'),
   updateNoteEmail: (s) => request('PUT', '/note-email', s),
   monitors: () => request('GET', '/monitors'),

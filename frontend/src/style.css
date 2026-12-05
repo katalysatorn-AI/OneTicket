@@ -380,3 +380,9 @@ table.tickets th { background: var(--tint); }
 .row.wrap { flex-wrap: wrap; }
 .chip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; }
 .badge.maintenance { background: color-mix(in srgb, #d4a017 30%, transparent); color: inherit; }
+
+.report-period { flex-wrap: wrap; align-items: center; gap: 10px; }
+.report-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 12px 0; }
+.tile-value { font-size: 1.8em; font-weight: 600; }
+.report-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.report-table { margin-bottom: 18px; }
