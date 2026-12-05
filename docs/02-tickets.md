@@ -2,7 +2,7 @@
 
 OneTicket has deliberately **only one ticket type**, to keep things simple for both the people raising tickets and the people resolving them.
 
-Every ticket has a **short description**, a **long description**, any number of **contacts**, an optional **assignment group** and **assignee**, and a **status** (`open`, `in_progress`, `blocked`, `resolved`, `closed`). In the API these are `title`, `description`, `contacts` (`contact_ids` when saving), `assignment_group_id`, `assignee_id` and `status`. IDs look like `TICK00001`: at least five digits, always with at least one leading zero, so `TICK09999` is followed by `TICK010000`.
+Every ticket has a **short description**, a **long description**, any number of **contacts**, an optional **assignment group** and **assignee**, and a **status** (`open`, `in_progress`, `blocked`, `resolved`, `closed`). In the API these are `title`, `description`, `contacts` (`contact_ids` when saving), `assignment_group_id`, `assignee_id` and `status`. Nobody sets `closed` by hand; see [Resolved and closed](#resolved-and-closed). IDs look like `TICK00001`: at least five digits, always with at least one leading zero, so `TICK09999` is followed by `TICK010000`.
 
 ## Live updates
 
@@ -40,6 +40,17 @@ A **queue** is a saved filter: a name and a ticket query. Queues are listed besi
 A ticket has at most one parent and any number of children, to any depth. The *Child tickets* and *Parent tickets* tabs on a ticket list them, and each tab can open a new ticket on that side.
 
 A new parent is inserted between the ticket and its current parent, so nothing drops out of the chain: `TICK00001 › TICK00002` plus a new parent of TICK00002 becomes `TICK00001 › TICK00003 › TICK00002`.
+
+## Resolved and closed
+
+Resolvers set a ticket to **resolved**, never to **closed**: *Closed* isn't offered in the status list, and the API refuses it.
+
+- A resolved ticket **closes by itself** a number of days after it was resolved: 7 by default, set by admins in *Settings › Tickets* (1–365). The ticket page says when it will close. Changing the setting applies to tickets already resolved too.
+- Reopening it before then (any other status) cancels that; resolving it again starts the count again.
+- When it closes, OneTicket adds a note saying so. Closing is checked every 10 minutes.
+- A **closed ticket is read-only**: its fields, status, notes, images and links to other tickets can't be changed, and it can't get new child or parent tickets. If the problem comes back, open a new ticket. Health checks do this by themselves ([the outage rule](07-health-checks.md#when-a-service-goes-down-again)).
+
+So *resolved* means "fixed, unless it comes back", while *closed* is final.
 
 ## Resolve rules
 

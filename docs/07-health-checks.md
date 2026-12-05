@@ -27,7 +27,7 @@ URL checks and webhooks follow the same rule, based on the last ticket the check
 | resolved | It's **reopened** (back to *open*), with a note saying why. |
 | closed, deleted, or none | A **new ticket** is opened. |
 
-So *resolved* means "fixed, unless it comes back", while *closed* is final.
+So *resolved* means "fixed, unless it comes back", while *closed* is final. A resolved ticket closes by itself after the days set in *Settings › Tickets* ([resolved and closed](02-tickets.md#resolved-and-closed)), so an outage after that opens a new ticket.
 
 ## Webhooks
 

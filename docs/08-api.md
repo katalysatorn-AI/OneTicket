@@ -2,7 +2,9 @@
 
 All endpoints are under `/api` and return JSON. Errors look like `{"error": "..."}`. Apart from `/api/health`, the login endpoints and `/api/webhooks/{token}`, every endpoint needs a session cookie (sign in with `/api/auth/local/login` or an OIDC provider). Endpoints marked *admin* need an administrator.
 
-Ticket IDs in paths use the `TICK00001` form. Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`.
+Ticket IDs in paths use the `TICK00001` form. Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`. `closed` can't be set through the API (400): a resolved ticket closes by itself after `close_after_days`. Any change to a closed ticket, its notes, images, or parent and child links returns **409** `TICK00001 is closed and can't be changed`.
+
+Tickets include `resolved_at` and `closed_at` (null unless in that status) and `closes_at` (for a resolved ticket, when it will close).
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -35,9 +37,10 @@ Ticket IDs in paths use the `TICK00001` form. Statuses: `open`, `in_progress`, `
 | GET | `/api/tickets?status=&parent=` | `parent=none` for top-level, or a ticket ID for its children |
 | POST | `/api/tickets` | `{title, description?, parent_id?, assignment_group_id?, assignee_id?, contact_ids?}`. Responses include `contacts: [{id, name, email}]` (in order), `assignment_group_id` and `assignment_group` (name). The group must be an assignment group and the assignee an active user who is a member of it; otherwise 400. Repeated contact ids are dropped; unknown ones give 400 |
 | GET | `/api/tickets/TICK00001` | Ticket plus `ancestors` and `children` |
-| PATCH | `/api/tickets/TICK00001` | Any of `title`, `description`, `status`, `assignment_group_id` (null removes; a new group unassigns an assignee who isn't a member, unless `assignee_id` is in the same request), `assignee_id` (null unassigns), `contact_ids` (replaces the list; `[]` removes all), `resolve_children`, `resolve_when_children_done` |
+| PATCH | `/api/tickets/TICK00001` | Any of `title`, `description`, `status` (not `closed`), `assignment_group_id` (null removes; a new group unassigns an assignee who isn't a member, unless `assignee_id` is in the same request), `assignee_id` (null unassigns), `contact_ids` (replaces the list; `[]` removes all), `resolve_children`, `resolve_when_children_done` |
 | POST | `/api/tickets/TICK00001/parent` | `{title, description?, assignment_group_id?, assignee_id?, contact_ids?}` creates a ticket and makes it this ticket's parent, inserted below any existing parent |
 | GET / POST | `/api/tickets/TICK00001/notes` | List notes / add `{body, is_public?}` (`body` is markdown). Public notes include `email_status` (`pending`, `sent`, `failed`, `skipped`), `email_to` (comma-separated addresses) and `email_error` (also set on a sent note when some contacts were left out) |
+| GET / PUT | `/api/ticket-settings` | `{close_after_days}`: days after being resolved that a ticket closes by itself, 1–365, default 7. GET for anyone signed in, PUT admin; PUT closes tickets already due straight away |
 | POST | `/api/tickets/TICK00001/images` | Raw image as the body (PNG, JPEG, GIF or WebP, up to 10 MB; type is read from the file). Returns `{url}` to put in a note as `![image](url)` |
 | GET | `/api/images/{token}` | An uploaded note image |
 | GET / PUT | `/api/note-email` | `{greeting, signature}` for public note emails (admin) |
