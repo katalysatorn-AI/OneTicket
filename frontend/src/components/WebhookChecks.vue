@@ -182,7 +182,8 @@ function ago(iso) {
               <button class="link small" @click="linking = null">Cancel</button>
             </template>
             <template v-else>
-              <div v-if="s.ci"><RouterLink :to="`/cis/${s.ci}`" class="mono">{{ s.ci }}</RouterLink> {{ s.ci_name }}</div>
+              <div v-if="s.ci"><RouterLink :to="`/cis/${s.ci}`" class="mono">{{ s.ci }}</RouterLink> {{ s.ci_name }}
+                <span v-if="s.ci_maintenance" class="badge maintenance" title="Outages are logged on the CI; no tickets are opened">maintenance</span></div>
               <div v-if="ciHint(s)" class="muted">{{ ciHint(s) }}</div>
               <div class="row">
                 <button class="link small" @click="startLink(s)">{{ s.ci ? 'Change' : 'Link Configuration Item' }}</button>

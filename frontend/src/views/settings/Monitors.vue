@@ -151,7 +151,8 @@ const every = (secs) => (secs % 60 === 0 ? `${secs / 60} min` : `${secs} s`)
           <div>{{ m.name }}</div>
           <a :href="m.url" target="_blank" rel="noopener" class="small mono">{{ m.url }}</a>
           <div class="muted small">every {{ every(m.interval_secs) }} · down after {{ m.failure_threshold }} failed</div>
-          <div v-if="m.ci" class="small">Configuration Item <RouterLink :to="`/cis/${m.ci}`" class="mono">{{ m.ci }}</RouterLink> {{ m.ci_name }}</div>
+          <div v-if="m.ci" class="small">Configuration Item <RouterLink :to="`/cis/${m.ci}`" class="mono">{{ m.ci }}</RouterLink> {{ m.ci_name }}
+            <span v-if="m.ci_maintenance" class="badge maintenance" title="Outages are logged on the CI; no tickets are opened">maintenance</span></div>
         </td>
         <td class="small">
           <div :title="m.last_checked_at || ''">{{ ago(m.last_checked_at) }}</div>
