@@ -165,7 +165,8 @@ function ago(iso) {
         <span class="mono">?service=VPN&amp;status=up</span>, or as an Uptime Kuma webhook.</p>
     </details>
 
-    <table v-if="h.services.length" class="tickets">
+    <div v-if="h.services.length" class="table-wrap">
+    <table class="tickets">
       <thead><tr><th>Status</th><th>Service</th><th>Since</th><th>Configuration Item</th><th>Ticket</th><th></th></tr></thead>
       <tbody>
         <tr v-for="s in h.services" :key="s.id">
@@ -195,6 +196,7 @@ function ago(iso) {
         </tr>
       </tbody>
     </table>
+    </div>
     <p v-else class="muted small">No services reported yet.</p>
 
     <details v-if="h.events.length" class="small">

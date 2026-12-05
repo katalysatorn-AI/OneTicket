@@ -12,6 +12,7 @@ onMounted(async () => (providers.value = await api.oidcProviders()))
     <RouterLink to="/settings/oidc/new" class="button">Add provider</RouterLink>
   </div>
   <p class="muted small">Single sign-on through an OpenID Connect provider such as PocketID, Authentik, Keycloak or Entra ID.</p>
+  <div class="table-wrap">
   <table class="tickets">
     <thead><tr><th>Name</th><th>Issuer</th><th>Client ID</th><th></th></tr></thead>
     <tbody>
@@ -24,4 +25,5 @@ onMounted(async () => (providers.value = await api.oidcProviders()))
       <tr v-if="!providers.length"><td colspan="4" class="muted">No providers yet.</td></tr>
     </tbody>
   </table>
+  </div>
 </template>

@@ -210,6 +210,7 @@ async function create(fields) {
   </div>
 
   <p v-if="error" class="error">{{ error }}</p>
+  <div class="table-wrap">
   <table class="tickets">
     <thead>
       <tr>
@@ -239,6 +240,7 @@ async function create(fields) {
       <tr v-if="!tickets.length"><td colspan="9" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
     </tbody>
   </table>
+  </div>
   <div class="row pager">
     <span class="muted small">{{ total ? `${info.from.toLocaleString()}–${info.to.toLocaleString()} of ${total.toLocaleString()}` : '' }}</span>
     <span class="grow"></span>

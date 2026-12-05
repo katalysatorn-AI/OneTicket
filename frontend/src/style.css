@@ -38,7 +38,7 @@ a { color: var(--accent); text-decoration: none; }
 .brand-mark.initial { display: inline-grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 15px; line-height: 1; }
 .brand-mark.large { width: 48px; height: 48px; border-radius: 12px; font-size: 26px; }
 .who { display: flex; gap: 12px; align-items: center; }
-.container { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+.container { max-width: 1280px; margin: 0 auto; padding: 24px 16px; box-sizing: border-box; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 16px; }
 .narrow { max-width: 360px; margin: 60px auto; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
@@ -71,26 +71,26 @@ table.tickets { width: 100%; border-collapse: collapse; background: var(--card);
 .badge.ci-active { background: #d9f5e3; color: #17663a; }
 .badge.ci-maintenance { background: #fff1cc; color: #8a5a00; }
 .badge.ci-retired { background: #e5e7eb; color: #4b5563; }
-dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+dl.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; }
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
 input.attr-key { max-width: 14em; }
 .who a { color: var(--fg); }
 .who a.router-link-active { color: var(--accent); }
-.settings { display: grid; grid-template-columns: 180px 1fr; gap: 24px; align-items: start; }
+.settings { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
 .side { display: flex; flex-direction: column; gap: 4px; }
 .side a { padding: 8px 12px; border-radius: 6px; color: var(--fg); }
 .side a.router-link-active { background: var(--card); border: 1px solid var(--border); color: var(--accent); }
 .side-section { margin: 10px 12px 2px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .pane h2 { margin-top: 0; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .ok { color: #17803d; }
 /* A heads-up inline with a form, e.g. the text was changed by someone else. */
 .notice { margin: 0; padding: 8px 10px; border: 1px solid #e3b341; border-left-width: 4px; border-radius: 6px; background: color-mix(in srgb, #e3b341 12%, var(--card)); }
 button.danger { background: var(--danger); }
 tr.inactive td { opacity: .55; }
 @media (max-width: 640px) {
-  .settings, .grid2 { grid-template-columns: 1fr; }
+  .settings, .grid2 { grid-template-columns: minmax(0, 1fr); }
   .side { flex-direction: row; flex-wrap: wrap; }
   .side-section { flex-basis: 100%; margin: 6px 0 0; padding: 8px 12px 0; }
 }
@@ -235,14 +235,14 @@ td.forget { text-align: right; }
 .builder label { display: flex; flex-direction: column; gap: 4px; }
 .builder label.inline { flex-direction: row; align-items: center; grid-column: 1 / -1; }
 /* Ticket list with its queues on the side. */
-.ticket-layout { display: grid; grid-template-columns: 210px 1fr; gap: 20px; align-items: start; }
+.ticket-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: start; }
 .ticket-layout > .side { position: sticky; top: 12px; }
 .side .count { float: right; font-size: 12px; color: var(--muted); margin-left: 8px; }
 .side-actions { padding: 6px 12px; }
 .queue-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .queue-head h2 { margin: 0; }
 @media (max-width: 800px) {
-  .ticket-layout { grid-template-columns: 1fr; }
+  .ticket-layout { grid-template-columns: minmax(0, 1fr); }
   .ticket-layout > .side { position: static; flex-direction: row; flex-wrap: wrap; }
 }
 .ticket-title { margin: 0; font-size: 20px; }
@@ -320,3 +320,10 @@ label.inline { font-weight: normal; }
 table.tickets td { border-top: 1px solid var(--border); }
 table.tickets tbody tr:hover { background: var(--tint); }
 table.tickets th { background: var(--tint); }
+
+/* Keep the page centred: nothing may be wider than the page. Grid columns
+   use minmax(0, 1fr) so they can shrink below their content, and wide
+   tables scroll inside their own box instead of pushing the page sideways. */
+.table-wrap { max-width: 100%; overflow-x: auto; }
+.table-wrap > table { margin: 0; }
+.stack > *, .row > * { min-width: 0; }

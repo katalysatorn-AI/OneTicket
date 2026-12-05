@@ -43,6 +43,7 @@ const remove = (k) => confirm(`Delete the kind ${k.name}?`) && run(() => api.del
     <button>Add kind</button>
   </form>
   <p v-if="error" class="error">{{ error }}</p>
+  <div class="table-wrap">
   <table class="tickets">
     <thead><tr><th>Kind</th><th>Configuration Items</th><th></th></tr></thead>
     <tbody>
@@ -67,4 +68,5 @@ const remove = (k) => confirm(`Delete the kind ${k.name}?`) && run(() => api.del
       <tr v-if="!kinds.length"><td colspan="3" class="muted">No kinds yet.</td></tr>
     </tbody>
   </table>
+  </div>
 </template>
