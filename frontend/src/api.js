@@ -39,6 +39,18 @@ export const api = {
   // { title, saved_title, default_title, locked }: the instance's title.
   branding: () => request('GET', '/branding'),
   updateBranding: (b) => request('PUT', '/branding', b),
+  uploadLogo: async (file) => {
+    const res = await fetch('/api/branding/logo', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) throw new Error(data?.error || (res.status === 413 ? 'the logo can be up to 1 MB' : res.statusText))
+    return data
+  },
+  deleteLogo: () => request('DELETE', '/branding/logo'),
   ticketSettings: () => request('GET', '/ticket-settings'),
   updateTicketSettings: (s) => request('PUT', '/ticket-settings', s),
   // Queues: saved ticket queries, shared with users and groups.
