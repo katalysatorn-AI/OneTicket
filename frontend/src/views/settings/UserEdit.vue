@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, PROFILE_FIELDS, sourceLabel } from '../../api'
+import { api, PROFILE_FIELDS, sourceLabel, managedFields } from '../../api'
 import { session } from '../../session'
 import ProfileFields from '../../components/ProfileFields.vue'
 import PasswordForm from '../../components/PasswordForm.vue'
@@ -45,6 +45,7 @@ async function run(fn, ok) {
     error.value = e.message
   }
 }
+const confirmEmail = () => run(() => api.updateUser(props.id, { confirm_email: true }), 'Email confirmed.')
 const save = () => run(() => api.updateUser(props.id, isMe.value ? { ...form.value, is_active: undefined } : form.value), 'Saved.')
 const addGroup = () => run(async () => { await api.addMember(toAdd.value, user.value.id); toAdd.value = '' })
 const removeGroup = (g) => run(() => api.removeMember(g.id, user.value.id))
@@ -68,7 +69,11 @@ async function destroy() {
       <h2><span class="mono">{{ user.username }}</span> <span v-if="user.is_admin" class="badge open">admin</span></h2>
       <p class="muted small">Created {{ user.created_at }}</p>
       <form class="stack" @submit.prevent="save">
-        <ProfileFields v-model="form" />
+        <ProfileFields v-model="form" :locked="managedFields(user)" />
+        <p v-if="user.email_self_set && user.email" class="row small">
+          <span class="muted">The user set this email themselves, so SSO won't link a sign-in to this account by it.</span>
+          <button type="button" class="link" @click="confirmEmail">Confirm email</button>
+        </p>
         <label class="inline"><input type="checkbox" v-model="form.is_active" :disabled="isMe" /> Active (can sign in)</label>
         <div class="row">
           <button>Save</button>
