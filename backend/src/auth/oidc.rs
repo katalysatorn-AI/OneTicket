@@ -583,6 +583,7 @@ async fn callback_inner(
 
     let info = ClaimInfo::from_claims(&claims, &p.groups_claim)?;
     let user_id = resolve_user(&state.db, &p, &info).await?;
+    sync_profile(&state.db, p.id, user_id, &info).await?;
     sync_groups(&state.db, provider_id, user_id, &info.groups).await?;
     sqlx::query("UPDATE user_identities SET last_login = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE provider_id = ? AND subject = ?")
         .bind(p.id)
@@ -691,7 +692,12 @@ impl ClaimInfo {
 /// Decide which OneTicket user this login belongs to:
 /// 1. An identity already linked to (provider, sub) wins.
 /// 2. Otherwise, if adoption is on and the provider says the email is
-///    verified, link to the one existing user with that email.
+///    verified, link to the one existing user with that email. Only emails
+///    set by an admin or a provider count: a user who set their own email
+///    (`email_self_set`) is never adopted, or anyone could claim another
+///    person's first SSO sign-in (and their groups) by copying their email.
+///    A user already linked to this provider under another subject is not
+///    adopted either.
 /// 3. Otherwise, if auto-create is on, create a new SSO-only user.
 async fn resolve_user(db: &SqlitePool, p: &Provider, info: &ClaimInfo) -> Result<i64, LoginError> {
     let linked: Option<(i64, bool)> = sqlx::query_as(
@@ -706,25 +712,37 @@ async fn resolve_user(db: &SqlitePool, p: &Provider, info: &ClaimInfo) -> Result
         if !active {
             return Err(user_err("Your OneTicket account is disabled."));
         }
-        fill_blank_profile(db, id, info).await?;
         return Ok(id);
     }
 
     if p.allow_email_adoption {
         if let (Some(email), true) = (&info.email, info.email_verified) {
-            let matches: Vec<(i64, bool)> =
-                sqlx::query_as("SELECT id, is_active FROM users WHERE email = ? COLLATE NOCASE")
-                    .bind(email)
-                    .fetch_all(db)
-                    .await?;
+            let matches: Vec<(i64, bool, bool, bool)> = sqlx::query_as(
+                "SELECT id, is_active, email_self_set,
+                        EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = users.id AND i.provider_id = ?)
+                 FROM users WHERE email = ? COLLATE NOCASE",
+            )
+            .bind(p.id)
+            .bind(email)
+            .fetch_all(db)
+            .await?;
             match matches.as_slice() {
-                [(id, true)] => {
+                [(_, _, true, _)] | [(_, _, _, true)] => {
+                    tracing::warn!(
+                        "not linking {} identity {} by email: the matching user set their own email or is already linked to this provider",
+                        p.slug,
+                        info.sub
+                    );
+                    return Err(user_err(
+                        "A OneTicket account with your email exists, but it can't be linked automatically. Ask an administrator to link it.",
+                    ));
+                }
+                [(id, true, false, false)] => {
                     link(db, *id, p.id, &info.sub).await?;
                     tracing::info!("linked {} identity {} to existing user {id} by verified email", p.slug, info.sub);
-                    fill_blank_profile(db, *id, info).await?;
                     return Ok(*id);
                 }
-                [(_, false)] => return Err(user_err("Your OneTicket account is disabled.")),
+                [(_, false, _, _)] => return Err(user_err("Your OneTicket account is disabled.")),
                 [] => {}
                 _ => return Err(user_err("More than one OneTicket account uses your email. Ask an administrator to link your account.")),
             }
@@ -754,7 +772,9 @@ async fn resolve_user(db: &SqlitePool, p: &Provider, info: &ClaimInfo) -> Result
         .or_else(|| info.email.as_deref().and_then(|e| e.split('@').next()).map(String::from))
         .unwrap_or_else(|| format!("{}-user", p.slug));
     let base: String = base.chars().filter(|c| !c.is_whitespace()).collect();
-    let profile = || Profile { display_name: info.name.clone(), email: info.email.clone(), ..Default::default() };
+    // Only keep an email the provider verified; sync_profile fills in the rest.
+    let email = info.email.clone().filter(|_| info.email_verified);
+    let profile = || Profile { display_name: info.name.clone(), email: email.clone(), ..Default::default() };
     let origin = format!("oidc:{}", p.slug);
     let mut id = None;
     for n in 0..50 {
@@ -784,18 +804,36 @@ async fn link(db: &SqlitePool, user_id: i64, provider_id: i64, sub: &str) -> sql
         .map(|_| ())
 }
 
-/// Copy name/email from the provider only where the OneTicket profile is
-/// empty, so local edits are never overwritten.
-async fn fill_blank_profile(db: &SqlitePool, id: i64, info: &ClaimInfo) -> sqlx::Result<()> {
+/// Make this provider manage the user's profile and copy its fields over,
+/// on every sign-in. The name is managed when the provider sends one; the
+/// email when it sends a verified one that no other user has. Managed fields
+/// can't be edited in OneTicket (see `users::update`).
+async fn sync_profile(db: &SqlitePool, provider_id: i64, user_id: i64, info: &ClaimInfo) -> Result<(), LoginError> {
+    let name = users::clean(info.name.clone());
+    let mut email = users::clean(info.email.clone()).filter(|_| info.email_verified);
+    if let Some(e) = &email {
+        if users::ensure_email_free(db, Some(e), Some(user_id)).await.is_err() {
+            tracing::warn!("not syncing email for user {user_id}: another user already has {e}");
+            email = None;
+        }
+    }
     sqlx::query(
-        "UPDATE users SET display_name = COALESCE(display_name, ?), email = COALESCE(email, ?) WHERE id = ?",
+        "UPDATE users SET managed_by = ?,
+                managed_name = ?, display_name = COALESCE(?, display_name),
+                managed_email = ?, email = COALESCE(?, email),
+                email_self_set = CASE WHEN ? IS NOT NULL THEN 0 ELSE email_self_set END
+         WHERE id = ?",
     )
-    .bind(&info.name)
-    .bind(&info.email)
-    .bind(id)
+    .bind(provider_id)
+    .bind(name.is_some())
+    .bind(&name)
+    .bind(email.is_some())
+    .bind(&email)
+    .bind(&email)
+    .bind(user_id)
     .execute(db)
-    .await
-    .map(|_| ())
+    .await?;
+    Ok(())
 }
 
 /// Make the user's membership of mapped groups match the provider's groups.
@@ -847,4 +885,136 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/{slug}/login", get(login))
         .route("/{slug}/callback", get(callback))
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    use super::*;
+
+    async fn db() -> SqlitePool {
+        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        pool
+    }
+
+    async fn provider(db: &SqlitePool) -> Provider {
+        sqlx::query(
+            "INSERT INTO oidc_providers (slug, name, issuer_url, client_id) VALUES ('pid', 'PocketID', 'https://id.test', 'c')",
+        )
+        .execute(db)
+        .await
+        .unwrap();
+        sqlx::query_as("SELECT * FROM oidc_providers WHERE slug = 'pid'").fetch_one(db).await.unwrap()
+    }
+
+    fn claims(sub: &str, email: &str, verified: bool) -> ClaimInfo {
+        ClaimInfo {
+            sub: sub.into(),
+            email: Some(email.into()),
+            email_verified: verified,
+            username: None,
+            name: Some("From IdP".into()),
+            groups: vec![],
+        }
+    }
+
+    async fn local_user(db: &SqlitePool, username: &str, email: &str, self_set: bool) -> i64 {
+        let profile = Profile { email: Some(email.into()), ..Default::default() };
+        let id = users::insert_user(db, username, Some("password123"), profile, "local").await.unwrap();
+        sqlx::query("UPDATE users SET email_self_set = ? WHERE id = ?").bind(self_set).bind(id).execute(db).await.unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn adopts_user_whose_email_an_admin_set() {
+        let db = db().await;
+        let p = provider(&db).await;
+        let id = local_user(&db, "alice", "Alice@corp.test", false).await;
+        let got = resolve_user(&db, &p, &claims("s1", "alice@corp.test", true)).await.unwrap();
+        assert_eq!(got, id);
+    }
+
+    #[tokio::test]
+    async fn never_adopts_user_who_set_their_own_email() {
+        let db = db().await;
+        let p = provider(&db).await;
+        local_user(&db, "mallory", "boss@corp.test", true).await;
+        let err = resolve_user(&db, &p, &claims("s1", "boss@corp.test", true)).await.unwrap_err();
+        assert!(matches!(err, LoginError::User(_)));
+        let linked: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_identities").fetch_one(&db).await.unwrap();
+        assert_eq!(linked, 0);
+    }
+
+    #[tokio::test]
+    async fn never_adopts_user_already_linked_to_the_provider() {
+        let db = db().await;
+        let p = provider(&db).await;
+        let id = local_user(&db, "alice", "alice@corp.test", false).await;
+        link(&db, id, p.id, "s1").await.unwrap();
+        let err = resolve_user(&db, &p, &claims("s2", "alice@corp.test", true)).await.unwrap_err();
+        assert!(matches!(err, LoginError::User(_)));
+    }
+
+    #[tokio::test]
+    async fn never_adopts_on_unverified_email() {
+        let db = db().await;
+        let p = provider(&db).await;
+        local_user(&db, "alice", "alice@corp.test", false).await;
+        // Falls through to auto-create, which refuses because the email is taken.
+        assert!(resolve_user(&db, &p, &claims("s1", "alice@corp.test", false)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn auto_created_user_keeps_only_a_verified_email() {
+        let db = db().await;
+        let p = provider(&db).await;
+        let id = resolve_user(&db, &p, &claims("s1", "new@corp.test", false)).await.unwrap();
+        let email: Option<String> =
+            sqlx::query_scalar("SELECT email FROM users WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+        assert_eq!(email, None);
+    }
+
+    #[tokio::test]
+    async fn sync_profile_takes_over_name_and_email() {
+        let db = db().await;
+        let p = provider(&db).await;
+        let id = local_user(&db, "alice", "old@corp.test", true).await;
+        sync_profile(&db, p.id, id, &claims("s1", "alice@corp.test", true)).await.unwrap();
+        let u = users::User::by_id(&db, id).await.unwrap().unwrap();
+        assert_eq!(u.display_name.as_deref(), Some("From IdP"));
+        assert_eq!(u.email.as_deref(), Some("alice@corp.test"));
+        assert_eq!(u.managed_by.as_deref(), Some("PocketID"));
+        assert!(u.managed_name && u.managed_email);
+        let self_set: bool =
+            sqlx::query_scalar("SELECT email_self_set FROM users WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+        assert!(!self_set);
+    }
+
+    #[tokio::test]
+    async fn sync_profile_skips_unverified_or_taken_email() {
+        let db = db().await;
+        let p = provider(&db).await;
+        let id = local_user(&db, "alice", "alice@corp.test", false).await;
+        local_user(&db, "bob", "bob@corp.test", false).await;
+        sync_profile(&db, p.id, id, &claims("s1", "bob@corp.test", true)).await.unwrap();
+        let u = users::User::by_id(&db, id).await.unwrap().unwrap();
+        assert_eq!(u.email.as_deref(), Some("alice@corp.test"));
+        assert!(!u.managed_email);
+        sync_profile(&db, p.id, id, &claims("s1", "x@corp.test", false)).await.unwrap();
+        let u = users::User::by_id(&db, id).await.unwrap().unwrap();
+        assert_eq!(u.email.as_deref(), Some("alice@corp.test"));
+        assert!(!u.managed_email);
+    }
+
+    #[tokio::test]
+    async fn emails_are_unique_case_insensitively() {
+        let db = db().await;
+        local_user(&db, "alice", "alice@corp.test", false).await;
+        let profile = Profile { email: Some("ALICE@corp.test".into()), ..Default::default() };
+        assert!(users::insert_user(&db, "alice2", None, profile, "local").await.is_err());
+        let dup = sqlx::query("INSERT INTO users (username, email) VALUES ('x', 'Alice@Corp.test')").execute(&db).await;
+        assert!(dup.is_err());
+    }
 }
