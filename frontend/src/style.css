@@ -188,3 +188,11 @@ td.forget { text-align: right; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); font-size: 14px; }
 .chip button.link { padding: 0 6px; font-size: 16px; line-height: 1; }
+/* Who else is on a ticket page. */
+.presence { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; font-size: 13px; color: var(--muted); }
+.presence-item::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--muted); vertical-align: 1px; }
+.presence-item.writing { color: var(--fg); }
+.presence-item.writing::before { background: var(--accent); animation: presence-pulse 1.4s ease-in-out infinite; }
+.presence-hint { margin: 0; color: var(--accent); }
+@keyframes presence-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .presence-item.writing::before { animation: none; } }

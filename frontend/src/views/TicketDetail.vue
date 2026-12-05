@@ -9,6 +9,7 @@ import TicketForm from '../components/TicketForm.vue'
 const MarkdownEditor = defineAsyncComponent(() => import('../components/MarkdownEditor.vue'))
 import { renderMarkdown } from '../markdown'
 import { onTicketsChanged } from '../live'
+import { usePresence, describe } from '../presence'
 import { assignChanged, mergeById } from '../merge'
 
 const props = defineProps({ id: String })
@@ -203,6 +204,18 @@ watch(() => props.id, () => {
   loadNotes({ fresh: true })
 }, { immediate: true })
 
+// Who else is on this ticket. Typing in the description (while it has focus,
+// so live syncs don't count) or in the note box marks this page as writing.
+const { others, writing } = usePresence(computed(() => props.id))
+watch([title, description], () => {
+  if (textFocused.value) writing('description')
+})
+watch(noteBody, (v) => {
+  if (v) writing('note')
+})
+const othersWriting = (field) =>
+  others.value.filter((v) => v.activity === 'writing' && v.field === field).map((v) => v.name)
+
 // Live updates: someone else (or a webhook, a health check) changed tickets.
 const stopLive = onTicketsChanged(() => {
   load()
@@ -223,6 +236,9 @@ onUnmounted(stopLive)
     </nav>
 
     <div class="card stack">
+      <p v-if="others.length" class="presence" aria-live="polite">
+        <span v-for="v in others" :key="v.user_id" :class="['presence-item', v.activity]">{{ describe(v) }}</span>
+      </p>
       <div class="row between">
         <h1 class="mono ticket-id">{{ ticket.id }}</h1>
         <div class="row">
@@ -249,6 +265,7 @@ onUnmounted(stopLive)
         <label>Short description <input v-model="title" required maxlength="200" /></label>
         <div class="field"><span>Long description</span>
           <MarkdownEditor v-model="description" :ticket-id="ticket.id" :rows="6" placeholder="Details, steps to reproduce, impact…" />
+          <p v-if="othersWriting('description').length" class="hint presence-hint">{{ othersWriting('description').join(', ') }} {{ othersWriting('description').length === 1 ? 'is' : 'are' }} editing the description too. Saving may overwrite their changes, or theirs yours.</p>
         </div>
         <div class="row">
           <button :disabled="!dirty">Save</button>
@@ -285,6 +302,7 @@ onUnmounted(stopLive)
       </ul>
       <form class="stack" @submit.prevent="addNote">
         <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" placeholder="Add a note…" />
+        <p v-if="othersWriting('note').length" class="hint presence-hint">{{ othersWriting('note').join(', ') }} {{ othersWriting('note').length === 1 ? 'is' : 'are' }} also writing a note.</p>
         <div class="row between">
           <label class="inline">
             <input type="checkbox" v-model="notePublic" /> Public note

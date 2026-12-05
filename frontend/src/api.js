@@ -35,6 +35,10 @@ async function uploadImage(ticketId, file) {
 }
 
 export const api = {
+  // Who else is viewing or writing on a ticket, and this tab's own report:
+  // { tab, activity: 'viewing' | 'writing' | 'gone', field?: 'description' | 'note' }.
+  presence: (id) => request('GET', `/presence/${id}`),
+  reportPresence: (id, report) => request('POST', `/presence/${id}`, report),
   uploadImage,
   providers: () => request('GET', '/auth/providers'),
   me: () => request('GET', '/auth/me'),
