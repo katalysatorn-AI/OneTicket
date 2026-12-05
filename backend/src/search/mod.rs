@@ -303,6 +303,7 @@ const PAGES: &[(&str, &str, &str, bool)] = &[
     ("OIDC providers", "/settings/oidc", "settings sso single sign-on login pocketid", true),
     ("Email (SMTP)", "/settings/email", "settings mail server", true),
     ("Public note email", "/settings/note-email", "settings greeting signature", true),
+    ("Personalisation", "/settings/personalisation", "settings title name branding environment", true),
     ("Ticket settings", "/settings/tickets", "settings close closed resolved days auto default group", true),
     ("CI kinds", "/settings/ci-kinds", "settings configuration item asset types", true),
     ("Health checks", "/settings/health-checks", "settings monitors uptime urls webhooks pangolin", true),

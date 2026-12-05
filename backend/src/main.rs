@@ -1,5 +1,6 @@
 mod auth;
 mod autoclose;
+mod branding;
 mod cis;
 mod config;
 mod contacts;
@@ -82,6 +83,7 @@ async fn main() -> anyhow::Result<()> {
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
         .nest("/auth", auth::router())
+        .nest("/branding", branding::router())
         .nest("/tickets", tickets::router())
         .nest("/images", images::router())
         .nest("/search", search::router())

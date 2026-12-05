@@ -16,6 +16,9 @@ pub struct Config {
     /// Base64 32-byte key for encrypting stored secrets. If unset, a key file
     /// next to the database is used (see crypto.rs).
     pub secret_key: Option<String>,
+    /// ONETICKET_TITLE: the instance's title, overriding the one set in
+    /// Settings (see branding.rs).
+    pub title: Option<String>,
 }
 
 fn env_or(key: &str, default: &str) -> String {
@@ -34,6 +37,7 @@ impl Config {
             admin_username: std::env::var("ADMIN_USERNAME").ok().filter(|v| !v.is_empty()),
             admin_password: std::env::var("ADMIN_PASSWORD").ok().filter(|v| !v.is_empty()),
             secret_key: std::env::var("SECRET_KEY").ok().filter(|v| !v.is_empty()),
+            title: std::env::var("ONETICKET_TITLE").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
         })
     }
 }
