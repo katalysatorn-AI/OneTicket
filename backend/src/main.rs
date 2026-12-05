@@ -12,6 +12,7 @@ mod images;
 mod live;
 mod monitors;
 mod notes;
+mod notifications;
 mod notify;
 mod preferences;
 mod presence;
@@ -103,6 +104,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/webhook-checks", webhooks::router())
         .nest("/webhooks", webhooks::receiver())
         .nest("/events", live::router())
+        .nest("/notifications", notifications::router())
         .nest("/presence", presence::router())
         .layer(axum::middleware::from_fn_with_state(state.clone(), live::announce_writes));
 
