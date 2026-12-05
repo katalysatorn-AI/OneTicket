@@ -22,8 +22,10 @@ import NoteEmail from './views/settings/NoteEmail.vue'
 import TicketSettings from './views/settings/Tickets.vue'
 import Monitors from './views/settings/Monitors.vue'
 import CiKinds from './views/settings/CiKinds.vue'
+import Personalisation from './views/settings/Personalisation.vue'
 import { session, loadSession } from './session'
 import { startTheme } from './theme'
+import { startBranding } from './branding'
 import './style.css'
 
 const router = createRouter({
@@ -54,6 +56,7 @@ const router = createRouter({
         { path: 'note-email', component: NoteEmail, meta: { admin: true } },
         { path: 'tickets', component: TicketSettings, meta: { admin: true } },
         { path: 'ci-kinds', component: CiKinds, meta: { admin: true } },
+        { path: 'personalisation', component: Personalisation, meta: { admin: true } },
         { path: 'health-checks', component: Monitors, meta: { admin: true } },
       ],
     },
@@ -67,4 +70,5 @@ router.beforeEach(async (to) => {
 })
 
 startTheme()
+startBranding()
 createApp(App).use(router).mount('#app')

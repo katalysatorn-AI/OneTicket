@@ -36,6 +36,9 @@ async function uploadImage(ticketId, file) {
 
 export const api = {
   // { close_after_days }: resolved tickets close by themselves after this.
+  // { title, saved_title, default_title, locked }: the instance's title.
+  branding: () => request('GET', '/branding'),
+  updateBranding: (b) => request('PUT', '/branding', b),
   ticketSettings: () => request('GET', '/ticket-settings'),
   updateTicketSettings: (s) => request('PUT', '/ticket-settings', s),
   // Queues: saved ticket queries, shared with users and groups.

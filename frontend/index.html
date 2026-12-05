@@ -10,6 +10,9 @@
       try {
         const t = localStorage.getItem('oneticket.theme')
         if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
+        // And the instance's title (see src/branding.js).
+        const title = localStorage.getItem('oneticket.title')
+        if (title) document.title = title
         const a = localStorage.getItem('oneticket.accent')
         const s = document.documentElement.style
         if (/^#[0-9a-f]{6}$/.test(a || '')) {
