@@ -81,7 +81,8 @@ async function create() {
     <thead><tr><th>Username</th><th>Name</th><th>Job title</th><th>Email</th><th></th></tr></thead>
     <tbody>
       <tr v-for="u in users" :key="u.id" :class="{ inactive: !u.is_active }">
-        <td><RouterLink :to="`/settings/users/${u.id}`" class="mono">{{ u.username }}</RouterLink></td>
+        <td><RouterLink :to="`/settings/users/${u.id}`" class="mono">{{ u.username }}</RouterLink>
+          <span v-if="u.is_service" class="badge" title="A service account: can't sign in; acts only through its API tokens">service</span></td>
         <td>{{ displayName(u) }}</td>
         <td>{{ u.job_title || '—' }}</td>
         <td>{{ u.email || '—' }}</td>

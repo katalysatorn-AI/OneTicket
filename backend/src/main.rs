@@ -6,6 +6,7 @@ mod priority;
 mod security;
 mod portal;
 mod sla;
+mod tokens;
 mod branding;
 mod cis;
 mod config;
@@ -132,6 +133,8 @@ async fn main() -> anyhow::Result<()> {
         .nest("/priority", priority::router())
         .nest("/sla", sla::router())
         .nest("/portal-forms", portal::admin_router())
+        .nest("/tokens", tokens::router())
+        .nest("/service-accounts", tokens::accounts_router())
         .nest("/encryption", encryption::router())
         .nest("/monitors", monitors::router())
         .nest("/webhook-checks", webhooks::router())
