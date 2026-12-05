@@ -146,6 +146,16 @@ async fn with_contacts(db: &sqlx::SqlitePool, rows: Vec<TicketRow>) -> AppResult
         .collect())
 }
 
+/// These tickets, in the order given (unknown ids are skipped).
+pub async fn by_ids(db: &sqlx::SqlitePool, ids: &[i64]) -> AppResult<Vec<Ticket>> {
+    let rows: Vec<TicketRow> =
+        sqlx::query_as(&format!("{SELECT} JOIN json_each(?) j ON j.value = t.id ORDER BY j.key"))
+            .bind(serde_json::to_string(ids).unwrap_or_default())
+            .fetch_all(db)
+            .await?;
+    with_contacts(db, rows).await
+}
+
 async fn fetch(state: &AppState, id: i64) -> AppResult<Ticket> {
     let row: TicketRow = sqlx::query_as(&format!("{SELECT} WHERE t.id = ?"))
         .bind(id)
