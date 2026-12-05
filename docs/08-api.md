@@ -4,7 +4,7 @@ All endpoints are under `/api` and return JSON. Errors look like `{"error": "...
 
 Ticket IDs in paths use the `TICK00001` form. Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`. `closed` can't be set through the API (400): a resolved ticket closes by itself after `close_after_days`. Any change to a closed ticket, its notes, images, or parent and child links returns **409** `TICK00001 is closed and can't be changed`.
 
-Tickets include `resolved_at` and `closed_at` (null unless in that status) and `closes_at` (for a resolved ticket, when it will close).
+Tickets include `resolved_at` and `closed_at` (null unless in that status), `closes_at` (for a resolved ticket, when it will close), and `updated_by`: who last changed it or added a note (a username, or what acted on its own, e.g. `Health check`), with `updated_at`.
 
 ## Conventions
 
@@ -38,7 +38,7 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status) and `
 | GET | `/api/auth/me` | Current user |
 | GET | `/api/auth/oidc/{slug}/login` | Starts an OIDC sign-in (browser redirect) |
 | GET | `/api/auth/oidc/{slug}/callback` | OIDC redirect target; give this URL to the provider |
-| GET / PATCH | `/api/preferences` | Your own preferences as `{key: value}` (any JSON values) / merge `{key: value}`, where `null` removes a key. Keys: up to 64 of `A-Z a-z 0-9 . _ -` |
+| GET / PATCH | `/api/preferences` | Your own preferences as `{key: value}` (any JSON values) / merge `{key: value}`, where `null` removes a key. Keys: up to 64 of `A-Z a-z 0-9 . _ -`. The app uses e.g. `theme`, `accent`, `ticketList.filters`, `email.assigned` and `home.queue` (a queue ID, or null for all tickets) |
 | GET / POST | `/api/users` | List users / create user (admin) |
 | GET / PATCH / DELETE | `/api/users/{id}` | User with groups / update profile (self or admin); `is_active` and `confirm_email: true` admin only / delete (admin). Users include `managed_by` (provider name), `managed_name`, `managed_email` and `email_self_set`. Changing a managed field is refused (400) for everyone. Changing `email` is admin-only unless the account setting allows it; then it marks the email self-set. Duplicate emails give 409 |
 | GET / PUT | `/api/account-settings` | `{users_can_change_email}`; any signed-in user can read, admins update |

@@ -11,7 +11,9 @@ The list loads one page at a time from the server, so it stays fast with tens of
 - **Pager** under the table: `1–50 of 10,041`, first / previous / next / last page, and 25, 50, 100 or 200 per page.
 - **Sorting:** click the ID, Short description, Priority or Status column header. Click it again to turn the order round.
 - **Filters:** status, priority, *Top-level only*, and a filter box that takes [search syntax](04-search.md), for example `group:"Service Desk" assigned:me Berlin`. It applies once you stop typing. Problems with the filter (an unknown group, say) show above the table.
+- **Last updated by:** who last changed the ticket or added a note, and how long ago (hover for the exact time). Automatic changes show what made them, e.g. `Health check` or `Auto-close`, as in History. Click the header to sort by last update.
 - Your filters, sort and page size are saved and come back next time. A new filter or sort starts at page 1.
+- **Home queue:** in *Settings → Preferences*, pick the queue that the logo and the site's address (`/`) open. Without one, or if the queue is gone or no longer shared with you, they open all tickets.
 
 ## Live updates
 
