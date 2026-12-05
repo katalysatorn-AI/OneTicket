@@ -45,6 +45,8 @@ struct TicketRow {
     created_by: Option<String>,
     assignee: Option<String>,
     assignee_id: Option<i64>,
+    assignment_group_id: Option<i64>,
+    assignment_group: Option<String>,
     contact_id: Option<i64>,
     contact_name: Option<String>,
     contact_email: Option<String>,
@@ -74,6 +76,9 @@ pub struct Ticket {
     pub created_by: Option<String>,
     pub assignee: Option<String>,
     pub assignee_id: Option<i64>,
+    /// The team the ticket is assigned to; the assignee, if any, is a member.
+    pub assignment_group_id: Option<i64>,
+    pub assignment_group: Option<String>,
     /// The affected user / caller, if one is set.
     pub contact: Option<TicketContact>,
     /// Resolving this ticket also resolves its open children.
@@ -96,6 +101,8 @@ impl From<TicketRow> for Ticket {
             created_by: r.created_by,
             assignee: r.assignee,
             assignee_id: r.assignee_id,
+            assignment_group_id: r.assignment_group_id,
+            assignment_group: r.assignment_group,
             contact: match (r.contact_id, r.contact_name) {
                 (Some(id), Some(name)) => Some(TicketContact { id, name, email: r.contact_email }),
                 _ => None,
@@ -112,6 +119,7 @@ impl From<TicketRow> for Ticket {
 const SELECT: &str = "
     SELECT t.id, t.parent_id, t.title, t.description, t.status,
            c.username AS created_by, a.username AS assignee, t.assignee_id,
+           t.assignment_group_id, ag.name AS assignment_group,
            t.contact_id, ct.name AS contact_name, ct.email AS contact_email,
            t.resolve_children, t.resolve_when_children_done,
            t.created_at, t.updated_at,
@@ -119,6 +127,7 @@ const SELECT: &str = "
     FROM tickets t
     LEFT JOIN users c ON c.id = t.created_by
     LEFT JOIN users a ON a.id = t.assignee_id
+    LEFT JOIN groups ag ON ag.id = t.assignment_group_id
     LEFT JOIN contacts ct ON ct.id = t.contact_id";
 
 async fn fetch(state: &AppState, id: i64) -> AppResult<Ticket> {
@@ -229,8 +238,75 @@ pub struct CreateTicket {
     /// Optional parent ticket ID (e.g. "TICK00001") to cascade from.
     pub parent_id: Option<String>,
     pub assignee_id: Option<i64>,
+    /// An assignment group; the assignee, if given, must be a member.
+    pub assignment_group_id: Option<i64>,
     /// The affected user / caller (a contact id).
     pub contact_id: Option<i64>,
+}
+
+/// Checks an assignment group / assignee pair: the group must be an
+/// assignment group, the assignee an active user, and a member of the group
+/// when both are set. `keep_group` is the group the ticket already has: it
+/// stays valid even if it has since stopped being an assignment group.
+pub async fn check_assignment(
+    db: &sqlx::SqlitePool,
+    group: Option<i64>,
+    assignee: Option<i64>,
+    keep_group: Option<i64>,
+) -> AppResult<()> {
+    let group_name = match group {
+        Some(g) => {
+            let row: Option<(String, bool)> = sqlx::query_as("SELECT name, is_assignment FROM groups WHERE id = ?")
+                .bind(g)
+                .fetch_optional(db)
+                .await?;
+            match row {
+                Some((name, is_assignment)) if is_assignment || Some(g) == keep_group => Some(name),
+                Some((name, _)) => return Err(AppError::BadRequest(format!("{name} isn't an assignment group"))),
+                None => return Err(AppError::BadRequest("unknown assignment group".into())),
+            }
+        }
+        None => None,
+    };
+    if let Some(a) = assignee {
+        let user: Option<(String, bool)> =
+            sqlx::query_as("SELECT username, is_active FROM users WHERE id = ?").bind(a).fetch_optional(db).await?;
+        let Some((username, active)) = user else { return Err(AppError::BadRequest("unknown assignee".into())) };
+        if !active {
+            return Err(AppError::BadRequest(format!("{username} is disabled and can't be assigned tickets")));
+        }
+        if let (Some(g), Some(name)) = (group, group_name) {
+            if !is_member(db, g, a).await? {
+                return Err(AppError::BadRequest(format!("{username} isn't a member of {name}")));
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn is_member(db: &sqlx::SqlitePool, group: i64, user: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?)")
+        .bind(group)
+        .bind(user)
+        .fetch_one(db)
+        .await
+}
+
+/// Tells whoever a new assignment concerns: the assignee if there is a new
+/// one, otherwise the members of a newly set group. Emails go out in the
+/// background (see `notify`).
+fn notify_assignment(
+    state: &AppState,
+    id: i64,
+    me: &crate::users::User,
+    (old_group, old_assignee): (Option<i64>, Option<i64>),
+    (group, assignee): (Option<i64>, Option<i64>),
+) {
+    if let Some(a) = assignee.filter(|a| Some(*a) != old_assignee) {
+        notify::assigned(state, id, a, me);
+    } else if let Some(g) = group.filter(|g| Some(*g) != old_group && assignee.is_none()) {
+        notify::assigned_group(state, id, g, me);
+    }
 }
 
 /// Rejects a contact id that doesn't exist, with a clearer message than the
@@ -264,22 +340,22 @@ async fn create(
         None => None,
     };
     check_contact(&state, req.contact_id).await?;
+    check_assignment(&state.db, req.assignment_group_id, req.assignee_id, None).await?;
     let res = sqlx::query(
-        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, contact_id)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id, contact_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(parent)
     .bind(title)
     .bind(&req.description)
     .bind(me.id)
     .bind(req.assignee_id)
+    .bind(req.assignment_group_id)
     .bind(req.contact_id)
     .execute(&state.db)
     .await?;
     let id = res.last_insert_rowid();
-    if let Some(a) = req.assignee_id {
-        notify::assigned(&state, id, a, &me);
-    }
+    notify_assignment(&state, id, &me, (None, None), (req.assignment_group_id, req.assignee_id));
     Ok(Json(fetch(&state, id).await?))
 }
 
@@ -289,6 +365,7 @@ pub struct NewParent {
     #[serde(default)]
     pub description: String,
     pub assignee_id: Option<i64>,
+    pub assignment_group_id: Option<i64>,
     pub contact_id: Option<i64>,
 }
 
@@ -307,6 +384,7 @@ async fn create_parent(
         return Err(AppError::BadRequest("title is required".into()));
     }
     check_contact(&state, req.contact_id).await?;
+    check_assignment(&state.db, req.assignment_group_id, req.assignee_id, None).await?;
 
     let mut tx = state.db.begin().await?;
     let old_parent: Option<i64> = sqlx::query_scalar::<_, Option<i64>>("SELECT parent_id FROM tickets WHERE id = ?")
@@ -315,14 +393,15 @@ async fn create_parent(
         .await?
         .ok_or(AppError::NotFound)?;
     let new_id = sqlx::query(
-        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, contact_id)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id, contact_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(old_parent)
     .bind(title)
     .bind(&req.description)
     .bind(me.id)
     .bind(req.assignee_id)
+    .bind(req.assignment_group_id)
     .bind(req.contact_id)
     .execute(&mut *tx)
     .await?
@@ -333,9 +412,7 @@ async fn create_parent(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    if let Some(a) = req.assignee_id {
-        notify::assigned(&state, new_id, a, &me);
-    }
+    notify_assignment(&state, new_id, &me, (None, None), (req.assignment_group_id, req.assignee_id));
     Ok(Json(fetch(&state, new_id).await?))
 }
 
@@ -347,6 +424,11 @@ pub struct UpdateTicket {
     /// `Some(None)` (JSON null) unassigns.
     #[serde(default, deserialize_with = "double_option")]
     pub assignee_id: Option<Option<i64>>,
+    /// `Some(None)` (JSON null) removes the assignment group. Changing the
+    /// group unassigns an assignee who isn't a member of the new one, unless
+    /// the same request sets the assignee.
+    #[serde(default, deserialize_with = "double_option")]
+    pub assignment_group_id: Option<Option<i64>>,
     /// `Some(None)` (JSON null) clears the affected user / caller.
     #[serde(default, deserialize_with = "double_option")]
     pub contact_id: Option<Option<i64>>,
@@ -379,10 +461,29 @@ async fn update(
     let description = req.description.unwrap_or(current.description);
     let status = req.status.unwrap_or_else(|| current.status.clone());
     check_status(&status)?;
-    let assignee = match req.assignee_id {
+    let group = match req.assignment_group_id {
+        Some(g) => g,
+        None => current.assignment_group_id,
+    };
+    let mut assignee = match req.assignee_id {
         Some(a) => a,
         None => current.assignee_id,
     };
+    // A new group drops an assignee from outside it, rather than refusing.
+    if req.assignee_id.is_none() && group != current.assignment_group_id {
+        if let (Some(g), Some(a)) = (group, assignee) {
+            if !is_member(&state.db, g, a).await? {
+                assignee = None;
+            }
+        }
+    }
+    // Only check what this request changes: an existing assignee who has
+    // since left the group or been disabled doesn't block other edits.
+    if group != current.assignment_group_id || assignee != current.assignee_id {
+        let keep = current.assignment_group_id;
+        let check_assignee = assignee.filter(|a| Some(*a) != current.assignee_id || group != keep);
+        check_assignment(&state.db, group, check_assignee, keep).await?;
+    }
     let contact = match req.contact_id {
         Some(c) => {
             check_contact(&state, c).await?;
@@ -408,7 +509,7 @@ async fn update(
 
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        "UPDATE tickets SET title = ?, description = ?, status = ?, assignee_id = ?, contact_id = ?,
+        "UPDATE tickets SET title = ?, description = ?, status = ?, assignee_id = ?, assignment_group_id = ?, contact_id = ?,
                 resolve_children = ?, resolve_when_children_done = ?,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?",
@@ -417,6 +518,7 @@ async fn update(
     .bind(description)
     .bind(&status)
     .bind(assignee)
+    .bind(group)
     .bind(contact)
     .bind(resolve_children)
     .bind(resolve_when_done)
@@ -425,10 +527,9 @@ async fn update(
     .await?;
     apply_resolve_rules(&mut tx, work).await?;
     tx.commit().await?;
-    // Tell a new assignee (not someone unassigned, or re-saved unchanged).
-    if let Some(a) = assignee.filter(|a| Some(*a) != current.assignee_id) {
-        notify::assigned(&state, id, a, &me);
-    }
+    // Tell a new assignee, or a newly set group (not on unassigning, or a
+    // re-save that changes nothing).
+    notify_assignment(&state, id, &me, (current.assignment_group_id, current.assignee_id), (group, assignee));
     Ok(Json(fetch(&state, id).await?))
 }
 
@@ -569,5 +670,83 @@ mod tests {
         assert_eq!(parse_id("TICK"), None);
         assert_eq!(parse_id("TICK0"), None);
         assert_eq!(parse_id("TICKabc"), None);
+    }
+}
+
+#[cfg(test)]
+mod assignment_tests {
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    use super::*;
+
+    async fn db() -> sqlx::SqlitePool {
+        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        pool
+    }
+
+    async fn user(db: &sqlx::SqlitePool, name: &str, active: bool) -> i64 {
+        sqlx::query("INSERT INTO users (username, is_active) VALUES (?, ?)")
+            .bind(name)
+            .bind(active)
+            .execute(db)
+            .await
+            .unwrap()
+            .last_insert_rowid()
+    }
+
+    async fn group(db: &sqlx::SqlitePool, name: &str, assignment: bool, members: &[i64]) -> i64 {
+        let g = sqlx::query("INSERT INTO groups (name, is_assignment) VALUES (?, ?)")
+            .bind(name)
+            .bind(assignment)
+            .execute(db)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        for m in members {
+            sqlx::query("INSERT INTO group_members (group_id, user_id) VALUES (?, ?)")
+                .bind(g)
+                .bind(m)
+                .execute(db)
+                .await
+                .unwrap();
+        }
+        g
+    }
+
+    fn msg(r: AppResult<()>) -> String {
+        match r {
+            Err(AppError::BadRequest(m)) => m,
+            other => format!("{:?}", other.is_ok()),
+        }
+    }
+
+    #[tokio::test]
+    async fn assignee_must_be_a_member_of_the_group() {
+        let db = db().await;
+        let (ann, bob) = (user(&db, "ann", true).await, user(&db, "bob", true).await);
+        let desk = group(&db, "Desk", true, &[ann]).await;
+        assert!(check_assignment(&db, Some(desk), Some(ann), None).await.is_ok());
+        assert!(check_assignment(&db, Some(desk), None, None).await.is_ok());
+        assert_eq!(msg(check_assignment(&db, Some(desk), Some(bob), None).await), "bob isn't a member of Desk");
+        // Without a group, anyone active can be assigned.
+        assert!(check_assignment(&db, None, Some(bob), None).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn only_assignment_groups_and_active_users() {
+        let db = db().await;
+        let ann = user(&db, "ann", true).await;
+        let gone = user(&db, "gone", false).await;
+        let plain = group(&db, "Plain", false, &[ann]).await;
+        assert_eq!(msg(check_assignment(&db, Some(plain), None, None).await), "Plain isn't an assignment group");
+        // A group the ticket already has stays valid after it stops being one.
+        assert!(check_assignment(&db, Some(plain), None, Some(plain)).await.is_ok());
+        assert_eq!(msg(check_assignment(&db, Some(999), None, None).await), "unknown assignment group");
+        assert_eq!(
+            msg(check_assignment(&db, None, Some(gone), None).await),
+            "gone is disabled and can't be assigned tickets"
+        );
+        assert_eq!(msg(check_assignment(&db, None, Some(999), None).await), "unknown assignee");
     }
 }

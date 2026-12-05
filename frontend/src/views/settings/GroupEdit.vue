@@ -8,7 +8,7 @@ const router = useRouter()
 const group = ref(null)
 const users = ref([])
 const providers = ref([])
-const form = ref({ name: '', description: '', grants_admin: false })
+const form = ref({ name: '', description: '', grants_admin: false, is_assignment: false })
 const toAdd = ref('')
 const mapping = ref({ provider_id: '', oidc_group: '' })
 const msg = ref('')
@@ -16,7 +16,7 @@ const error = ref('')
 
 function show(g) {
   group.value = g
-  form.value = { name: g.name, description: g.description, grants_admin: g.grants_admin }
+  form.value = { name: g.name, description: g.description, grants_admin: g.grants_admin, is_assignment: g.is_assignment }
 }
 watch(() => props.id, async () => show(await api.group(props.id)), { immediate: true })
 onMounted(async () => {
@@ -66,6 +66,11 @@ async function destroy() {
           <input type="checkbox" v-model="form.grants_admin" :disabled="group.is_system" />
           Members are administrators
           <span v-if="group.is_system" class="hint">(always on for the built-in Administrators group)</span>
+        </label>
+        <label class="inline">
+          <input type="checkbox" v-model="form.is_assignment" />
+          Assignment group
+          <span class="hint">(tickets can be assigned to this group, and then to one of its members)</span>
         </label>
         <div class="row">
           <button>Save</button>

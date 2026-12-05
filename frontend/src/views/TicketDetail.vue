@@ -73,6 +73,32 @@ async function load() {
 }
 onMounted(async () => (users.value = await api.users().catch(() => [])))
 
+// --- Assignment group and assignee ---
+const groups = ref([])
+const members = ref(null) // ids of the ticket's group's members; null without a group
+onMounted(async () => (groups.value = await api.groups().catch(() => [])))
+// Assignment groups, plus the ticket's own group if it has stopped being one.
+const groupOptions = computed(() =>
+  groups.value.filter((g) => g.is_assignment || g.id === ticket.value?.assignment_group_id),
+)
+watch(
+  () => ticket.value?.assignment_group_id,
+  async (gid) => {
+    if (!gid) return (members.value = null)
+    const g = await api.group(gid).catch(() => null)
+    if (gid === ticket.value?.assignment_group_id) members.value = g ? g.members.map((m) => m.id) : null
+  },
+)
+// Active users, limited to the group's members when there is a group; the
+// current assignee always stays listed.
+const assigneeOptions = computed(() =>
+  users.value.filter(
+    (u) =>
+      u.id === ticket.value?.assignee_id ||
+      (u.is_active && (!members.value || members.value.includes(u.id))),
+  ),
+)
+
 async function patch(fields) {
   error.value = saved.value = ''
   try {
@@ -201,10 +227,16 @@ onUnmounted(stopLive)
               <option v-for="s in STATUSES" :key="s" :value="s">{{ statusLabel(s) }}</option>
             </select>
           </label>
+          <label class="inline">Group
+            <select :value="ticket.assignment_group_id ?? ''" @change="patch({ assignment_group_id: $event.target.value ? Number($event.target.value) : null })">
+              <option value="">None</option>
+              <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.name }}</option>
+            </select>
+          </label>
           <label class="inline">Assignee
             <select :value="ticket.assignee_id ?? ''" @change="patch({ assignee_id: $event.target.value ? Number($event.target.value) : null })">
               <option value="">Unassigned</option>
-              <option v-for="u in users.filter((u) => u.is_active || u.id === ticket.assignee_id)" :key="u.id" :value="u.id">{{ u.display_name || u.username }}</option>
+              <option v-for="u in assigneeOptions" :key="u.id" :value="u.id">{{ u.display_name || u.username }}</option>
             </select>
           </label>
         </div>

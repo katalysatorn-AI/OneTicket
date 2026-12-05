@@ -72,7 +72,7 @@ async function create(fields) {
   <p v-if="error" class="error">{{ error }}</p>
   <table class="tickets">
     <thead>
-      <tr><th>ID</th><th>Short description</th><th>Status</th><th>Contact</th><th>Assignee</th><th>Children</th></tr>
+      <tr><th>ID</th><th>Short description</th><th>Status</th><th>Contact</th><th>Group</th><th>Assignee</th><th>Children</th></tr>
     </thead>
     <tbody>
       <tr v-for="t in tickets" :key="t.id">
@@ -80,10 +80,11 @@ async function create(fields) {
         <td>{{ t.title }}</td>
         <td><span :class="['badge', t.status]">{{ statusLabel(t.status) }}</span></td>
         <td>{{ t.contact?.name || '—' }}</td>
+        <td>{{ t.assignment_group || '—' }}</td>
         <td>{{ t.assignee || '—' }}</td>
         <td>{{ t.child_count || '' }}</td>
       </tr>
-      <tr v-if="!tickets.length"><td colspan="6" class="muted">No tickets yet.</td></tr>
+      <tr v-if="!tickets.length"><td colspan="7" class="muted">No tickets yet.</td></tr>
     </tbody>
   </table>
 </template>

@@ -1,6 +1,7 @@
-//! Emails to users about tickets. For now: "a ticket was assigned to you",
-//! sent when a ticket is created with an assignee or an existing ticket is
-//! given a new one.
+//! Emails to users about tickets: "a ticket was assigned to you", sent when
+//! a ticket is created with an assignee or an existing ticket is given a new
+//! one, and "a ticket was assigned to your group", sent to every member of
+//! an assignment group when a ticket is given that group and no assignee.
 //!
 //! Like public notes, the email goes out in the background and never holds
 //! up or fails the change that caused it; problems are only logged. Nothing
@@ -30,11 +31,49 @@ pub fn assigned(state: &AppState, ticket_id: i64, assignee_id: i64, by: &User) {
     let state = state.clone();
     let by = by.display_name.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| by.username.clone());
     tokio::spawn(async move {
-        match send_assigned(&state, ticket_id, assignee_id, &by).await {
+        match send(&state, ticket_id, assignee_id, &by, None).await {
             Ok(Some(to)) => tracing::info!("emailed {to} that {} was assigned to them", format_id(ticket_id)),
             Ok(None) => {}
             Err(e) => {
                 tracing::warn!("couldn't email the assignee of {}: {}", format_id(ticket_id), smtp::error_chain(&e))
+            }
+        }
+    });
+}
+
+/// Emails every member of assignment group `group_id` (except `by`) that `by`
+/// assigned ticket `ticket_id` to the group, in the background.
+pub fn assigned_group(state: &AppState, ticket_id: i64, group_id: i64, by: &User) {
+    let state = state.clone();
+    let by_id = by.id;
+    let by = by.display_name.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| by.username.clone());
+    tokio::spawn(async move {
+        let group: Option<String> = sqlx::query_scalar("SELECT name FROM groups WHERE id = ?")
+            .bind(group_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
+        let Some(group) = group else { return };
+        let members: Vec<i64> =
+            match sqlx::query_scalar("SELECT user_id FROM group_members WHERE group_id = ? AND user_id != ?")
+                .bind(group_id)
+                .bind(by_id)
+                .fetch_all(&state.db)
+                .await
+            {
+                Ok(m) => m,
+                Err(e) => return tracing::warn!("couldn't list the members of group {group_id}: {e}"),
+            };
+        for member in members {
+            match send(&state, ticket_id, member, &by, Some(&group)).await {
+                Ok(Some(to)) => tracing::info!("emailed {to} that {} was assigned to {group}", format_id(ticket_id)),
+                Ok(None) => {}
+                Err(e) => tracing::warn!(
+                    "couldn't email user {member} about {} assigned to {group}: {}",
+                    format_id(ticket_id),
+                    smtp::error_chain(&e)
+                ),
             }
         }
     });
@@ -47,12 +86,21 @@ struct TicketInfo {
     description: String,
     status: String,
     contact: Option<String>,
+    assignment_group: Option<String>,
     parent_id: Option<i64>,
 }
 
-/// Sends the email. Ok(None) when there was nothing to send (see the module
-/// docs), Ok(Some(address)) when it was sent.
-async fn send_assigned(state: &AppState, ticket_id: i64, assignee_id: i64, by: &str) -> anyhow::Result<Option<String>> {
+/// Sends the email to one user. `group` is the group the ticket was assigned
+/// to when it went to a whole group (the user is a member), None when it was
+/// assigned to the user. Ok(None) when there was nothing to send (see the
+/// module docs), Ok(Some(address)) when it was sent.
+async fn send(
+    state: &AppState,
+    ticket_id: i64,
+    assignee_id: i64,
+    by: &str,
+    group: Option<&str>,
+) -> anyhow::Result<Option<String>> {
     let user: Option<(String, Option<String>, Option<String>, bool)> =
         sqlx::query_as("SELECT username, display_name, email, is_active FROM users WHERE id = ?")
             .bind(assignee_id)
@@ -75,8 +123,9 @@ async fn send_assigned(state: &AppState, ticket_id: i64, assignee_id: i64, by: &
     };
 
     let row: Option<TicketInfo> = sqlx::query_as(
-        "SELECT t.title, t.description, t.status, c.name AS contact, t.parent_id
-         FROM tickets t LEFT JOIN contacts c ON c.id = t.contact_id WHERE t.id = ?",
+        "SELECT t.title, t.description, t.status, c.name AS contact, g.name AS assignment_group, t.parent_id
+         FROM tickets t LEFT JOIN contacts c ON c.id = t.contact_id
+         LEFT JOIN groups g ON g.id = t.assignment_group_id WHERE t.id = ?",
     )
     .bind(ticket_id)
     .fetch_optional(&state.db)
@@ -92,9 +141,9 @@ async fn send_assigned(state: &AppState, ticket_id: i64, assignee_id: i64, by: &
     let (desc_html, tokens) = markdown_html(&t.description);
     let message = smtp::Email {
         to: Mailbox::new(Some(name.clone()), address),
-        subject: format!("{} assigned to you: {}", format_id(ticket_id), t.title),
-        body: plain(&name, by, ticket_id, &t, link.as_deref()),
-        html: Some(html(&name, by, ticket_id, &t, &desc_html, link.as_deref())),
+        subject: format!("{} assigned to {}: {}", format_id(ticket_id), group.unwrap_or("you"), t.title),
+        body: plain(&name, by, ticket_id, &t, group, link.as_deref()),
+        html: Some(html(&name, by, ticket_id, &t, group, &desc_html, link.as_deref())),
         inline: inline_images(&state.db, tokens).await?,
     };
     smtp::send(state, message).await?;
@@ -107,9 +156,12 @@ fn status_label(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
-/// The facts lines shared by both versions: status, contact, parent.
+/// The facts lines shared by both versions: status, group, contact, parent.
 fn facts(t: &TicketInfo) -> Vec<(&'static str, String)> {
     let mut out = vec![("Status", status_label(&t.status))];
+    if let Some(g) = &t.assignment_group {
+        out.push(("Group", g.clone()));
+    }
     if let Some(c) = &t.contact {
         out.push(("Contact", c.clone()));
     }
@@ -119,8 +171,9 @@ fn facts(t: &TicketInfo) -> Vec<(&'static str, String)> {
     out
 }
 
-fn plain(name: &str, by: &str, ticket_id: i64, t: &TicketInfo, link: Option<&str>) -> String {
-    let mut out = format!("Hi {name},\n\n{by} assigned {} to you: {}\n\n", format_id(ticket_id), t.title);
+fn plain(name: &str, by: &str, ticket_id: i64, t: &TicketInfo, group: Option<&str>, link: Option<&str>) -> String {
+    let to = group.map(|g| format!("{g}, a group you're in")).unwrap_or_else(|| "you".into());
+    let mut out = format!("Hi {name},\n\n{by} assigned {} to {to}: {}\n\n", format_id(ticket_id), t.title);
     for (k, v) in facts(t) {
         out.push_str(&format!("{k}: {v}\n"));
     }
@@ -133,7 +186,16 @@ fn plain(name: &str, by: &str, ticket_id: i64, t: &TicketInfo, link: Option<&str
     out
 }
 
-fn html(name: &str, by: &str, ticket_id: i64, t: &TicketInfo, desc_html: &str, link: Option<&str>) -> String {
+fn html(
+    name: &str,
+    by: &str,
+    ticket_id: i64,
+    t: &TicketInfo,
+    group: Option<&str>,
+    desc_html: &str,
+    link: Option<&str>,
+) -> String {
+    let to = group.map(|g| format!("{}, a group you're in", escape_html(g))).unwrap_or_else(|| "you".into());
     let facts = facts(t)
         .into_iter()
         .map(|(k, v)| format!(r#"<tr><td style="padding:2px 12px 2px 0;color:#6b7280">{k}</td><td style="padding:2px 0">{}</td></tr>"#, escape_html(&v)))
@@ -157,7 +219,7 @@ fn html(name: &str, by: &str, ticket_id: i64, t: &TicketInfo, desc_html: &str, l
 <html><head><style>img{{max-width:100%;height:auto}} pre{{white-space:pre-wrap}} table{{border-collapse:collapse}}</style></head><body style="margin:0;padding:24px;background:#f6f7f9;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.5;color:#1d2330">
 <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e3e6eb;border-radius:8px;padding:28px">
 <p style="margin:0 0 16px">Hi {name},</p>
-<p style="margin:0 0 4px">{by} assigned a ticket to you:</p>
+<p style="margin:0 0 4px">{by} assigned a ticket to {to}:</p>
 <h2 style="margin:0 0 12px;font-size:20px"><span style="font-family:ui-monospace,Menlo,monospace;color:#6b7280">{id}</span> {title}</h2>
 <table>{facts}</table>
 {description}
@@ -182,15 +244,16 @@ mod tests {
             description: "Paper **jam** on floor 3".into(),
             status: "in_progress".into(),
             contact: Some("Ann Lee".into()),
+            assignment_group: Some("Desk <side>".into()),
             parent_id: Some(7),
         }
     }
 
     #[test]
     fn plain_text_has_the_facts_and_link() {
-        let text = plain("Blair", "Sam", 12, &ticket(), Some("https://t.example/tickets/TICK00012"));
+        let text = plain("Blair", "Sam", 12, &ticket(), None, Some("https://t.example/tickets/TICK00012"));
         assert!(text.starts_with("Hi Blair,\n\nSam assigned TICK00012 to you: Printer <offline>\n"));
-        assert!(text.contains("Status: In progress\nContact: Ann Lee\nParent: TICK00007\n"));
+        assert!(text.contains("Status: In progress\nGroup: Desk <side>\nContact: Ann Lee\nParent: TICK00007\n"));
         assert!(text.contains("Paper **jam** on floor 3"));
         assert!(text.ends_with("Open the ticket: https://t.example/tickets/TICK00012\n"));
     }
@@ -199,10 +262,20 @@ mod tests {
     fn html_is_escaped_and_renders_the_description() {
         let t = ticket();
         let (desc, _) = markdown_html(&t.description);
-        let page = html("<Blair>", "Sam", 12, &t, &desc, None);
+        let page = html("<Blair>", "Sam", 12, &t, None, &desc, None);
         assert!(page.contains("Hi &lt;Blair&gt;,"));
+        assert!(page.contains("Desk &lt;side&gt;"));
         assert!(page.contains("Printer &lt;offline&gt;"));
         assert!(page.contains("<strong>jam</strong>"));
         assert!(!page.contains("Open TICK00012")); // no link without PUBLIC_URL
+    }
+
+    #[test]
+    fn group_emails_name_the_group() {
+        let text = plain("Blair", "Sam", 12, &ticket(), Some("Desk"), None);
+        assert!(text.starts_with("Hi Blair,\n\nSam assigned TICK00012 to Desk, a group you're in: Printer <offline>\n"));
+        let (desc, _) = markdown_html("");
+        let page = html("Blair", "Sam", 12, &ticket(), Some("<Desk>"), &desc, None);
+        assert!(page.contains("assigned a ticket to &lt;Desk&gt;, a group you're in:"));
     }
 }
