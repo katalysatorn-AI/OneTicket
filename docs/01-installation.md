@@ -124,6 +124,45 @@ Back up the data directory: `oneticket.db` (in WAL mode, so include the `-wal` /
 
 An encrypted database can't be copied with `sqlite3 .backup`. Stop the container and copy the files instead.
 
+## Restoring a backup
+
+Practise this before you need it: a backup you haven't restored is only a hope.
+
+### Check a backup (restore drill)
+
+From a checkout of the repository, on the server:
+
+```sh
+scripts/restore-check.sh data/backups/oneticket-<time>-before-<version>.db data
+```
+
+The second argument is the directory with `data.key` and `secret.key`. Leave it out if they are next to the backup, or set `DATA_KEY` / `SECRET_KEY` in the environment instead. A third argument picks the image (default `ghcr.io/katalysatorn/oneticket:latest`).
+
+The script:
+
+1. copies the backup (and its `-wal` file) and the keys into a scratch directory. The originals are mounted read-only and never changed;
+2. runs `oneticket verify` on the copy. It opens the copy with the keys, applies any newer migrations, runs SQLite's integrity check, and checks that the SMTP password and OIDC provider settings decrypt. It also prints row counts: tickets, notes, history entries, images, contacts, Configuration Items, users, groups and OIDC providers;
+3. starts the copy as a throwaway container, `oneticket-restore` on port `RESTORE_PORT` (default 8472), and waits for `/api/health`;
+4. removes the container and the copy. With `KEEP=1` the container keeps running so you can sign in and look around; remove it afterwards with `docker rm -f oneticket-restore`.
+
+It ends with `OK` and `health ok`, or exits non-zero with the reason, for example:
+
+- `is encrypted, but there is no DATA_KEY and no /data/data.key`: the database key is missing;
+- `the SMTP password doesn't open with SECRET_KEY / secret.key`: the secrets key is missing or wrong.
+
+Compare the counts with the live instance. A backup made before an upgrade holds the data as it was then.
+
+### Restore for real
+
+1. Run the drill on the backup you are going to restore (above).
+2. Stop OneTicket: `docker compose stop oneticket`, plus the updater if you use it.
+3. Move the current `oneticket.db`, `oneticket.db-wal` and `oneticket.db-shm` aside. Don't delete them yet.
+4. Copy the backup to `data/oneticket.db`, and its `-wal` file to `data/oneticket.db-wal` if there is one. Make both owned by UID 10001.
+5. Make sure the keys the backup needs are in place: `data.key` / `DATA_KEY`, `secret.key` / `SECRET_KEY`.
+6. Start it again: `docker compose up -d`. Check `docker compose logs oneticket` for `database ready`.
+
+`oneticket verify` can be run by hand on any copy: `docker run --rm -e DB_PATH=/data/oneticket.db -v <dir>:/data <image> /app/oneticket verify`. Run it on a copy only, never on the live database, because it migrates the database.
+
 ## Upgrading
 
 Database migrations run automatically at startup and can't be undone, so back up first.
