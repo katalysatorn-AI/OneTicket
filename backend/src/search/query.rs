@@ -76,7 +76,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [Kind::Ticket, Kind::Note, Kind::Contact, Kind::User, Kind::Group, Kind::Monitor, Kind::Page];
+    pub const ALL: [Kind; 7] =
+        [Kind::Ticket, Kind::Note, Kind::Contact, Kind::User, Kind::Group, Kind::Monitor, Kind::Page];
 
     fn from_name(s: &str) -> Option<Kind> {
         Some(match s.trim_end_matches('s') {
@@ -238,8 +239,12 @@ fn parse_value(key: Key, v: &str) -> Result<Value, String> {
     let lower = v.to_lowercase();
     let need = |value: Option<Value>, what: &str| value.ok_or_else(|| format!("'{v}' isn't {what}"));
     match key {
-        Key::Type => need(Kind::from_name(&lower).map(Value::Kind), "a type (ticket, note, contact, user, group, monitor, page)"),
-        Key::Status => need(status_value(&lower).map(Value::Status), "a status (open, in_progress, blocked, resolved, closed)"),
+        Key::Type => {
+            need(Kind::from_name(&lower).map(Value::Kind), "a type (ticket, note, contact, user, group, monitor, page)")
+        }
+        Key::Status => {
+            need(status_value(&lower).map(Value::Status), "a status (open, in_progress, blocked, resolved, closed)")
+        }
         Key::Is => need(is_value(&lower).map(Value::Is), "one of open, done, unassigned, mine, public, internal"),
         Key::Parent => need(parse_id(v).map(Value::Ticket), "a ticket id"),
         Key::After | Key::Before => need(time_value(&lower).map(Value::Time), "a date (2026-12-01, today, 7d, 2w)"),

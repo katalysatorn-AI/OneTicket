@@ -72,8 +72,8 @@ pub struct Event {
 /// Down or up, from the many words monitoring tools use.
 pub fn classify(status: &str) -> Option<Signal> {
     match status.trim().to_lowercase().as_str() {
-        "down" | "offline" | "unhealthy" | "degraded" | "fail" | "failed" | "failure" | "failing" | "critical" | "error"
-        | "problem" | "firing" | "alert" | "unreachable" | "0" | "false" => Some(Signal::Down),
+        "down" | "offline" | "unhealthy" | "degraded" | "fail" | "failed" | "failure" | "failing" | "critical"
+        | "error" | "problem" | "firing" | "alert" | "unreachable" | "0" | "false" => Some(Signal::Down),
         "up" | "online" | "healthy" | "ok" | "okay" | "resolved" | "recovered" | "recovery" | "success" | "1"
         | "true" => Some(Signal::Up),
         _ => None,
@@ -163,7 +163,11 @@ fn uptime_kuma(body: &Value) -> Option<Result<Event, String>> {
 fn generic(body: Option<&Value>, query: &HashMap<String, String>) -> Result<Event, String> {
     let pick = |keys: &[&str]| {
         keys.iter().find_map(|k| {
-            query.get(*k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).or_else(|| text(body.and_then(|b| b.get(*k))))
+            query
+                .get(*k)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .or_else(|| text(body.and_then(|b| b.get(*k))))
         })
     };
     let name = pick(&["service", "name", "host", "monitor"])
@@ -237,16 +241,21 @@ async fn add_note(tx: &mut sqlx::SqliteConnection, ticket_id: i64, body: &str) -
 }
 
 /// Updates the service's state and its ticket. Returns what happened.
-async fn apply(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event) -> AppResult<(Option<&'static str>, String, Option<i64>)> {
+async fn apply(
+    tx: &mut sqlx::SqliteConnection,
+    hook: &Hook,
+    ev: &Event,
+) -> AppResult<(Option<&'static str>, String, Option<i64>)> {
     let Some(signal) = ev.signal else {
         return Ok((None, format!("ignored: '{}' is neither down nor up", ev.status), None));
     };
-    let existing: Option<ServiceRow> =
-        sqlx::query_as("SELECT state, last_status, ticket_id FROM webhook_services WHERE webhook_id = ? AND service_key = ?")
-            .bind(hook.id)
-            .bind(&ev.key)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let existing: Option<ServiceRow> = sqlx::query_as(
+        "SELECT state, last_status, ticket_id FROM webhook_services WHERE webhook_id = ? AND service_key = ?",
+    )
+    .bind(hook.id)
+    .bind(&ev.key)
+    .fetch_optional(&mut *tx)
+    .await?;
     let (was, last_status, ticket) = match &existing {
         Some(s) => (Some(s.state.as_str()), s.last_status.clone(), s.ticket_id),
         None => (None, None, None),
@@ -281,7 +290,10 @@ async fn apply(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event) -> AppR
                     add_note(
                         tx,
                         tid,
-                        &format!("{} is back {}. Resolved automatically by the webhook \"{}\".{detail}", ev.name, ev.status, hook.name),
+                        &format!(
+                            "{} is back {}. Resolved automatically by the webhook \"{}\".{detail}",
+                            ev.name, ev.status, hook.name
+                        ),
                     )
                     .await?;
                 }
@@ -375,14 +387,27 @@ async fn receive(
     let mut tx = state.db.begin().await?;
     let parsed = read(&body, &query);
     let (status, result) = match &parsed {
-        Err(why) => (StatusCode::BAD_REQUEST, Outcome { service: None, state: None, outcome: format!("rejected: {why}"), ticket: None }),
+        Err(why) => (
+            StatusCode::BAD_REQUEST,
+            Outcome { service: None, state: None, outcome: format!("rejected: {why}"), ticket: None },
+        ),
         Ok(ev) if !hook.enabled => (
             StatusCode::OK,
-            Outcome { service: Some(ev.name.clone()), state: None, outcome: "ignored: this webhook is turned off".into(), ticket: None },
+            Outcome {
+                service: Some(ev.name.clone()),
+                state: None,
+                outcome: "ignored: this webhook is turned off".into(),
+                ticket: None,
+            },
         ),
         Ok(ev) if ev.test => (
             StatusCode::OK,
-            Outcome { service: Some(ev.name.clone()), state: None, outcome: "test received; no ticket opened".into(), ticket: None },
+            Outcome {
+                service: Some(ev.name.clone()),
+                state: None,
+                outcome: "test received; no ticket opened".into(),
+                ticket: None,
+            },
         ),
         Ok(ev) => {
             let (st, outcome, tid) = apply(&mut tx, &hook, ev).await?;
@@ -510,12 +535,22 @@ async fn view(state: &AppState, id: i64) -> AppResult<WebhookView> {
         e.ticket = e.ticket_id.map(format_id);
     }
     let base = state.config.public_url.as_deref().unwrap_or("").trim_end_matches('/');
-    Ok(WebhookView { id, name, enabled, url: format!("{base}/api/webhooks/{token}"), last_received_at, created_at, services, events })
+    Ok(WebhookView {
+        id,
+        name,
+        enabled,
+        url: format!("{base}/api/webhooks/{token}"),
+        last_received_at,
+        created_at,
+        services,
+        events,
+    })
 }
 
 async fn list(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> AppResult<Json<Vec<WebhookView>>> {
     require_admin(&me)?;
-    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM webhooks ORDER BY name COLLATE NOCASE").fetch_all(&state.db).await?;
+    let ids: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM webhooks ORDER BY name COLLATE NOCASE").fetch_all(&state.db).await?;
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
         out.push(view(&state, id).await?);
@@ -585,7 +620,11 @@ async fn update(
     Ok(Json(view(&state, id).await?))
 }
 
-async fn remove(State(state): State<AppState>, CurrentUser(me): CurrentUser, Path(id): Path<i64>) -> AppResult<StatusCode> {
+async fn remove(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<i64>,
+) -> AppResult<StatusCode> {
     require_admin(&me)?;
     let n = sqlx::query("DELETE FROM webhooks WHERE id = ?").bind(id).execute(&state.db).await?.rows_affected();
     if n == 0 {
@@ -660,14 +699,21 @@ mod tests {
 
         let hc = br#"{"event":"health_check_toggle","status":"unknown","data":{"healthCheckId":4,"status":"unknown"}}"#;
         let ev = read(hc, &q(&[])).unwrap();
-        assert_eq!((ev.key.as_str(), ev.name.as_str(), ev.signal), ("health_check:health check 4", "health check 4", None));
+        assert_eq!(
+            (ev.key.as_str(), ev.name.as_str(), ev.signal),
+            ("health_check:health check 4", "health check 4", None)
+        );
     }
 
     #[test]
     fn reads_uptime_kuma() {
-        let body = br#"{"heartbeat":{"status":0,"msg":"timeout"},"monitor":{"name":"NAS"},"msg":"[NAS] [Down] timeout"}"#;
+        let body =
+            br#"{"heartbeat":{"status":0,"msg":"timeout"},"monitor":{"name":"NAS"},"msg":"[NAS] [Down] timeout"}"#;
         let ev = read(body, &q(&[])).unwrap();
-        assert_eq!((ev.key.as_str(), ev.signal, ev.detail.as_deref()), ("kuma:nas", Some(Signal::Down), Some("timeout")));
+        assert_eq!(
+            (ev.key.as_str(), ev.signal, ev.detail.as_deref()),
+            ("kuma:nas", Some(Signal::Down), Some("timeout"))
+        );
         let test = read(br#"{"heartbeat":null,"monitor":null,"msg":"Uptime Kuma test"}"#, &q(&[])).unwrap();
         assert!(test.test);
     }
@@ -675,14 +721,20 @@ mod tests {
     #[test]
     fn reads_generic_json_and_query() {
         let ev = read(br#"{"service":"VPN","status":"DOWN","message":"no route"}"#, &q(&[])).unwrap();
-        assert_eq!((ev.key.as_str(), ev.signal, ev.detail.as_deref()), ("service:vpn", Some(Signal::Down), Some("no route")));
+        assert_eq!(
+            (ev.key.as_str(), ev.signal, ev.detail.as_deref()),
+            ("service:vpn", Some(Signal::Down), Some("no route"))
+        );
 
         let ev = read(b"", &q(&[("service", "VPN"), ("status", "ok")])).unwrap();
         assert_eq!((ev.key.as_str(), ev.signal), ("service:vpn", Some(Signal::Up)));
 
         // ?service= wins over a body in another format.
-        let ev = read(br#"{"event":"site_offline","status":"offline","data":{"siteName":"x"}}"#, &q(&[("service", "Edge"), ("status", "down")]))
-            .unwrap();
+        let ev = read(
+            br#"{"event":"site_offline","status":"offline","data":{"siteName":"x"}}"#,
+            &q(&[("service", "Edge"), ("status", "down")]),
+        )
+        .unwrap();
         assert_eq!(ev.key, "service:edge");
     }
 
@@ -691,7 +743,9 @@ mod tests {
         assert!(read(b"not json", &q(&[])).unwrap_err().contains("JSON"));
         assert!(read(br#"{"status":"down"}"#, &q(&[])).unwrap_err().contains("service"));
         assert!(read(br#"{"service":"x"}"#, &q(&[])).unwrap_err().contains("status"));
-        assert!(read(br#"{"event":"resource_unhealthy","status":"unhealthy","data":{}}"#, &q(&[])).unwrap_err().contains("names no resource"));
+        assert!(read(br#"{"event":"resource_unhealthy","status":"unhealthy","data":{}}"#, &q(&[]))
+            .unwrap_err()
+            .contains("names no resource"));
     }
 
     #[test]

@@ -32,10 +32,7 @@ async fn load(state: &AppState, user_id: i64) -> AppResult<Map<String, Value>> {
             .await?;
     // A value that somehow isn't valid JSON is skipped rather than failing
     // the whole request; the client then falls back to its default.
-    Ok(rows
-        .into_iter()
-        .filter_map(|(k, v)| serde_json::from_str(&v).ok().map(|v| (k, v)))
-        .collect())
+    Ok(rows.into_iter().filter_map(|(k, v)| serde_json::from_str(&v).ok().map(|v| (k, v))).collect())
 }
 
 /// All of the signed-in user's preferences as one object, `{key: value}`.

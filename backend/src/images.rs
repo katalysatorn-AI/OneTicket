@@ -17,8 +17,7 @@ use serde::Serialize;
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
-    notes,
-    AppState,
+    notes, AppState,
 };
 
 /// The largest image accepted, in bytes.

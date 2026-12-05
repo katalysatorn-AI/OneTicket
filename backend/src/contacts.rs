@@ -103,11 +103,7 @@ async fn list(
             .fetch_all(&state.db)
             .await?
         }
-        None => {
-            sqlx::query_as(&format!("{SELECT} ORDER BY c.name COLLATE NOCASE"))
-                .fetch_all(&state.db)
-                .await?
-        }
+        None => sqlx::query_as(&format!("{SELECT} ORDER BY c.name COLLATE NOCASE")).fetch_all(&state.db).await?,
     };
     Ok(Json(rows))
 }
@@ -169,9 +165,7 @@ async fn delete(State(state): State<AppState>, CurrentUser(me): CurrentUser, Pat
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new()
-        .route("/", get(list).post(create))
-        .route("/{id}", get(get_one).put(update).delete(delete))
+    Router::new().route("/", get(list).post(create)).route("/{id}", get(get_one).put(update).delete(delete))
 }
 
 #[cfg(test)]

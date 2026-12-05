@@ -92,16 +92,10 @@ fn unique_name(e: sqlx::Error, name: &str) -> AppError {
 }
 
 async fn list(State(state): State<AppState>, _u: CurrentUser) -> AppResult<Json<Vec<Group>>> {
-    Ok(Json(
-        sqlx::query_as(&format!("{SELECT} ORDER BY g.is_system DESC, g.name")).fetch_all(&state.db).await?,
-    ))
+    Ok(Json(sqlx::query_as(&format!("{SELECT} ORDER BY g.is_system DESC, g.name")).fetch_all(&state.db).await?))
 }
 
-async fn get_one(
-    State(state): State<AppState>,
-    _u: CurrentUser,
-    Path(id): Path<i64>,
-) -> AppResult<Json<GroupDetail>> {
+async fn get_one(State(state): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<GroupDetail>> {
     Ok(Json(detail(&state.db, id).await?))
 }
 

@@ -296,7 +296,10 @@ async fn send_test(
         body: format!(
             "This is a test email from OneTicket, sent by {} to check the SMTP settings.\n\n\
              Server: {}:{} ({})\n",
-            me.username, s.host, s.port, s.tls_mode.label()
+            me.username,
+            s.host,
+            s.port,
+            s.tls_mode.label()
         ),
         html: None,
         inline: Vec::new(),
@@ -311,7 +314,5 @@ async fn send_test(
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new()
-        .route("/", get(get_settings).put(put_settings))
-        .route("/test", post(send_test))
+    Router::new().route("/", get(get_settings).put(put_settings)).route("/test", post(send_test))
 }
