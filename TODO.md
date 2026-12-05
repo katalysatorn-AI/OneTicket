@@ -7,7 +7,6 @@ Planned work, roughly in order of interest. Remove an item when its PR merges.
 
 1.0.0 promises a stable API, configuration and data model: after it, breaking changes need 2.0.0. These settle what is still moving and make changes safe to ship.
 
-- [ ] **Stable API reference.** Review docs-hub `08-api.md` as the 1.0 contract: consistent names and errors, nothing internal exposed.
 - [ ] **Release 1.0.0.** Once the items above are done: bump to `1.0.0`, tag and release, and pin docs-hub to it.
 
 ## After 1.0
