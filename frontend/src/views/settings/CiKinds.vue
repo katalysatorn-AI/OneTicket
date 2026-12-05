@@ -36,7 +36,7 @@ const remove = (k) => confirm(`Delete the kind ${k.name}?`) && run(() => api.del
 </script>
 
 <template>
-  <h2>Configuration Item kinds</h2>
+  <h2>Configuration Items</h2>
   <p class="muted small">What a <RouterLink to="/cis">Configuration Item</RouterLink> can be. A kind used by Configuration Items can be renamed, but not deleted until those Configuration Items have another kind.</p>
   <form class="row card" @submit.prevent="create">
     <input v-model="name" placeholder="New kind, e.g. Database" required maxlength="100" />

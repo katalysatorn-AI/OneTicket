@@ -13,7 +13,7 @@ import { session } from '../../session'
         <div class="side-section" role="separator">Administration</div>
         <RouterLink to="/settings/personalisation">Personalisation</RouterLink>
         <RouterLink to="/settings/tickets">Tickets</RouterLink>
-        <RouterLink to="/settings/ci-kinds">Configuration Item kinds</RouterLink>
+        <RouterLink to="/settings/ci-kinds">Configuration Items</RouterLink>
         <RouterLink to="/settings/users">Users</RouterLink>
         <RouterLink to="/settings/groups">Groups</RouterLink>
         <RouterLink to="/settings/oidc">OIDC providers</RouterLink>

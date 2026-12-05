@@ -315,7 +315,7 @@ const PAGES: &[(&str, &str, &str, bool)] = &[
     ("Public note email", "/settings/note-email", "settings greeting signature", true),
     ("Personalisation", "/settings/personalisation", "settings title name branding environment", true),
     ("Ticket settings", "/settings/tickets", "settings close closed resolved days auto default group", true),
-    ("Configuration Item kinds", "/settings/ci-kinds", "settings configuration item asset types", true),
+    ("Configuration Item settings", "/settings/ci-kinds", "settings configuration items kinds asset types", true),
     ("Health checks", "/settings/health-checks", "settings monitors uptime urls webhooks pangolin", true),
 ];
 
