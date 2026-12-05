@@ -375,7 +375,7 @@ onUnmounted(stopLive)
     <CiTaskCard :ticket-id="ticket.id" :updated-at="ticket.updated_at" @done="load(); loadNotes()" />
 
     <div class="card stack">
-      <div class="row between">
+      <div class="row between card-head">
         <h2 class="card-title">History</h2>
         <label class="inline small"><input v-model="showChanges" type="checkbox" /> Show changes</label>
       </div>
@@ -399,7 +399,7 @@ onUnmounted(stopLive)
         <template v-for="r in historyRows" :key="r.key">
         <li v-if="r.kind === 'change'" class="change-row"><HistoryChange :e="r.item" /></li>
         <li v-else :id="`note-${r.item.id}`" :class="{ public: r.item.is_public, target: route.hash === `#note-${r.item.id}` }">
-          <div class="row small">
+          <div class="row small entry-head">
             <strong>{{ r.item.author || 'Deleted user' }}</strong>
             <span class="muted">{{ r.item.created_at }}</span>
             <span :class="['badge', r.item.is_public ? 'public' : 'internal']">{{ r.item.is_public ? 'Public' : 'Internal' }}</span>
@@ -415,7 +415,7 @@ onUnmounted(stopLive)
     </div>
 
     <div class="card stack related">
-      <div class="tabs" role="tablist">
+      <div class="tabs card-head" role="tablist">
         <button type="button" role="tab" :aria-selected="tab === 'children'" :class="{ active: tab === 'children' }" @click="tab = 'children'">
           Child tickets <span class="count">{{ ticket.children.length }}</span>
         </button>

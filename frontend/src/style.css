@@ -32,13 +32,15 @@ input[type=color] { width: 36px; height: 30px; padding: 2px; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); text-decoration: none; }
-.topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px 24px; background: var(--card); border-bottom: 1px solid var(--border); }
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px max(8px, 2vw); background: var(--card); border-bottom: 1px solid var(--border); }
 .brand { font-weight: 700; font-size: 18px; color: var(--fg); display: inline-flex; align-items: center; gap: 8px; }
 .brand-mark { width: 26px; height: 26px; border-radius: 7px; flex: none; object-fit: contain; }
 .brand-mark.initial { display: inline-grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 15px; line-height: 1; }
 .brand-mark.large { width: 48px; height: 48px; border-radius: 12px; font-size: 26px; }
 .who { display: flex; gap: 12px; align-items: center; }
-.container { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+/* The page fills the window; the side padding is a share of its width
+   (2%, at least 8 px on small screens), the same on both sides. */
+.container { width: 100%; margin: 0 auto; padding: 16px max(8px, 2vw); box-sizing: border-box; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 16px; }
 .narrow { max-width: 360px; margin: 60px auto; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
@@ -53,7 +55,11 @@ button, .button { font: inherit; padding: 8px 14px; border: 0; border-radius: 6p
 button:disabled { opacity: .6; }
 button.link { background: none; color: var(--accent); padding: 0; }
 table.tickets { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
-.tickets th, .tickets td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.tickets th, .tickets td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--border); }
+/* Long words (emails, names) may break, so the table fits the page; IDs
+   and badges stay on one line. */
+.tickets td { overflow-wrap: anywhere; font-size: 14px; }
+.tickets td .mono, .tickets td .badge { white-space: nowrap; overflow-wrap: normal; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
@@ -71,26 +77,26 @@ table.tickets { width: 100%; border-collapse: collapse; background: var(--card);
 .badge.ci-active { background: #d9f5e3; color: #17663a; }
 .badge.ci-maintenance { background: #fff1cc; color: #8a5a00; }
 .badge.ci-retired { background: #e5e7eb; color: #4b5563; }
-dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+dl.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; }
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
 input.attr-key { max-width: 14em; }
 .who a { color: var(--fg); }
 .who a.router-link-active { color: var(--accent); }
-.settings { display: grid; grid-template-columns: 180px 1fr; gap: 24px; align-items: start; }
+.settings { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
 .side { display: flex; flex-direction: column; gap: 4px; }
 .side a { padding: 8px 12px; border-radius: 6px; color: var(--fg); }
 .side a.router-link-active { background: var(--card); border: 1px solid var(--border); color: var(--accent); }
 .side-section { margin: 10px 12px 2px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .pane h2 { margin-top: 0; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .ok { color: #17803d; }
 /* A heads-up inline with a form, e.g. the text was changed by someone else. */
 .notice { margin: 0; padding: 8px 10px; border: 1px solid #e3b341; border-left-width: 4px; border-radius: 6px; background: color-mix(in srgb, #e3b341 12%, var(--card)); }
 button.danger { background: var(--danger); }
 tr.inactive td { opacity: .55; }
 @media (max-width: 640px) {
-  .settings, .grid2 { grid-template-columns: 1fr; }
+  .settings, .grid2 { grid-template-columns: minmax(0, 1fr); }
   .side { flex-direction: row; flex-wrap: wrap; }
   .side-section { flex-basis: 100%; margin: 6px 0 0; padding: 8px 12px 0; }
 }
@@ -235,14 +241,14 @@ td.forget { text-align: right; }
 .builder label { display: flex; flex-direction: column; gap: 4px; }
 .builder label.inline { flex-direction: row; align-items: center; grid-column: 1 / -1; }
 /* Ticket list with its queues on the side. */
-.ticket-layout { display: grid; grid-template-columns: 210px 1fr; gap: 20px; align-items: start; }
+.ticket-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 14px; align-items: start; }
 .ticket-layout > .side { position: sticky; top: 12px; }
 .side .count { float: right; font-size: 12px; color: var(--muted); margin-left: 8px; }
 .side-actions { padding: 6px 12px; }
 .queue-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .queue-head h2 { margin: 0; }
 @media (max-width: 800px) {
-  .ticket-layout { grid-template-columns: 1fr; }
+  .ticket-layout { grid-template-columns: minmax(0, 1fr); }
   .ticket-layout > .side { position: static; flex-direction: row; flex-wrap: wrap; }
 }
 .ticket-title { margin: 0; font-size: 20px; }
@@ -276,4 +282,65 @@ td.forget { text-align: right; }
 .pager button { padding: 4px 10px; background: var(--card); color: var(--fg); border: 1px solid var(--border); }
 .pager button:disabled { opacity: .45; cursor: default; }
 .pager select { padding: 4px 8px; }
-th button.link.sort { color: inherit; font-weight: inherit; white-space: nowrap; }
+th button.link.sort { color: inherit; font-weight: inherit; text-align: left; }
+
+/* Clearer separation between sections (cards), between History entries, and
+   between groups in forms and settings. Tints are mixed from the theme's
+   own colours, so they work in light and dark themes alike. */
+:root { --tint: color-mix(in srgb, var(--fg) 4%, var(--card)); --tint-strong: color-mix(in srgb, var(--fg) 8%, var(--card)); }
+.card { box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 8%, transparent); margin-bottom: 20px; }
+/* A card's heading row: a tinted strip with a rule under it. */
+.card > .card-head { margin: -20px -20px 4px; padding: 12px 20px; background: var(--tint); border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; }
+.card > .tabs.card-head { padding-bottom: 0; }
+.card-title, .card h2 { letter-spacing: -.01em; }
+
+/* History: notes are boxed (public ones tinted with the accent), changes are
+   lighter lines between them. Each entry's who/when sits on its own line. */
+.notes { display: flex; flex-direction: column; gap: 10px; }
+/* Internal notes are amber, like a sticky note; public notes (sent to the
+   contact) take the accent colour. Clearly different in both themes. */
+:root { --note-public: var(--accent); --note-internal: #d4a017; --note-change: #8b6fd6; }
+/* (The three can be changed by admins: branding.js sets them from
+   Settings > Personalisation.) */
+.notes > li { margin-bottom: 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--note-internal) 45%, var(--border)); border-left: 5px solid var(--note-internal); border-radius: 6px; background: color-mix(in srgb, var(--note-internal) 12%, var(--card)); }
+.notes > li, .notes > li.change-row { padding-top: 14px; padding-bottom: 14px; }
+.notes > li .note-body { margin: 10px 0 0; }
+.notes > li .note-body > :first-child { margin-top: 0; }
+.notes > li .note-body > :last-child { margin-bottom: 0; }
+.notes > li.public { border-color: color-mix(in srgb, var(--note-public) 45%, var(--border)); border-left-color: var(--note-public); background: color-mix(in srgb, var(--note-public) 13%, var(--card)); }
+.badge.internal { background: color-mix(in srgb, var(--note-internal) 35%, var(--card)); color: var(--fg); }
+.badge.public { background: color-mix(in srgb, var(--note-public) 35%, var(--card)); color: var(--fg); }
+/* Changes (edits): lighter than notes, with their own colour. */
+.notes > li.change-row { border: 0; border-left: 3px solid var(--note-change); border-radius: 4px; background: color-mix(in srgb, var(--note-change) 9%, var(--card)); padding: 14px 10px 14px 12px; color: var(--muted); font-size: 14px; }
+.notes > li.change-row .change { margin-top: 10px; }
+.notes > li.change-row .change { color: var(--fg); }
+.entry-head { gap: 8px; }
+.notes > li:not(.change-row) .entry-head { padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.notes > li.target { box-shadow: 0 0 0 2px var(--accent); }
+
+/* Facts (ticket and CI fields): a faint rule between rows. */
+dl.facts { gap: 0 16px; }
+dl.facts dt, dl.facts dd { padding: 6px 0; border-bottom: 1px solid var(--border); }
+dl.facts dt:last-of-type, dl.facts dd:last-of-type { border-bottom: 0; }
+
+/* Forms and settings: more room between fields, and a rule between groups. */
+form.stack { gap: 16px; }
+fieldset.plain + fieldset.plain { border-top: 1px solid var(--border); padding-top: 16px; }
+fieldset.plain legend { font-size: 15px; margin-bottom: 8px; }
+label { font-weight: 500; }
+label.inline { font-weight: normal; }
+
+/* Ticket list: a rule between rows and a hover tint. */
+table.tickets td { border-top: 1px solid var(--border); }
+table.tickets tbody tr:hover { background: var(--tint); }
+table.tickets th { background: var(--tint); }
+
+/* Keep the page centred: nothing may be wider than the page. Grid columns
+   use minmax(0, 1fr) so they can shrink below their content, and wide
+   tables scroll inside their own box instead of pushing the page sideways. */
+.table-wrap { max-width: 100%; overflow-x: auto; }
+.table-wrap > table { margin: 0; }
+.stack > *, .row > * { min-width: 0; }
+
+.colour-row { align-items: center; gap: 12px; }
+.colour-row input[type=color] { width: 44px; height: 36px; padding: 2px; flex: none; }

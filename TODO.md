@@ -5,7 +5,6 @@ Planned work, roughly in order of interest. Remove an item when its PR merges.
 
 ## After 1.0
 
-- [ ] **Clearer separation in the UI.** Pages are sometimes hard to follow because sections run into each other. Make the boundaries more obvious: between cards on the ticket page (details, History, related tickets), between entries in History (notes vs. changes, who and when), and between fields and groups in forms and settings. Stronger headings, spacing, borders or background tints, consistently in light and dark themes.
 - [ ] **Service portal.** A simpler page for signed-in users to raise tickets from a catalogue of *canned tickets* that admins set up, e.g. "New starter", "Password reset" or "VPN not working". Each canned ticket assigns to a specific assignment group or queue, can add CIs and starting notes, and has **variables**: fields the requester fills in (text, choice, date, user, CI) that are filled into its title, description and notes. Requesters see and follow their own tickets there.
 - [ ] **SLAs and due dates.** Response and resolution targets per priority, a due date on each ticket, and warnings in queues and notifications before a target is breached.
 - [ ] **CI maintenance mode.** While a CI is in *maintenance*, health checks linked to it log outages but don't open or reopen tickets.

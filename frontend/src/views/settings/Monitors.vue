@@ -141,7 +141,8 @@ const every = (secs) => (secs % 60 === 0 ? `${secs / 60} min` : `${secs} s`)
 
   <p v-if="error" class="error">{{ error }}</p>
 
-  <table v-if="monitors.length" class="tickets">
+  <div v-if="monitors.length" class="table-wrap">
+  <table class="tickets">
     <thead><tr><th>Status</th><th>URL</th><th>Last check</th><th>Ticket</th><th></th></tr></thead>
     <tbody>
       <tr v-for="m in monitors" :key="m.id" :class="{ inactive: !m.enabled }">
@@ -166,6 +167,7 @@ const every = (secs) => (secs % 60 === 0 ? `${secs / 60} min` : `${secs} s`)
       </tr>
     </tbody>
   </table>
+  </div>
   <p v-else-if="!showNew" class="muted">No URLs are being checked yet.</p>
 
   <WebhookChecks />

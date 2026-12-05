@@ -75,6 +75,7 @@ async function remove(c) {
   </div>
   <p v-if="error" class="error">{{ error }}</p>
 
+  <div class="table-wrap">
   <table class="tickets">
     <thead><tr><th>Name</th><th>Email</th><th>Tickets</th><th></th></tr></thead>
     <tbody>
@@ -101,4 +102,5 @@ async function remove(c) {
       <tr v-if="!contacts.length"><td colspan="4" class="muted">{{ search ? 'No matching contacts.' : 'No contacts yet.' }}</td></tr>
     </tbody>
   </table>
+  </div>
 </template>

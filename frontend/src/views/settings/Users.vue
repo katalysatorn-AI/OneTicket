@@ -76,6 +76,7 @@ async function create() {
     <div class="row"><button>Create user</button><span v-if="error" class="error">{{ error }}</span></div>
   </form>
 
+  <div class="table-wrap">
   <table class="tickets">
     <thead><tr><th>Username</th><th>Name</th><th>Job title</th><th>Email</th><th></th></tr></thead>
     <tbody>
@@ -92,4 +93,5 @@ async function create() {
       </tr>
     </tbody>
   </table>
+  </div>
 </template>

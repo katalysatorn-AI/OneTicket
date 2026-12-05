@@ -57,6 +57,7 @@ watch(filters, () => {
   </div>
   <p v-if="error" class="error">{{ error }}</p>
 
+  <div class="table-wrap">
   <table class="tickets">
     <thead><tr><th>ID</th><th>Name</th><th>Kind</th><th>Status</th><th>Owner</th><th>Children</th></tr></thead>
     <tbody>
@@ -71,4 +72,5 @@ watch(filters, () => {
       <tr v-if="!cis.length"><td colspan="6" class="muted">No Configuration Items found.</td></tr>
     </tbody>
   </table>
+  </div>
 </template>

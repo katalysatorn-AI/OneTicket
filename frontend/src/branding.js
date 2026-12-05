@@ -8,6 +8,7 @@ import { api } from './api'
 
 export const TITLE_KEY = 'oneticket.title'
 const LOGO_KEY = 'oneticket.logo'
+const COLOURS_KEY = 'oneticket.historyColours'
 
 function cached(key) {
   try {
@@ -26,7 +27,38 @@ function store(key, value) {
   }
 }
 
-export const branding = reactive({ title: cached(TITLE_KEY) || 'OneTicket', logo: cached(LOGO_KEY) })
+function cachedColours() {
+  try {
+    return JSON.parse(cached(COLOURS_KEY)) || {}
+  } catch {
+    return {}
+  }
+}
+
+export const branding = reactive({
+  title: cached(TITLE_KEY) || 'OneTicket',
+  logo: cached(LOGO_KEY),
+  history_colours: cachedColours(),
+})
+
+// History entry colours (Settings › Personalisation): the CSS variables to
+// set, with null for "use the stylesheet's default".
+export const HISTORY_COLOURS = [
+  { key: 'public', cssVar: '--note-public', label: 'Public notes', hint: 'Sent to the contact. Default: the accent colour.' },
+  { key: 'internal', cssVar: '--note-internal', label: 'Internal notes', hint: 'Seen by staff only. Default: amber.', fallback: '#d4a017' },
+  { key: 'change', cssVar: '--note-change', label: 'Changes', hint: 'Edits to the ticket (status, fields, links). Default: violet.', fallback: '#8b6fd6' },
+]
+export function historyColourVars(colours) {
+  return Object.fromEntries(HISTORY_COLOURS.map((c) => [c.cssVar, colours?.[c.key] || null]))
+}
+
+function applyColours(colours) {
+  const style = document.documentElement.style
+  for (const [v, value] of Object.entries(historyColourVars(colours))) {
+    if (value) style.setProperty(v, value)
+    else style.removeProperty(v)
+  }
+}
 
 // Second-level labels under which the name is one further left
 // (example.co.uk, example.com.au).
@@ -67,5 +99,13 @@ export function startBranding() {
     { immediate: true },
   )
   watch(() => branding.logo, (logo) => store(LOGO_KEY, logo))
+  watch(
+    () => branding.history_colours,
+    (c) => {
+      applyColours(c)
+      store(COLOURS_KEY, c && Object.values(c).some(Boolean) ? JSON.stringify(c) : null)
+    },
+    { immediate: true, deep: true },
+  )
   loadBranding()
 }

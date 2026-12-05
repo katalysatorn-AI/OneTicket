@@ -30,6 +30,7 @@ async function create() {
     <button>Add group</button>
     <span v-if="error" class="error">{{ error }}</span>
   </form>
+  <div class="table-wrap">
   <table class="tickets">
     <thead><tr><th>Name</th><th>Description</th><th>Members</th><th></th></tr></thead>
     <tbody>
@@ -46,4 +47,5 @@ async function create() {
       </tr>
     </tbody>
   </table>
+  </div>
 </template>
