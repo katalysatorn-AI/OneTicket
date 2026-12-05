@@ -57,6 +57,7 @@ Services are named by kind and name in Pangolin (`resource:plex`), so renaming o
 A health check can say which [CI](10-cis.md) it watches. Its outage tickets then come with that CI: it is added when the ticket is opened, reopened or noted, unless the CI is retired.
 
 - **URL checks:** pick the CI in the check's *Edit* form.
+- **No CI yet?** When you search for a CI here (for a URL check, or under *Link Configuration Item* for a webhook service) and none matches, **Create "…"** makes one on the spot: give it a kind and an owner group, then **Create and link** creates it with the name you searched for and links it to the check.
 - **Webhook services** are linked **by name automatically**: Pangolin names what it reports on (resource *Plex*), so the service links to the one CI called *Plex*, ignoring case, if exactly one CI that isn't retired has that name. Two CIs with the same name: no guess. While a service has no CI, each call tries again, so a CI added later is picked up.
 - In the webhook's services table, the **CI** column shows the link and how it was made (*matched by name* or *linked by an admin*). *Link Configuration Item* / *Change* sets it by hand, *Unlink* means "never link", and *Match by name* goes back to automatic. A choice made by hand always wins, and adds the CI to the service's open ticket straight away.
 - Pangolin health checks that come with only a number (*health check 4*) can't match by name: link them by hand.
