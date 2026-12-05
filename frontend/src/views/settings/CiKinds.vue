@@ -36,15 +36,15 @@ const remove = (k) => confirm(`Delete the kind ${k.name}?`) && run(() => api.del
 </script>
 
 <template>
-  <h2>CI kinds</h2>
-  <p class="muted small">What a <RouterLink to="/cis">CI</RouterLink> can be. A kind used by CIs can be renamed, but not deleted until those CIs have another kind.</p>
+  <h2>Configuration Item kinds</h2>
+  <p class="muted small">What a <RouterLink to="/cis">Configuration Item</RouterLink> can be. A kind used by Configuration Items can be renamed, but not deleted until those Configuration Items have another kind.</p>
   <form class="row card" @submit.prevent="create">
     <input v-model="name" placeholder="New kind, e.g. Database" required maxlength="100" />
     <button>Add kind</button>
   </form>
   <p v-if="error" class="error">{{ error }}</p>
   <table class="tickets">
-    <thead><tr><th>Kind</th><th>CIs</th><th></th></tr></thead>
+    <thead><tr><th>Kind</th><th>Configuration Items</th><th></th></tr></thead>
     <tbody>
       <tr v-for="k in kinds" :key="k.id">
         <template v-if="editing?.id === k.id">

@@ -340,7 +340,7 @@ onUnmounted(stopLive)
           <span>{{ ticket.contacts.map((c) => c.email ? `${c.name} <${c.email}>` : c.name).join(', ') || '—' }}</span>
         </div>
         <div class="field">
-          <span>CIs</span>
+          <span>Configuration Items</span>
           <span v-if="ticket.cis.length"><template v-for="(c, i) in ticket.cis" :key="c.id">{{ i ? ', ' : '' }}<RouterLink :to="`/cis/${c.id}`" class="mono">{{ c.id }}</RouterLink> {{ c.name }}</template></span>
           <span v-else>—</span>
         </div>
@@ -366,7 +366,7 @@ onUnmounted(stopLive)
         <ContactsPicker :model-value="ticket.contacts" @update:model-value="patch({ contact_ids: $event.map((c) => c.id) })" />
       </div>
       <div v-if="!closed" class="field">
-        <span>CIs (what the ticket is about)</span>
+        <span>Configuration Items (what the ticket is about)</span>
         <CisPicker :model-value="ticket.cis" @update:model-value="patch({ ci_ids: $event.map((c) => c.id) })" />
       </div>
       <p class="muted small">Opened by {{ ticket.created_by || 'a deleted user' }} · {{ ticket.created_at }} · updated {{ ticket.updated_at }}</p>

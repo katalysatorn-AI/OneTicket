@@ -166,7 +166,7 @@ function ago(iso) {
     </details>
 
     <table v-if="h.services.length" class="tickets">
-      <thead><tr><th>Status</th><th>Service</th><th>Since</th><th>CI</th><th>Ticket</th><th></th></tr></thead>
+      <thead><tr><th>Status</th><th>Service</th><th>Since</th><th>Configuration Item</th><th>Ticket</th><th></th></tr></thead>
       <tbody>
         <tr v-for="s in h.services" :key="s.id">
           <td><span class="badge" :class="`monitor-${s.state}`">{{ s.state }}</span></td>
@@ -184,7 +184,7 @@ function ago(iso) {
               <div v-if="s.ci"><RouterLink :to="`/cis/${s.ci}`" class="mono">{{ s.ci }}</RouterLink> {{ s.ci_name }}</div>
               <div v-if="ciHint(s)" class="muted">{{ ciHint(s) }}</div>
               <div class="row">
-                <button class="link small" @click="startLink(s)">{{ s.ci ? 'Change' : 'Link CI' }}</button>
+                <button class="link small" @click="startLink(s)">{{ s.ci ? 'Change' : 'Link Configuration Item' }}</button>
                 <button v-if="s.ci" class="link small" @click="linkCi(h, s, { ci_id: null })">Unlink</button>
                 <button v-if="s.ci_source === 'manual'" class="link small" @click="linkCi(h, s, { match_by_name: true })">Match by name</button>
               </div>

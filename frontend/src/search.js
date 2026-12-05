@@ -11,7 +11,7 @@ export const KIND_LABELS = {
   user: 'User',
   group: 'Group',
   monitor: 'Health check',
-  ci: 'CI',
+  ci: 'Configuration Item',
   page: 'Page',
 }
 
@@ -81,16 +81,16 @@ export const FILTERS = [
   {
     key: 'ci',
     aliases: ['asset', 'cis'],
-    hint: 'a CI the ticket is about (CI00001 or name)',
+    hint: 'a Configuration Item the ticket is about (CI00001 or name)',
     values: async (typed) => [
-      { value: 'none', label: 'No CI' },
+      { value: 'none', label: 'No Configuration Item' },
       ...(await api.cis({ q: typed }).catch(() => [])).slice(0, 8).map((c) => ({ value: c.id, label: c.name, hint: c.id })),
     ],
   },
   {
     key: 'cikind',
     aliases: ['ci_kind', 'assetkind', 'asset_kind'],
-    hint: 'the kind of a CI the ticket is about',
+    hint: 'the kind of a Configuration Item the ticket is about',
     values: async () => (await api.ciKinds().catch(() => [])).map((k) => ({ value: k.name, label: k.name })),
   },
   { key: 'parent', aliases: ['under'], hint: 'children of a ticket (TICK00001), or none for top-level', values: async () => [{ value: 'none', label: 'None', hint: 'top-level tickets' }] },

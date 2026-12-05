@@ -66,14 +66,14 @@ async function create() {
 }
 
 function noCi() {
-  if (confirm(`Give ${task.value.service} no CI? Its outage tickets won't name one, and no CI task is opened for it again.`))
+  if (confirm(`Give ${task.value.service} no Configuration Item? Its outage tickets won't name one, and no Configuration Item task is opened for it again.`))
     settle(null)
 }
 </script>
 
 <template>
   <div v-if="task" class="card stack ci-task">
-    <h2 class="card-title">CI for this service</h2>
+    <h2 class="card-title">Configuration Item for this service</h2>
     <p class="muted small">
       The webhook <strong>{{ task.webhook }}</strong> reports on the service <strong>{{ task.service }}</strong>
       (now {{ task.state }}<template v-if="task.outage_ticket">, outage ticket
@@ -82,14 +82,14 @@ function noCi() {
 
     <p v-if="task.ci" class="notice">
       Linked to <RouterLink :to="`/cis/${task.ci}`" class="mono">{{ task.ci }}</RouterLink> {{ task.ci_name }}.
-      Its outage tickets name this CI.
+      Its outage tickets name this Configuration Item.
     </p>
-    <p v-else-if="task.ci_source === 'manual'" class="notice">An admin chose no CI for this service.</p>
+    <p v-else-if="task.ci_source === 'manual'" class="notice">An admin chose no Configuration Item for this service.</p>
 
     <template v-else>
       <div class="row">
-        <label class="inline"><input v-model="mode" type="radio" value="create" /> Create a new CI</label>
-        <label class="inline"><input v-model="mode" type="radio" value="link" /> Link an existing CI</label>
+        <label class="inline"><input v-model="mode" type="radio" value="create" /> Create a new Configuration Item</label>
+        <label class="inline"><input v-model="mode" type="radio" value="link" /> Link an existing Configuration Item</label>
       </div>
 
       <form v-if="mode === 'create'" class="stack" @submit.prevent="create">
@@ -106,22 +106,22 @@ function noCi() {
               <option value="">None</option>
               <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
             </select>
-            <span class="hint">Its members can edit the CI.<template v-if="!session.user?.is_admin"> Pick a group you are in.</template></span>
+            <span class="hint">Its members can edit the Configuration Item.<template v-if="!session.user?.is_admin"> Pick a group you are in.</template></span>
           </label>
         </div>
         <label>Description <textarea v-model="form.description" rows="2" placeholder="Optional (markdown)" /></label>
-        <div class="row"><button :disabled="busy">Create CI and link it</button></div>
+        <div class="row"><button :disabled="busy">Create Configuration Item and link it</button></div>
       </form>
 
       <div v-else class="stack">
         <CiPicker v-model="existing" hide-retired />
-        <div class="row"><button :disabled="busy || !existing" @click="settle(existing.id)">Link CI</button></div>
+        <div class="row"><button :disabled="busy || !existing" @click="settle(existing.id)">Link Configuration Item</button></div>
       </div>
 
       <p class="muted small">
-        Either way the service is linked to the CI, the CI is added to its open outage ticket, and this task is resolved.
+        Either way the service is linked to the Configuration Item, the Configuration Item is added to its open outage ticket, and this task is resolved.
         <template v-if="session.user?.is_admin">
-          If the service shouldn't have a CI, <button class="link" :disabled="busy" @click="noCi">choose no CI</button>.
+          If the service shouldn't have a Configuration Item, <button class="link" :disabled="busy" @click="noCi">choose no Configuration Item</button>.
         </template>
       </p>
     </template>

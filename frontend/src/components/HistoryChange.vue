@@ -33,13 +33,13 @@ const show = (field, v) =>
     <span class="muted">{{ e.created_at }}</span>
   </div>
   <div class="change">
-    <span v-if="e.field === 'created'">{{ of === 'ci' ? 'Created the CI' : 'Opened the ticket' }}: <strong>{{ e.new_value }}</strong></span>
+    <span v-if="e.field === 'created'">{{ of === 'ci' ? 'Created the Configuration Item' : 'Opened the ticket' }}: <strong>{{ e.new_value }}</strong></span>
     <span v-else-if="e.field === 'child' || e.field === 'ticket'">
-      {{ e.new_value ? 'Added' : 'Removed' }} {{ e.field === 'ticket' ? 'ticket' : of === 'ci' ? 'child CI' : 'child ticket' }}
+      {{ e.new_value ? 'Added' : 'Removed' }} {{ e.field === 'ticket' ? 'ticket' : of === 'ci' ? 'child Configuration Item' : 'child ticket' }}
       <RouterLink :to="link(e.new_value || e.old_value)"><strong>{{ e.new_value || e.old_value }}</strong></RouterLink>
     </span>
     <span v-else-if="e.field === 'parent' && of === 'ci'">
-      Parent CI: <del>{{ e.old_value || '—' }}</del> → <strong>{{ e.new_value || '—' }}</strong>
+      Parent Configuration Item: <del>{{ e.old_value || '—' }}</del> → <strong>{{ e.new_value || '—' }}</strong>
     </span>
     <span v-else-if="e.field === 'attribute'">
       <template v-if="e.old_value && e.new_value">Attribute <del>{{ e.old_value }}</del> → <strong>{{ e.new_value }}</strong></template>
@@ -50,12 +50,12 @@ const show = (field, v) =>
       {{ e.new_value ? 'Linked' : 'Unlinked' }} {{ e.field === 'monitor' ? 'URL check' : 'webhook service' }} <strong>{{ e.new_value || e.old_value }}</strong>
     </span>
     <span v-else-if="e.field === 'contact_moved' || e.field === 'ci_moved'">
-      Moved {{ e.field === 'ci_moved' ? 'CI' : 'contact' }} <strong>{{ e.old_value }}</strong> to place {{ e.new_value }}
+      Moved {{ e.field === 'ci_moved' ? 'Configuration Item' : 'contact' }} <strong>{{ e.old_value }}</strong> to place {{ e.new_value }}
     </span>
     <span v-else-if="e.field === 'email_sent'">Emailed the public note to {{ e.new_value || '—' }}</span>
     <span v-else-if="e.field === 'email_failed'" class="error">Couldn't email the public note: {{ e.new_value || '—' }}</span>
     <span v-else-if="of === 'ticket' && (e.field === 'contact' || e.field === 'ci')">
-      {{ e.new_value ? 'Added' : 'Removed' }} {{ e.field === 'ci' ? 'CI' : 'contact' }}
+      {{ e.new_value ? 'Added' : 'Removed' }} {{ e.field === 'ci' ? 'Configuration Item' : 'contact' }}
       <strong>{{ e.new_value || e.old_value }}</strong>
     </span>
     <template v-else-if="e.field === 'description'">
