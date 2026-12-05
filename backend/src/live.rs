@@ -32,6 +32,8 @@ enum Change {
     Tickets,
     /// Who is on this ticket (database id) changed.
     Presence(i64),
+    /// This user's notifications changed: sent to that user's tabs only.
+    Notifications(i64),
 }
 
 #[derive(Clone)]
@@ -52,27 +54,36 @@ impl Live {
         let _ = self.tx.send(Change::Tickets);
     }
 
+    /// Tell a user's open tabs that their notifications changed.
+    pub fn notifications_changed(&self, user: i64) {
+        let _ = self.tx.send(Change::Notifications(user));
+    }
+
     /// Tell every open browser that who is on a ticket changed.
     pub fn presence_changed(&self, ticket: i64) {
         let _ = self.tx.send(Change::Presence(ticket));
     }
 
-    fn stream(&self) -> impl Stream<Item = Result<Event, Infallible>> {
+    /// The events for `user`'s tab.
+    fn stream(&self, user: i64) -> impl Stream<Item = Result<Event, Infallible>> {
         // Lagged receivers get a `tickets` event: they missed something (a
-        // missed presence change heals at the next heartbeat). The data must
-        // not be empty: browsers silently drop events without data.
-        BroadcastStream::new(self.tx.subscribe()).map(|change| {
-            Ok(match change {
+        // missed presence change heals at the next heartbeat, a missed
+        // notification when the bell is next opened). The data must not be
+        // empty: browsers silently drop events without data.
+        BroadcastStream::new(self.tx.subscribe()).filter_map(move |change| {
+            Some(Ok(match change {
                 Ok(Change::Presence(id)) => Event::default().event("presence").data(format_id(id)),
+                Ok(Change::Notifications(u)) if u == user => Event::default().event("notifications").data("changed"),
+                Ok(Change::Notifications(_)) => return None,
                 Ok(Change::Tickets) | Err(_) => Event::default().event("tickets").data("changed"),
-            })
+            }))
         })
     }
 }
 
 /// GET /api/events: the event stream for a signed-in user.
-async fn events(State(state): State<AppState>, _u: CurrentUser) -> Response {
-    let sse = Sse::new(state.live.stream()).keep_alive(KeepAlive::new().interval(Duration::from_secs(20)));
+async fn events(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> Response {
+    let sse = Sse::new(state.live.stream(me.id)).keep_alive(KeepAlive::new().interval(Duration::from_secs(20)));
     let mut res = sse.into_response();
     // Ask reverse proxies (nginx and friends) not to buffer the stream.
     res.headers_mut().insert("x-accel-buffering", HeaderValue::from_static("no"));
@@ -85,7 +96,7 @@ pub fn router() -> Router<AppState> {
 }
 
 /// Paths (under /api) whose writes never change tickets.
-const QUIET: &[&str] = &["/auth", "/preferences", "/events", "/presence"];
+const QUIET: &[&str] = &["/auth", "/preferences", "/events", "/presence", "/notifications"];
 
 /// Middleware for the API: after any successful write that could touch
 /// tickets, announce it. Cheap and hard to forget when adding endpoints.

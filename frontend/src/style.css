@@ -246,3 +246,14 @@ td.forget { text-align: right; }
   .ticket-layout > .side { position: static; flex-direction: row; flex-wrap: wrap; }
 }
 .ticket-title { margin: 0; font-size: 20px; }
+
+/* Notification bell (components/NotificationBell.vue) */
+.bell { position: relative; }
+.bell-button { position: relative; display: inline-flex; color: var(--fg); padding: 4px; }
+.bell-count { position: absolute; top: -4px; right: -8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.bell-panel { position: absolute; right: 0; top: calc(100% + 8px); width: min(380px, 90vw); max-height: 70vh; overflow-y: auto; z-index: 50; padding: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); }
+.bell-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.bell-list li { border-top: 1px solid var(--border); }
+.bell-list li button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 4px 8px 12px; text-align: left; color: var(--fg); }
+.bell-list li.unread button { border-left: 3px solid var(--accent); padding-left: 9px; font-weight: 600; }
+.bell-list li.unread .muted { font-weight: 400; }

@@ -5,6 +5,7 @@ import { session, setUser } from './session'
 import GlobalSearch from './components/GlobalSearch.vue'
 import { branding } from './branding'
 import BrandMark from './components/BrandMark.vue'
+import NotificationBell from './components/NotificationBell.vue'
 
 const router = useRouter()
 async function logout() {
@@ -23,6 +24,7 @@ async function logout() {
       <RouterLink to="/contacts">Contacts</RouterLink>
       <RouterLink to="/cis">CIs</RouterLink>
       <RouterLink to="/settings">Settings</RouterLink>
+      <NotificationBell />
       <span class="muted">{{ session.user.display_name || session.user.username }}</span>
       <button class="link" @click="logout">Log out</button>
     </div>

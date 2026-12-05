@@ -420,7 +420,7 @@ async fn is_member(db: &sqlx::SqlitePool, group: i64, user: i64) -> sqlx::Result
 
 /// Tells whoever a new assignment concerns: the assignee if there is a new
 /// one, otherwise the members of a newly set group. Emails go out in the
-/// background (see `notify`).
+/// background (see `notify`), next to in-app notifications.
 fn notify_assignment(
     state: &AppState,
     id: i64,
@@ -428,10 +428,13 @@ fn notify_assignment(
     (old_group, old_assignee): (Option<i64>, Option<i64>),
     (group, assignee): (Option<i64>, Option<i64>),
 ) {
+    use crate::notifications::{self as n, Kind, Who};
     if let Some(a) = assignee.filter(|a| Some(*a) != old_assignee) {
         notify::assigned(state, id, a, me);
+        n::notify(state, Who::User(a), id, Kind::Assigned, me, String::new());
     } else if let Some(g) = group.filter(|g| Some(*g) != old_group && assignee.is_none()) {
         notify::assigned_group(state, id, g, me);
+        n::notify(state, Who::Group(g), id, Kind::AssignedGroup, me, String::new());
     }
 }
 
@@ -753,6 +756,10 @@ async fn update(
     // Tell a new assignee, or a newly set group (not on unassigning, or a
     // re-save that changes nothing).
     notify_assignment(&state, id, &me, (current.assignment_group_id, current.assignee_id), (group, assignee));
+    if status != current.status {
+        use crate::notifications::{notify, Kind, Who};
+        notify(&state, Who::Followers, id, Kind::Status, &me, status);
+    }
     Ok(Json(fetch(&state, id).await?))
 }
 
