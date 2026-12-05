@@ -105,3 +105,16 @@ Nothing is sent to someone when:
 - they have turned assignment emails off in *Preferences*.
 
 The email is sent in the background and never holds up or fails saving the ticket.
+
+## Notifications
+
+The **bell** in the top bar shows how many unread notifications you have, and opens the latest 30. You are notified when someone else:
+
+- assigns a ticket to you;
+- assigns a ticket to one of your groups, with no assignee;
+- adds a note to a ticket you opened or are assigned to (the list shows its first line);
+- changes the status of a ticket you opened or are assigned to.
+
+Your own changes never notify you, and deactivated users get nothing. Changes made by health checks and resolve rules don't notify anyone.
+
+Clicking a notification opens its ticket. **Opening a ticket marks its notifications read**; *Mark all read* clears the rest. The bell updates live, in every tab you have open. Each user keeps their latest 200 notifications.
