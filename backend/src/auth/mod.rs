@@ -11,6 +11,7 @@
 //!   in the database from Settings, and each one is listed in `providers()`.
 
 pub mod local;
+pub mod ratelimit;
 pub mod oidc;
 pub mod password;
 pub mod session;

@@ -2,6 +2,7 @@ mod auth;
 mod audit;
 mod autoclose;
 mod priority;
+mod security;
 mod branding;
 mod cis;
 mod config;
@@ -49,6 +50,8 @@ pub struct AppState {
     pub live: live::Live,
     /// Who is viewing or writing on which ticket (`/api/presence`).
     pub presence: presence::Presence,
+    /// Failed password sign-ins, to rate-limit them.
+    pub login_limiter: auth::ratelimit::LoginLimiter,
 }
 
 #[tokio::main]
@@ -78,6 +81,7 @@ async fn main() -> anyhow::Result<()> {
         monitors: monitors::Checker::new()?,
         live: live::Live::new(),
         presence: presence::Presence::default(),
+        login_limiter: auth::ratelimit::LoginLimiter::default(),
     };
     monitors::spawn(state.clone());
     presence::spawn_sweeper(state.clone());
@@ -119,13 +123,18 @@ async fn main() -> anyhow::Result<()> {
     let app = Router::new()
         .nest("/api", api)
         .fallback_service(spa)
-        .layer(TraceLayer::new_for_http())
+        .layer(axum::middleware::from_fn(security::headers))
+        // Like the default span, but without webhook tokens in the path.
+        .layer(TraceLayer::new_for_http().make_span_with(|req: &axum::http::Request<_>| {
+            tracing::debug_span!("request", method = %req.method(), path = %security::loggable_path(req.uri().path()))
+        }))
         .with_state(state.clone());
 
     let addr = format!("0.0.0.0:{}", state.config.port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!("OneTicket listening on {addr}");
-    axum::serve(listener, app)
+    // With the peer address, for rate-limiting sign-ins without a proxy.
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })

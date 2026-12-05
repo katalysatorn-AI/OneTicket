@@ -26,9 +26,19 @@ fn dummy_hash() -> &'static str {
 
 pub async fn login(
     State(state): State<AppState>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
     jar: CookieJar,
     Json(req): Json<LoginRequest>,
 ) -> AppResult<(CookieJar, Json<User>)> {
+    let address = super::ratelimit::client_address(&headers, Some(peer));
+    if let Some(wait) = state.login_limiter.blocked(&req.username, &address) {
+        let minutes = wait.as_secs().div_ceil(60).max(1);
+        return Err(AppError::TooManyRequests(format!(
+            "too many failed sign-ins; try again in {minutes} minute{}",
+            if minutes == 1 { "" } else { "s" }
+        )));
+    }
     let row: Option<(i64, Option<String>)> = sqlx::query_as(
         "SELECT id, password_hash FROM users WHERE username = ? AND password_hash IS NOT NULL AND is_active = 1",
     )
@@ -47,10 +57,14 @@ pub async fn login(
 
     match (user_id, ok) {
         (Some(id), true) => {
+            state.login_limiter.succeeded(&req.username);
             let user = User::by_id(&state.db, id).await?.ok_or(AppError::Unauthorized)?;
             let jar = session::start(&state, jar, id).await?;
             Ok((jar, Json(user)))
         }
-        _ => Err(AppError::BadRequest("invalid username or password".into())),
+        _ => {
+            state.login_limiter.failed(&req.username, &address);
+            Err(AppError::BadRequest("invalid username or password".into()))
+        }
     }
 }

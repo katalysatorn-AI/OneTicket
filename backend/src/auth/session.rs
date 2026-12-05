@@ -24,15 +24,26 @@ pub fn random_token(n: usize) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// What the database keeps of a session token: its SHA-256, so a copy of
+/// the database can't be used to sign in.
+pub fn token_hash(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Create a session for `user_id` and attach the cookie. Called by every auth
 /// provider once it has established who the user is.
 pub async fn start(state: &AppState, jar: CookieJar, user_id: i64) -> AppResult<CookieJar> {
     let token = random_token(32);
+    // Expired sessions are of no use; clear them out now and then.
+    sqlx::query("DELETE FROM sessions WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now')")
+        .execute(&state.db)
+        .await?;
     sqlx::query(
         "INSERT INTO sessions (token, user_id, expires_at)
          VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))",
     )
-    .bind(&token)
+    .bind(token_hash(&token))
     .bind(user_id)
     .bind(format!("+{} days", state.config.session_days))
     .execute(&state.db)
@@ -60,7 +71,7 @@ impl FromRequestParts<AppState> for CurrentUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_headers(&parts.headers);
-        let token = jar.get(COOKIE_NAME).ok_or(AppError::Unauthorized)?.value().to_string();
+        let token = token_hash(jar.get(COOKIE_NAME).ok_or(AppError::Unauthorized)?.value());
         let user_id: Option<i64> = sqlx::query_scalar(
             "SELECT s.user_id FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.token = ? AND u.is_active = 1 AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
@@ -80,7 +91,7 @@ pub async fn me(CurrentUser(user): CurrentUser) -> Json<User> {
 
 pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> AppResult<CookieJar> {
     if let Some(c) = jar.get(COOKIE_NAME) {
-        sqlx::query("DELETE FROM sessions WHERE token = ?").bind(c.value()).execute(&state.db).await?;
+        sqlx::query("DELETE FROM sessions WHERE token = ?").bind(token_hash(c.value())).execute(&state.db).await?;
     }
     Ok(jar.remove(Cookie::build(COOKIE_NAME).path("/")))
 }
