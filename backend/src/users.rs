@@ -264,13 +264,81 @@ async fn detail(db: &SqlitePool, id: i64) -> AppResult<UserDetail> {
     Ok(UserDetail { user, groups, identities })
 }
 
-async fn list(State(state): State<AppState>, _u: CurrentUser) -> AppResult<Json<Vec<User>>> {
-    let users = sqlx::query_as(&format!("{USER_SELECT} ORDER BY u.username")).fetch_all(&state.db).await?;
-    Ok(Json(users))
+/// What everyone signed in may see of a user: the directory fields. How
+/// they sign in and how SSO manages them is for admins (and themselves,
+/// through `/api/auth/me`).
+#[derive(Serialize)]
+pub struct PublicUser {
+    pub id: i64,
+    pub username: String,
+    pub display_name: Option<String>,
+    pub email: Option<String>,
+    pub job_title: Option<String>,
+    pub department: Option<String>,
+    pub phone: Option<String>,
+    pub is_admin: bool,
+    pub is_active: bool,
 }
 
-async fn get_one(State(state): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<UserDetail>> {
-    Ok(Json(detail(&state.db, id).await?))
+impl From<User> for PublicUser {
+    fn from(u: User) -> Self {
+        PublicUser {
+            id: u.id,
+            username: u.username,
+            display_name: u.display_name,
+            email: u.email,
+            job_title: u.job_title,
+            department: u.department,
+            phone: u.phone,
+            is_admin: u.is_admin,
+            is_active: u.is_active,
+        }
+    }
+}
+
+/// A user as `viewer` may see them: everything for admins, else `PublicUser`.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum UserView {
+    Full(User),
+    Public(PublicUser),
+}
+
+impl User {
+    pub fn view_for(self, viewer: &User) -> UserView {
+        if viewer.is_admin {
+            UserView::Full(self)
+        } else {
+            UserView::Public(self.into())
+        }
+    }
+}
+
+async fn list(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> AppResult<Json<Vec<UserView>>> {
+    let users: Vec<User> = sqlx::query_as(&format!("{USER_SELECT} ORDER BY u.username")).fetch_all(&state.db).await?;
+    Ok(Json(users.into_iter().map(|u| u.view_for(&me)).collect()))
+}
+
+/// GET /api/users/{id}: admins also get sign-in details and linked SSO
+/// identities.
+async fn get_one(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<i64>,
+) -> AppResult<Json<serde_json::Value>> {
+    let d = detail(&state.db, id).await?;
+    let v = if me.is_admin {
+        serde_json::to_value(d)
+    } else {
+        #[derive(Serialize)]
+        struct Public {
+            #[serde(flatten)]
+            user: PublicUser,
+            groups: Vec<GroupRef>,
+        }
+        serde_json::to_value(Public { user: d.user.into(), groups: d.groups })
+    };
+    Ok(Json(v.map_err(anyhow::Error::from)?))
 }
 
 #[derive(Deserialize)]
