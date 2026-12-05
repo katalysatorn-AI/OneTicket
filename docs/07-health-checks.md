@@ -10,7 +10,7 @@ Admins paste one or more URLs (one per line) under **Settings → Health checks*
 - **Expected status**: the HTTP status that counts as up. Empty means any 2xx. Redirects are followed (up to 5) first, and TLS certificates are verified.
 - **Failures before down** (default 3): a URL is only declared down after this many failed checks in a row, so one blip doesn't open a ticket.
 
-When a URL goes down, a ticket *"{name} is down"* is opened with the error, in the name of the admin who added the check. The first good check after that resolves it (applying the usual [resolve rules](02-tickets.md#resolve-rules)) and adds an internal note from *Health check*.
+When a URL goes down, a ticket *"{name} is down"* is opened with the error, by the built-in *OneTicket* system user. The first good check after that resolves it (applying the usual [resolve rules](02-tickets.md#resolve-rules)) and adds an internal note from *Health check*.
 
 - A check never has more than one open ticket. When the URL goes down, what happens depends on its last ticket ([the outage rule](#when-a-service-goes-down-again)).
 - After the URL comes back, the check keeps the link to its resolved ticket, so the next outage reopens it.
@@ -35,7 +35,7 @@ A **webhook** check lets another system tell OneTicket when a service goes down 
 
 The caller can't know ticket numbers, so OneTicket tracks each **service** the webhook reports on by name.
 
-- When a service is reported down, a ticket *"{service} is {status}"* (e.g. *"Plex is unhealthy"*) is opened in the name of the admin who added the webhook, following [the outage rule](#when-a-service-goes-down-again).
+- When a service is reported down, a ticket *"{service} is {status}"* (e.g. *"Plex is unhealthy"*) is opened by the built-in *OneTicket* system user, following [the outage rule](#when-a-service-goes-down-again).
 - When it's reported up again, the ticket is resolved with an internal note. The service keeps the link to it, so the next outage reopens it.
 - A status change while it's down (*degraded* → *unhealthy*) is noted on the ticket; repeats are not.
 - The last 50 calls per webhook are listed with what OneTicket did, and with the body that was sent.
