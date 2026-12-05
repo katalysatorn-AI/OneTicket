@@ -8,6 +8,8 @@ import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
 const MarkdownEditor = defineAsyncComponent(() => import('../components/MarkdownEditor.vue'))
 import { renderMarkdown } from '../markdown'
+import { onTicketsChanged } from '../live'
+import { assignChanged, mergeById } from '../merge'
 
 const props = defineProps({ id: String })
 const route = useRoute()
@@ -16,19 +18,57 @@ const users = ref([])
 const error = ref('')
 
 // Short and long description are edited together and saved with one button.
+// `base` is the server text the boxes were last filled from; edits are
+// measured against it, so changes made elsewhere never count as yours.
 const title = ref('')
 const description = ref('')
+const base = ref({ title: '', description: '' })
 const saved = ref('')
-const dirty = computed(() => ticket.value && (title.value !== ticket.value.title || description.value !== ticket.value.description))
+const dirty = computed(() => title.value !== base.value.title || description.value !== base.value.description)
+// True while focus is anywhere in the text form (someone may be about to type).
+const textFocused = ref(false)
+// Someone else changed the text while this user has unsaved edits. (Server
+// text equal to what's in the boxes, e.g. just after saving, doesn't count.)
+const changedElsewhere = computed(() => {
+  const t = ticket.value
+  if (!t || !dirty.value) return false
+  const moved = t.title !== base.value.title || t.description !== base.value.description
+  const matches = t.title === title.value && t.description === description.value
+  return moved && !matches
+})
 
+// Fill the boxes from the ticket, unless the user is editing them (or
+// `force`, after their own save or when they discard their edits).
+function syncText(force = false) {
+  if (!ticket.value || (!force && (dirty.value || textFocused.value))) return
+  title.value = ticket.value.title
+  description.value = ticket.value.description
+  base.value = { title: ticket.value.title, description: ticket.value.description }
+}
+
+function onTextFocusOut(e) {
+  textFocused.value = e.currentTarget.contains(e.relatedTarget)
+  // Catch up on changes held back while the boxes had focus.
+  if (!textFocused.value) syncText()
+}
+
+// Loads the ticket. A different ticket replaces the page; the same ticket
+// is merged in place, so only what changed re-renders.
 async function load() {
-  error.value = ''
+  const id = props.id
   try {
-    ticket.value = await api.ticket(props.id)
-    title.value = ticket.value.title
-    description.value = ticket.value.description
+    const t = await api.ticket(id)
+    if (id !== props.id) return // navigated away meanwhile
+    error.value = ''
+    if (ticket.value?.id === t.id) {
+      assignChanged(ticket.value, t)
+      syncText()
+    } else {
+      ticket.value = t
+      syncText(true)
+    }
   } catch (e) {
-    error.value = e.status === 404 ? `${props.id} not found` : e.message
+    if (id === props.id) error.value = e.status === 404 ? `${props.id} not found` : e.message
   }
 }
 onMounted(async () => (users.value = await api.users().catch(() => [])))
@@ -45,7 +85,10 @@ async function patch(fields) {
 }
 
 async function saveText() {
-  if (await patch({ title: title.value, description: description.value })) saved.value = 'Saved.'
+  if (await patch({ title: title.value, description: description.value })) {
+    syncText(true)
+    saved.value = 'Saved.'
+  }
 }
 
 // --- Notes ---
@@ -56,12 +99,17 @@ const noteError = ref('')
 const posting = ref(false)
 let pollTimer
 
-async function loadNotes() {
+async function loadNotes({ fresh = false } = {}) {
   clearTimeout(pollTimer)
-  notes.value = await api.notes(props.id).catch(() => [])
+  const id = props.id
+  const next = await api.notes(id).catch(() => null)
+  if (id !== props.id || !next) return
+  // Merge so existing notes keep their DOM; only new or changed ones render.
+  if (fresh) notes.value = next
+  else mergeById(notes.value, next)
   // Public notes are emailed in the background; check back until they settle.
   if (notes.value.some((n) => n.email_status === 'pending')) pollTimer = setTimeout(loadNotes, 2000)
-  scrollToNote()
+  if (fresh) scrollToNote()
 }
 
 // A link to a note (e.g. from search) is /tickets/TICK00001#note-12.
@@ -120,9 +168,17 @@ async function createRelated(fields) {
 }
 
 watch(() => props.id, () => {
+  textFocused.value = false
+  load()
+  loadNotes({ fresh: true })
+}, { immediate: true })
+
+// Live updates: someone else (or a webhook, a health check) changed tickets.
+const stopLive = onTicketsChanged(() => {
   load()
   loadNotes()
-}, { immediate: true })
+})
+onUnmounted(stopLive)
 </script>
 
 <template>
@@ -153,16 +209,20 @@ watch(() => props.id, () => {
           </label>
         </div>
       </div>
-      <form class="stack" @submit.prevent="saveText">
+      <form class="stack" @submit.prevent="saveText" @focusin="textFocused = true" @focusout="onTextFocusOut">
         <label>Short description <input v-model="title" required maxlength="200" /></label>
         <div class="field"><span>Long description</span>
           <MarkdownEditor v-model="description" :ticket-id="ticket.id" :rows="6" placeholder="Details, steps to reproduce, impact…" />
         </div>
         <div class="row">
           <button :disabled="!dirty">Save</button>
-          <button v-if="dirty" type="button" class="link" @click="title = ticket.title; description = ticket.description">Discard changes</button>
+          <button v-if="dirty" type="button" class="link" @click="syncText(true)">Discard changes</button>
           <span v-if="saved && !dirty" class="ok small">{{ saved }}</span>
         </div>
+        <p v-if="changedElsewhere" class="notice small">
+          Someone else changed the short or long description while you were editing. Saving replaces their version with yours.
+          <button type="button" class="link" @click="syncText(true)">Load their version</button> (discards your edits)
+        </p>
       </form>
       <div class="field">
         <span>Contact (affected user / caller)</span>
