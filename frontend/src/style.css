@@ -1,6 +1,6 @@
 :root {
   --bg: #f6f7f9; --fg: #1d2330; --muted: #6b7280; --card: #fff; --border: #e3e6eb;
-  --accent: #2f6fde; --danger: #c0392b;
+  --accent: var(--accent-light); --danger: #c0392b;
   font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   color: var(--fg); background: var(--bg);
 }
@@ -8,9 +8,21 @@
    operating system's setting decides. See src/theme.js. */
 :root { color-scheme: light; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { color-scheme: dark; --bg: #14171c; --fg: #e6e8eb; --muted: #9aa1ab; --card: #1c2027; --border: #2c313a; --accent: #6b9cff; }
+  :root:not([data-theme="light"]) { color-scheme: dark; --bg: #14171c; --fg: #e6e8eb; --muted: #9aa1ab; --card: #1c2027; --border: #2c313a; --accent: var(--accent-dark); }
 }
-:root[data-theme="dark"] { color-scheme: dark; --bg: #14171c; --fg: #e6e8eb; --muted: #9aa1ab; --card: #1c2027; --border: #2c313a; --accent: #6b9cff; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #14171c; --fg: #e6e8eb; --muted: #9aa1ab; --card: #1c2027; --border: #2c313a; --accent: var(--accent-dark); }
+/* Accent colour: data-accent on <html> picks a preset (see src/theme.js).
+   Each preset has a light-theme and a dark-theme shade; the theme rules above
+   choose between them. Blue is the default (no attribute). */
+:root, [data-accent="blue"] { --accent-light: #2f6fde; --accent-dark: #6b9cff; }
+[data-accent="purple"] { --accent-light: #7c3aed; --accent-dark: #a58bfa; }
+[data-accent="teal"]   { --accent-light: #0f766e; --accent-dark: #2fb5a9; }
+[data-accent="green"]  { --accent-light: #15803d; --accent-dark: #4caf6e; }
+[data-accent="orange"] { --accent-light: #c2410c; --accent-dark: #f08a4b; }
+[data-accent="pink"]   { --accent-light: #be185d; --accent-dark: #f06ba8; }
+.swatch { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: var(--accent-light); border: 1px solid var(--border); }
+:root[data-theme="dark"] .swatch { background: var(--accent-dark); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .swatch { background: var(--accent-dark); } }
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); text-decoration: none; }

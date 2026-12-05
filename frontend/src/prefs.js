@@ -7,6 +7,8 @@ import { api } from './api'
 export const DEFAULTS = {
   // 'auto' follows the operating system's light/dark setting.
   theme: 'auto',
+  // Accent colour, one of ACCENTS in theme.js.
+  accent: 'blue',
   'ticketList.filters': { status: '', topLevelOnly: true },
   // Email me when a ticket is assigned to me (read by the server too).
   'email.assigned': true,

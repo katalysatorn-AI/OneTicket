@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { getPref, setPref } from '../../prefs'
+import { ACCENTS } from '../../theme'
 
 const THEMES = [
   { value: 'auto', label: 'Auto (match my system)' },
@@ -28,6 +29,14 @@ async function save(key, value) {
       <label v-for="t in THEMES" :key="t.value" class="inline">
         <input type="radio" name="theme" :value="t.value" :checked="getPref('theme') === t.value" @change="save('theme', t.value)" />
         {{ t.label }}
+      </label>
+    </fieldset>
+    <fieldset class="stack plain">
+      <legend>Accent colour</legend>
+      <label v-for="a in ACCENTS" :key="a.value" class="inline">
+        <input type="radio" name="accent" :value="a.value" :checked="getPref('accent') === a.value" @change="save('accent', a.value)" />
+        <span class="swatch" :data-accent="a.value"></span>
+        {{ a.label }}
       </label>
     </fieldset>
     <fieldset class="stack plain">

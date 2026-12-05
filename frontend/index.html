@@ -5,10 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OneTicket</title>
     <script>
-      // Apply the last-used theme before the app loads (see src/theme.js).
+      // Apply the last-used theme and accent colour before the app loads (see
+      // src/theme.js). An unknown accent matches no CSS rule, so stays blue.
       try {
         const t = localStorage.getItem('oneticket.theme')
         if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
+        const a = localStorage.getItem('oneticket.accent')
+        if (a && a !== 'blue') document.documentElement.dataset.accent = a
       } catch {}
     </script>
   </head>
