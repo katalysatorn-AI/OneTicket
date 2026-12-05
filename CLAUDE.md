@@ -1,8 +1,17 @@
 # CLAUDE.md
 
-Guidance for Claude Code when working in this repository. `README.md` is the
-user-facing documentation (configuration, API table, OIDC setup); read it for
-detail, and keep it up to date when behaviour changes.
+Guidance for Claude Code when working in this repository.
+
+Documentation lives in two places:
+
+- `README.md`: short, for people who want to run OneTicket themselves
+  (features, quick start, `.env` configuration, reverse proxy, backups).
+  Keep it concise; don't add feature detail or the API there.
+- **docs-hub project `oneticket`** (`/opt/stacks/docs/data/oneticket/`, or
+  `$DOCS_HUB_URL/api/raw/oneticket/...` with `$DOCS_HUB_TOKEN`): the full
+  documentation. Pages: `01-installation`, `02-tickets`, `03-contacts`,
+  `04-search`, `05-authentication`, `06-users-groups-settings`,
+  `07-health-checks`, `08-api`, `09-development`. Read it for detail.
 
 ## Response style
 
@@ -68,7 +77,7 @@ Conventions:
   `BadRequest`, `Conflict`, `Internal`). Internal errors are logged and
   returned as a generic message.
 - New API endpoints get a method in `frontend/src/api.js` and a row in the
-  README API table.
+  docs-hub API reference (`oneticket/08-api.md`).
 
 ## Auth and security
 
@@ -142,6 +151,8 @@ using it for another branch first.
   tested. Open PRs with `gh pr create`.
 - **Parallel work uses git worktrees** (`git worktree add`), one per branch,
   so separate pieces of work never share a working tree.
-- Update `README.md` in the same PR when behaviour, configuration or the API
-  changes.
+- When behaviour, configuration or the API changes, update the matching
+  docs-hub page in the same piece of work, and `README.md` only if it affects
+  installation or configuration. docs-hub isn't in git, so mention the docs
+  update in the PR description.
 - Never commit `.env`, `data/`, `secret.key` or database files.
