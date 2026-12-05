@@ -51,6 +51,9 @@ struct TicketRow {
     resolve_when_children_done: bool,
     created_at: String,
     updated_at: String,
+    resolved_at: Option<String>,
+    closed_at: Option<String>,
+    closes_at: Option<String>,
     child_count: i64,
 }
 
@@ -85,6 +88,12 @@ pub struct Ticket {
     pub resolve_when_children_done: bool,
     pub created_at: String,
     pub updated_at: String,
+    /// When it was last resolved (kept once closed).
+    pub resolved_at: Option<String>,
+    /// When it was closed; a closed ticket can't be changed.
+    pub closed_at: Option<String>,
+    /// For a resolved ticket: when it will close by itself.
+    pub closes_at: Option<String>,
     pub child_count: i64,
 }
 
@@ -106,6 +115,9 @@ impl From<TicketRow> for Ticket {
             resolve_when_children_done: r.resolve_when_children_done,
             created_at: r.created_at,
             updated_at: r.updated_at,
+            resolved_at: r.resolved_at,
+            closed_at: r.closed_at,
+            closes_at: r.closes_at,
             child_count: r.child_count,
         }
     }
@@ -116,7 +128,9 @@ const SELECT: &str = "
            c.username AS created_by, a.username AS assignee, t.assignee_id,
            t.assignment_group_id, ag.name AS assignment_group,
            t.resolve_children, t.resolve_when_children_done,
-           t.created_at, t.updated_at,
+           t.created_at, t.updated_at, t.resolved_at, t.closed_at,
+           CASE WHEN t.status = 'resolved' THEN strftime('%Y-%m-%dT%H:%M:%SZ', t.resolved_at,
+                '+' || (SELECT close_after_days FROM ticket_settings WHERE id = 1) || ' days') END AS closes_at,
            (SELECT COUNT(*) FROM tickets k WHERE k.parent_id = t.id) AS child_count
     FROM tickets t
     LEFT JOIN users c ON c.id = t.created_by
@@ -170,11 +184,31 @@ fn path_id(s: &str) -> AppResult<i64> {
 }
 
 fn check_status(s: &str) -> AppResult<()> {
+    if s == "closed" {
+        return Err(AppError::BadRequest(
+            "tickets can't be closed by hand: resolve it, and it closes by itself after the days set in Settings"
+                .into(),
+        ));
+    }
     if STATUSES.contains(&s) {
         Ok(())
     } else {
         Err(AppError::BadRequest(format!("status must be one of {}", STATUSES.join(", "))))
     }
+}
+
+/// Refuses any change to a closed ticket (409): closed tickets are
+/// read-only, including their notes, images and links to other tickets.
+pub async fn ensure_not_closed<'c, E>(db: E, id: i64) -> AppResult<()>
+where
+    E: sqlx::Executor<'c, Database = sqlx::Sqlite>,
+{
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM tickets WHERE id = ?").bind(id).fetch_optional(db).await?;
+    if status.as_deref() == Some("closed") {
+        return Err(AppError::Conflict(format!("{} is closed and can't be changed", format_id(id))));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -382,6 +416,7 @@ async fn create(
         Some(p) => {
             let pid = parse_id(p).ok_or_else(|| AppError::BadRequest("bad parent id".into()))?;
             fetch(&state, pid).await.map_err(|_| AppError::BadRequest(format!("{p} does not exist")))?;
+            ensure_not_closed(&state.db, pid).await?;
             Some(pid)
         }
         None => None,
@@ -442,6 +477,12 @@ async fn create_parent(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(AppError::NotFound)?;
+    // The ticket gets a new parent, and its old parent a new child: neither
+    // may be closed.
+    ensure_not_closed(&mut *tx, id).await?;
+    if let Some(p) = old_parent {
+        ensure_not_closed(&mut *tx, p).await?;
+    }
     let new_id = sqlx::query(
         "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id)
          VALUES (?, ?, ?, ?, ?, ?)",
@@ -503,6 +544,7 @@ async fn update(
 ) -> AppResult<Json<Ticket>> {
     let id = path_id(&id)?;
     let current = fetch(&state, id).await?;
+    ensure_not_closed(&state.db, id).await?;
 
     let title = req.title.as_deref().map(str::trim).unwrap_or(&current.title).to_string();
     if title.is_empty() {
@@ -510,7 +552,9 @@ async fn update(
     }
     let description = req.description.unwrap_or(current.description);
     let status = req.status.unwrap_or_else(|| current.status.clone());
-    check_status(&status)?;
+    if status != current.status {
+        check_status(&status)?;
+    }
     let group = match req.assignment_group_id {
         Some(g) => g,
         None => current.assignment_group_id,

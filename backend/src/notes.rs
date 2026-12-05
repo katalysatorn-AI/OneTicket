@@ -158,6 +158,7 @@ pub async fn create(
     Json(req): Json<NewNote>,
 ) -> AppResult<Json<Note>> {
     let tid = ticket_id(&state, &id).await?;
+    crate::tickets::ensure_not_closed(&state.db, tid).await?;
     let body = req.body.trim();
     if body.is_empty() {
         return Err(AppError::BadRequest("the note is empty".into()));
