@@ -130,6 +130,16 @@ contact, which clears it from any tickets that named it.
 Every ticket has a **short description**, a **long description** and a
 **contact** (in the API these are `title`, `description` and `contact_id`).
 
+**Assignment emails.** When a ticket is created with an assignee (including
+a new child or parent ticket), or an existing ticket is given a different
+assignee, the assignee is emailed through the SMTP server in *Settings*.
+The email says who assigned it and gives the status, contact, parent, the
+description (rendered from markdown, with pasted images) and a link to the
+ticket when `PUBLIC_URL` is set. Nothing is sent when you assign a ticket to
+yourself, when the assignee has no email address or is deactivated, when
+SMTP is off, or when they've turned it off in *Preferences*. The email is
+sent in the background and never holds up or fails saving the ticket.
+
 **Notes.** Add notes at the bottom of a ticket. Internal notes stay inside
 OneTicket. A **public note** is also emailed to the ticket's contact, as
 plain text and HTML, between the greeting and signature set in
@@ -207,7 +217,7 @@ out with a warning, and an unknown filter name is searched as text.
 `/settings` in the UI:
 
 - **My profile** (everyone): name, email, job title, department, phone, and change your own password.
-- **Preferences** (everyone): theme (*Auto*, the default, follows your system's light/dark setting; or always *Light* / *Dark*). Preferences are saved to your account, so they follow you to any browser. The ticket list's status filter and *Top-level only* tickbox are remembered the same way.
+- **Preferences** (everyone): theme (*Auto*, the default, follows your system's light/dark setting; or always *Light* / *Dark*), and whether to be emailed when a ticket is assigned to you (on by default). Preferences are saved to your account, so they follow you to any browser. The ticket list's status filter and *Top-level only* tickbox are remembered the same way.
 - **Users** (admins): add users (with or without a password), edit profiles, manage their groups, disable or delete them, reset or remove passwords, and unlink SSO identities. Deleted users' tickets stay, with no creator or assignee.
 - **Groups** (admins): create, rename and delete groups, manage members, mark a group as granting admin, and map OIDC groups to it.
 - **OIDC providers** (admins): add and configure single sign-on providers.
