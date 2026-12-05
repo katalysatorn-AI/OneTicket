@@ -85,6 +85,7 @@ A ticket can be assigned to an **assignment group** (a team), and then to one of
 - Pick the group with the *Group* picker on a ticket, or when creating one. The *Assignee* list then shows only that group's members, and OneTicket refuses anyone else. Without a group, any active user can be assigned.
 - Changing the group unassigns an assignee who isn't a member of the new group.
 - A group that stops being an assignment group stays on the tickets that have it, but can't be picked any more.
+- **Default assignment group:** an admin can pick one in *Settings › Tickets*. A new ticket gets it when nobody chooses a group: the new-ticket form starts with it selected (choose *None* to create a ticket without a group), and tickets opened by [health checks](07-health-checks.md) and webhooks get it too. It is ignored while the group isn't an assignment group, and cleared if the group is deleted.
 - The ticket list has a *Group* column.
 
 ## Assignment emails
