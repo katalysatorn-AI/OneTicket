@@ -35,6 +35,9 @@ async function uploadImage(ticketId, file) {
 }
 
 export const api = {
+  // { close_after_days }: resolved tickets close by themselves after this.
+  ticketSettings: () => request('GET', '/ticket-settings'),
+  updateTicketSettings: (s) => request('PUT', '/ticket-settings', s),
   // Queues: saved ticket queries, shared with users and groups.
   queues: () => request('GET', '/queues'),
   queue: (id) => request('GET', `/queues/${id}`),
@@ -110,6 +113,9 @@ export const api = {
 }
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'resolved', 'closed']
+// The ones a person can pick: tickets close by themselves some days after
+// being resolved (Settings › Tickets), and closed tickets are read-only.
+export const SETTABLE_STATUSES = STATUSES.filter((s) => s !== 'closed')
 export const statusLabel = (s) => s.replace('_', ' ')
 
 // Default profile fields shown for every user.

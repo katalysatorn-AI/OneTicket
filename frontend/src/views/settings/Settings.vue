@@ -11,6 +11,7 @@ import { session } from '../../session'
       <template v-if="session.user?.is_admin">
         <!-- Admin-only pages, set apart from your own settings. -->
         <div class="side-section" role="separator">Administration</div>
+        <RouterLink to="/settings/tickets">Tickets</RouterLink>
         <RouterLink to="/settings/users">Users</RouterLink>
         <RouterLink to="/settings/groups">Groups</RouterLink>
         <RouterLink to="/settings/oidc">OIDC providers</RouterLink>
