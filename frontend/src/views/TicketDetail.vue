@@ -470,7 +470,7 @@ onUnmounted(stopLive)
         <label class="inline small"><input v-model="showChanges" type="checkbox" /> Show changes</label>
       </div>
       <form v-if="!closed" class="stack" @submit.prevent="addNote">
-        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" placeholder="Add a note… (@username notifies someone)" />
+        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" :mention-users="users" placeholder="Add a note… (type @ to notify someone)" />
         <p v-if="othersWriting('note').length" class="hint presence-hint">{{ othersWriting('note').join(', ') }} {{ othersWriting('note').length === 1 ? 'is' : 'are' }} also writing a note.</p>
         <div class="row between">
           <label class="inline">

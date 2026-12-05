@@ -390,3 +390,9 @@ table.tickets th { background: var(--tint); }
 button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--border); }
 button.secondary[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 button.small { padding: 4px 10px; font-size: 13px; }
+
+/* @mention dropdown in the note editor (CodeMirror autocomplete). */
+.md-editor .cm-tooltip.cm-tooltip-autocomplete { background: var(--card); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.md-editor .cm-tooltip-autocomplete > ul > li { padding: 4px 10px; }
+.md-editor .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--accent); color: #fff; }
+.md-editor .cm-completionDetail { margin-left: 8px; font-style: normal; opacity: 0.75; }
