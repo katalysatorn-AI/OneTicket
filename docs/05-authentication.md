@@ -3,7 +3,7 @@
 Auth is pluggable (`backend/src/auth/`). Every sign-in method ends by calling `session::start(user_id)`, which sets an HttpOnly session cookie, so the rest of the app only ever sees a logged-in user.
 
 - **Local** (`local.rs`): username + password, hashed with **argon2id** and a random per-user salt. Users created through SSO have no password unless an admin sets one.
-- **OIDC** (`oidc.rs`): any OpenID Connect provider (PocketID, Authentik, Keycloak, Entra ID…), configured under **Settings → OIDC providers**.
+- **OIDC** (`oidc.rs`): any OpenID Connect provider (PocketID, Authentik, Keycloak, Entra ID…), configured under **Settings → OIDC providers**. Each provider's settings, including the client secret, are stored sealed with `SECRET_KEY` (see [installation](01-installation.md#keys)); only its slug, name and whether it is enabled are stored readable.
 
 ## Sign-in limits and sessions
 

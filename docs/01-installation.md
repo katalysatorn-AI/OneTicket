@@ -46,7 +46,11 @@ Releases are git tags `vX.Y.Z`; pushing one publishes `X.Y.Z`, `X.Y` and `latest
 | `COOKIE_SECURE` | `true` | Keep `true` behind HTTPS; `false` only for plain-HTTP local testing, otherwise the browser won't send the session cookie |
 | `SESSION_DAYS` | `30` | Login session lifetime |
 | `ONETICKET_TITLE` | – | This instance's title, shown in the browser tab and the top-left, e.g. `OneTicket (non-prod)`. Overrides the title in *Settings › Personalisation* and locks it there, so an environment keeps its own title even if its database is copied from another |
-| `SECRET_KEY` | generated | Base64 of 32 random bytes (`openssl rand -base64 32`) that encrypts stored secrets such as the SMTP password. If unset, one is generated into `secret.key` in the data dir |
+| `SECRET_KEY` | generated | Base64 of 32 random bytes (`openssl rand -base64 32`) that encrypts stored secrets: the SMTP password and the OIDC provider settings. If unset, one is generated into `secret.key` in the data dir |
+| `ENCRYPT_DATA` | – | Encryption of the whole database. Unset: new installs are encrypted, and an admin of an existing unencrypted one is asked on sign-in. `true`: encrypt an existing database on the next start. `false`: don't encrypt (**not supported**). See [Encryption at rest](#encryption-at-rest) |
+| `DATA_KEY` | generated | Base64 of 32 random bytes: the database key, separate from `SECRET_KEY`. If unset, one is generated into `data.key` in the data dir |
+| `OLD_DATA_KEY` | – | Rotating `DATA_KEY`: the old key here, the new one in `DATA_KEY`. Start once, then remove it |
+| `OLD_SECRET_KEY` | – | Rotating `SECRET_KEY`: the old key here, the new one in `SECRET_KEY`. Stored secrets are re-encrypted on start. Remove it afterwards |
 | `RUST_LOG` | `info` | Log level |
 | `ONETICKET_TAG` | `latest` | Image tag to run, see [Image tags](#image-tags) |
 | `COMPOSE_FILE` | `compose.yml` | Extra compose files, see [Compose files](#compose-files) |
@@ -67,9 +71,58 @@ tickets.example.com {
 }
 ```
 
+## Encryption at rest
+
+**Only encrypted installs are supported.** OneTicket uses SQLCipher to encrypt the whole database: tickets, notes, uploaded images, the logo, settings and history. Backups made from it are encrypted too.
+
+- **New installs** start encrypted, unless `ENCRYPT_DATA=false`.
+- **Existing unencrypted installs** (from before 0.18.0): when an admin signs in, they are asked *Encrypt this OneTicket?*
+  - **Encrypt now** restarts OneTicket, which encrypts the database before anything else opens it. The page reloads by itself after a few seconds. The original is replaced only after the encrypted copy has been checked.
+  - **Not now** asks again at the next sign-in. **Don't ask again** stops the prompt.
+  - Or set `ENCRYPT_DATA=true` and restart.
+- **There is no way back** to an unencrypted database from the app.
+
+### Keys
+
+There are two separate keys:
+
+| Key | Set with | Or generated into | Protects |
+|---|---|---|---|
+| Database key | `DATA_KEY` | `data.key` | the whole database file and its backups |
+| Secrets key | `SECRET_KEY` | `secret.key` | the SMTP password and the OIDC provider settings (issuer URL, client ID and secret, scopes, groups claim, options), sealed inside the database |
+
+**If you lose the database key, the data is unrecoverable.** Nobody can open the database or any backup made from it.
+
+A generated `data.key` sits next to the database. Then anyone who copies the whole data directory has both the database and its key. To protect against that, move the key out of the data directory:
+
+1. Copy the value of `data.key` into `DATA_KEY` in `.env` (and `secret.key` into `SECRET_KEY`).
+2. Keep a copy of both somewhere safe, away from the server.
+3. Restart, check OneTicket starts, then delete `data.key` and `secret.key`.
+
+An encrypted database started without its key, or with the wrong one, doesn't start. It stops with `is DATA_KEY / data.key the key it was encrypted with?` rather than starting empty.
+
+### Rotating a key
+
+1. Generate a new key: `openssl rand -base64 32`.
+2. Put the new key in `DATA_KEY` and the old one in `OLD_DATA_KEY` (or `SECRET_KEY` / `OLD_SECRET_KEY` for the secrets key).
+3. Restart once. The log says `re-encrypted the database with the new DATA_KEY`.
+4. Remove `OLD_DATA_KEY` (or `OLD_SECRET_KEY`).
+
+Backups made before the rotation still need the old key: keep it as long as you keep them.
+
+### What is not encrypted
+
+- `data.key`, `secret.key` and `.env`, which hold the keys.
+- Backups made before the database was encrypted.
+- Container logs (usernames, ticket IDs, errors; no ticket text).
+- Traffic: OneTicket serves plain HTTP, so put HTTPS in front of it (see [Reverse proxy](#reverse-proxy)).
+- Emails sent to contacts.
+
 ## Backups
 
-Back up the data directory: `oneticket.db` (SQLite in WAL mode, so include the `-wal` / `-shm` files or stop the container first) and **`secret.key`** if you don't set `SECRET_KEY`. Without the key, saved secrets can't be decrypted and have to be re-entered.
+Back up the data directory: `oneticket.db` (in WAL mode, so include the `-wal` / `-shm` files or stop the container first), plus the keys if you don't set them in `.env`: **`data.key`** (without it the database can't be opened at all) and **`secret.key`** (without it the SMTP password and OIDC providers have to be entered again). Keep the keys apart from the database backups.
+
+An encrypted database can't be copied with `sqlite3 .backup`. Stop the container and copy the files instead.
 
 ## Upgrading
 
@@ -88,7 +141,7 @@ Database migrations run automatically at startup and can't be undone, so back up
 
 With `COMPOSE_FILE=compose.yml:compose.autoupdate.yml` and `ONETICKET_DIR` set in `.env`, a second container, `oneticket-updater` (`docker:cli`, running `deploy/autoupdate.sh`), keeps OneTicket on the newest image of `ONETICKET_TAG`. Every `ONETICKET_UPDATE_INTERVAL` seconds it pulls the image. When the image changed, it:
 
-1. backs up `oneticket.db` to `data/backups/oneticket-<time>-before-<version>.db`, keeping the newest `ONETICKET_KEEP_BACKUPS`;
+1. backs up `oneticket.db` to `data/backups/oneticket-<time>-before-<version>.db`, keeping the newest `ONETICKET_KEEP_BACKUPS`. An unencrypted database is copied with `sqlite3 .backup`. An encrypted one is copied with OneTicket stopped (it is about to be replaced anyway), with its `-wal` file, and the backup stays encrypted;
 2. recreates the `oneticket` container only.
 
 If the backup fails, it doesn't update. It needs the Docker socket and mounts `ONETICKET_DIR` at the same path, so relative paths in `.env` mean the same inside it. Follow it with `docker logs -f oneticket-updater`.
