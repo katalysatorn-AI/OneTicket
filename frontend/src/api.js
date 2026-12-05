@@ -167,6 +167,10 @@ export const api = {
   createParent: (id, t) => request('POST', `/tickets/${id}/parent`, t),
   notes: (id) => request('GET', `/tickets/${id}/notes`),
   addNote: (id, note) => request('POST', `/tickets/${id}/notes`, note),
+  // Watchers: [{ id, username, name }]; watch / unwatch return the new list.
+  watchers: (id) => request('GET', `/tickets/${id}/watchers`),
+  watch: (id) => request('PUT', `/tickets/${id}/watch`),
+  unwatch: (id) => request('DELETE', `/tickets/${id}/watch`),
   noteEmail: () => request('GET', '/note-email'),
   updateNoteEmail: (s) => request('PUT', '/note-email', s),
   monitors: () => request('GET', '/monitors'),
