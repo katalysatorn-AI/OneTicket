@@ -1,12 +1,13 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { readTicketNotifications } from '../notifications'
 import { api, SETTABLE_STATUSES, statusLabel } from '../api'
 import ContactsPicker from '../components/ContactsPicker.vue'
 import CisPicker from '../components/CisPicker.vue'
 import CiTaskCard from '../components/CiTaskCard.vue'
-import TicketHistory from '../components/TicketHistory.vue'
+import HistoryChange from '../components/HistoryChange.vue'
+import { timeline } from '../history'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
@@ -18,10 +19,6 @@ import { assignChanged, mergeById } from '../merge'
 
 const props = defineProps({ id: String })
 const route = useRoute()
-const router = useRouter()
-// ?tab=history shows the History tab, so it can be linked to.
-const view = computed(() => (route.query.tab === 'history' ? 'history' : 'details'))
-const setView = (v) => router.replace({ query: { ...route.query, tab: v === 'history' ? 'history' : undefined } })
 const ticket = ref(null)
 // Closed tickets are read-only: the server refuses changes, and the page
 // shows them without editing controls.
@@ -135,6 +132,22 @@ async function saveText() {
 
 // --- Notes ---
 const notes = ref([])
+
+// --- History: the notes, plus every other change when "Show changes" is
+// ticked (remembered in this browser). ---
+const showChanges = ref(localStorage.getItem('oneticket.showChanges') === '1')
+const changes = ref(null)
+async function loadChanges() {
+  if (!showChanges.value || !ticket.value) return
+  changes.value = await api.ticketHistory(ticket.value.id).catch(() => changes.value)
+}
+watch(showChanges, (on) => {
+  localStorage.setItem('oneticket.showChanges', on ? '1' : '0')
+  loadChanges()
+})
+// Any change to the ticket (here or elsewhere) moves updated_at.
+watch(() => [ticket.value?.id, ticket.value?.updated_at], loadChanges)
+const historyRows = computed(() => timeline(notes.value, showChanges.value ? changes.value : null))
 const noteBody = ref('')
 const notePublic = ref(false)
 const noteError = ref('')
@@ -250,13 +263,6 @@ onUnmounted(stopLive)
       › <span class="mono">{{ ticket.id }}</span>
     </nav>
 
-    <!-- Details (the page as it always was) and History (every change). -->
-    <div class="tabs page-tabs" role="tablist">
-      <button type="button" role="tab" :class="{ active: view === 'details' }" :aria-selected="view === 'details'" @click="setView('details')">Details</button>
-      <button type="button" role="tab" :class="{ active: view === 'history' }" :aria-selected="view === 'history'" @click="setView('history')">History</button>
-    </div>
-    <template v-if="view === 'details'">
-
     <div class="card stack">
       <p v-if="others.length" class="presence" aria-live="polite">
         <span v-for="v in others" :key="v.user_id" :class="['presence-item', v.activity]">{{ describe(v) }}</span>
@@ -334,20 +340,26 @@ onUnmounted(stopLive)
     <CiTaskCard :ticket-id="ticket.id" :updated-at="ticket.updated_at" @done="load(); loadNotes()" />
 
     <div class="card stack">
-      <h2 class="card-title">Notes</h2>
+      <div class="row between">
+        <h2 class="card-title">History</h2>
+        <label class="inline small"><input v-model="showChanges" type="checkbox" /> Show changes</label>
+      </div>
       <ul class="notes">
-        <li v-for="n in notes" :id="`note-${n.id}`" :key="n.id" :class="{ public: n.is_public, target: route.hash === `#note-${n.id}` }">
+        <template v-for="r in historyRows" :key="r.key">
+        <li v-if="r.kind === 'change'" class="change-row"><HistoryChange :e="r.item" /></li>
+        <li v-else :id="`note-${r.item.id}`" :class="{ public: r.item.is_public, target: route.hash === `#note-${r.item.id}` }">
           <div class="row small">
-            <strong>{{ n.author || 'Deleted user' }}</strong>
-            <span class="muted">{{ n.created_at }}</span>
-            <span :class="['badge', n.is_public ? 'public' : 'internal']">{{ n.is_public ? 'Public' : 'Internal' }}</span>
-            <span v-if="n.email_status" :class="['email-status', n.email_status]">
-              {{ EMAIL_LABELS[n.email_status] }}<template v-if="n.email_to && n.email_status !== 'skipped'"> to {{ n.email_to }}</template><template v-if="n.email_error">: {{ n.email_error }}</template>
+            <strong>{{ r.item.author || 'Deleted user' }}</strong>
+            <span class="muted">{{ r.item.created_at }}</span>
+            <span :class="['badge', r.item.is_public ? 'public' : 'internal']">{{ r.item.is_public ? 'Public' : 'Internal' }}</span>
+            <span v-if="r.item.email_status" :class="['email-status', r.item.email_status]">
+              {{ EMAIL_LABELS[r.item.email_status] }}<template v-if="r.item.email_to && r.item.email_status !== 'skipped'"> to {{ r.item.email_to }}</template><template v-if="r.item.email_error">: {{ r.item.email_error }}</template>
             </span>
           </div>
-          <div class="markdown note-body" v-html="renderMarkdown(n.body)" />
+          <div class="markdown note-body" v-html="renderMarkdown(r.item.body)" />
         </li>
-        <li v-if="!notes.length" class="muted">No notes yet.</li>
+        </template>
+        <li v-if="!historyRows.length" class="muted">No notes yet.</li>
       </ul>
       <form v-if="!closed" class="stack" @submit.prevent="addNote">
         <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" placeholder="Add a note…" />
@@ -430,7 +442,5 @@ onUnmounted(stopLive)
                   :submit-label="newRelated === 'parent' ? 'Create parent' : 'Create child'"
                   @submit="createRelated" />
     </Modal>
-    </template>
-    <TicketHistory v-else :ticket-id="ticket.id" :updated-at="ticket.updated_at" />
   </template>
 </template>
