@@ -399,3 +399,9 @@ button.small { padding: 4px 10px; font-size: 13px; }
 
 .canned-preview { max-width: 40em; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .canned-select { width: auto; }
+
+.report-period { flex-wrap: wrap; align-items: center; gap: 10px; }
+.report-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 12px 0; }
+.tile-value { font-size: 1.8em; font-weight: 600; }
+.report-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.report-table { margin-bottom: 18px; }

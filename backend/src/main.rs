@@ -6,6 +6,7 @@ mod canned;
 mod priority;
 mod security;
 mod portal;
+mod reports;
 mod sla;
 mod tokens;
 mod watchers;
@@ -120,6 +121,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/images", images::router())
         .nest("/attachments", attachments::router())
         .nest("/canned-responses", canned::router())
+        .nest("/reports", reports::router())
         .nest("/search", search::router())
         .nest("/contacts", contacts::router())
         .nest("/cis", cis::router())

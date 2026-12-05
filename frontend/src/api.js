@@ -206,6 +206,8 @@ export const api = {
   createCannedResponse: (c) => request('POST', '/canned-responses', c),
   updateCannedResponse: (id, c) => request('PUT', `/canned-responses/${id}`, c),
   deleteCannedResponse: (id) => request('DELETE', `/canned-responses/${id}`),
+  // Reports for a period (dates, both included); CSV at /api/reports/tickets.csv.
+  report: (from, to) => request('GET', `/reports?${new URLSearchParams({ from, to })}`),
   noteEmail: () => request('GET', '/note-email'),
   updateNoteEmail: (s) => request('PUT', '/note-email', s),
   monitors: () => request('GET', '/monitors'),
