@@ -13,6 +13,7 @@ mod search;
 mod smtp;
 mod tickets;
 mod users;
+mod webhooks;
 
 use std::sync::Arc;
 
@@ -73,7 +74,9 @@ async fn main() -> anyhow::Result<()> {
         .nest("/oidc-providers", auth::oidc::admin_router())
         .nest("/smtp", smtp::router())
         .nest("/note-email", notes::settings_router())
-        .nest("/monitors", monitors::router());
+        .nest("/monitors", monitors::router())
+        .nest("/webhook-checks", webhooks::router())
+        .nest("/webhooks", webhooks::receiver());
 
     // Serve the built Vue app; unknown paths fall back to index.html so the
     // client-side router can handle deep links like /tickets/TICK00001.

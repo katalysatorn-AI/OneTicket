@@ -1,0 +1,691 @@
+//! Webhook health checks. Another system calls OneTicket when a service
+//! goes down or comes back, and OneTicket opens and resolves tickets for it.
+//! The caller can't know ticket numbers, so each service is tracked by what
+//! the caller calls it: a "down" for a service opens a ticket (unless one is
+//! already open), and an "up" resolves it.
+//!
+//! Each webhook has a secret URL, `/api/webhooks/<token>`, which accepts:
+//!
+//! - **Pangolin** alert webhooks: `{"event": "resource_unhealthy",
+//!   "status": "unhealthy", "data": {"resourceName": "Plex", ...}}`, for
+//!   sites, resources and health checks. Pangolin's test alerts are logged
+//!   but never open tickets.
+//! - **Uptime Kuma** webhooks: `{"heartbeat": {"status": 0}, "monitor":
+//!   {"name": "Plex"}, "msg": "..."}`.
+//! - **Anything else** as plain JSON, `{"service": "Plex", "status": "down",
+//!   "message": "..."}`, or as query parameters on a GET or POST:
+//!   `?service=Plex&status=down`.
+
+use axum::{
+    body::Bytes,
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::IntoResponse,
+    routing::{delete, get, patch},
+    Json, Router,
+};
+use rand_core::{OsRng, RngCore};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+
+use crate::{
+    auth::CurrentUser,
+    error::{AppError, AppResult},
+    tickets::{self, format_id},
+    users::require_admin,
+    AppState,
+};
+
+/// Calls kept per webhook in its recent-events log.
+const EVENTS_KEPT: i64 = 50;
+/// How much of a call's body is kept in the log.
+const PAYLOAD_KEPT: usize = 4096;
+
+// ---------------------------------------------------------------------------
+// Reading a call
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    Down,
+    Up,
+}
+
+/// What a call says, whatever format it came in.
+#[derive(Debug, PartialEq)]
+pub struct Event {
+    /// Lowercase key the service is tracked by, e.g. "resource:plex".
+    pub key: String,
+    /// The service's name for display, e.g. "Plex".
+    pub name: String,
+    /// The caller's word for the state: offline, unhealthy, down, ...
+    pub status: String,
+    /// Down, up, or neither (a status OneTicket doesn't act on, like
+    /// Pangolin's "unknown").
+    pub signal: Option<Signal>,
+    /// Extra detail for the ticket and notes.
+    pub detail: Option<String>,
+    /// A test call (Pangolin's "Send test"): logged, never acted on.
+    pub test: bool,
+}
+
+/// Down or up, from the many words monitoring tools use.
+pub fn classify(status: &str) -> Option<Signal> {
+    match status.trim().to_lowercase().as_str() {
+        "down" | "offline" | "unhealthy" | "degraded" | "fail" | "failed" | "failure" | "failing" | "critical" | "error"
+        | "problem" | "firing" | "alert" | "unreachable" | "0" | "false" => Some(Signal::Down),
+        "up" | "online" | "healthy" | "ok" | "okay" | "resolved" | "recovered" | "recovery" | "success" | "1"
+        | "true" => Some(Signal::Up),
+        _ => None,
+    }
+}
+
+fn text(v: Option<&Value>) -> Option<String> {
+    match v? {
+        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+/// Pangolin's alert webhook. Its `event` says what kind of thing it is
+/// about: a site, a resource or a health check.
+fn pangolin(body: &Value) -> Option<Result<Event, String>> {
+    let event = body.get("event")?.as_str()?;
+    let data = body.get("data")?;
+    let (kind, label) = [("health_check_", "health check"), ("resource_", "resource"), ("site_", "site")]
+        .into_iter()
+        .find(|(prefix, _)| event.starts_with(prefix))?;
+    let field = |suffix: &str| {
+        let camel = match kind {
+            "health_check_" => "healthCheck",
+            "resource_" => "resource",
+            _ => "site",
+        };
+        text(data.get(format!("{camel}{suffix}")))
+    };
+    let Some(name) = field("Name").or_else(|| field("Id").map(|id| format!("{label} {id}"))) else {
+        return Some(Err(format!("Pangolin {event} event names no {label}")));
+    };
+    let status = text(body.get("status")).or_else(|| text(data.get("status"))).unwrap_or_else(|| "unknown".into());
+    Some(Ok(Event {
+        key: format!("{}:{}", kind.trim_end_matches('_'), name.to_lowercase()),
+        signal: classify(&status),
+        detail: Some(format!("Pangolin reported {label} {name} as {status} ({event}).")),
+        test: data.get("test").and_then(Value::as_bool).unwrap_or(false),
+        name,
+        status,
+    }))
+}
+
+/// Uptime Kuma's webhook: a heartbeat (status 0 down, 1 up) for a monitor.
+fn uptime_kuma(body: &Value) -> Option<Result<Event, String>> {
+    let beat = body.get("heartbeat")?;
+    // Kuma's "Test" button sends no heartbeat and no monitor.
+    if beat.is_null() && body.get("monitor").is_some_and(Value::is_null) {
+        return Some(Ok(Event {
+            key: "kuma:test".into(),
+            name: "Uptime Kuma test".into(),
+            status: "test".into(),
+            signal: None,
+            detail: text(body.get("msg")),
+            test: true,
+        }));
+    }
+    let name = text(body.get("monitor")?.get("name"))?;
+    let status = match beat.get("status").and_then(Value::as_i64) {
+        Some(0) => "down",
+        Some(1) => "up",
+        Some(2) => "pending",
+        Some(3) => "maintenance",
+        _ => "unknown",
+    };
+    Some(Ok(Event {
+        key: format!("kuma:{}", name.to_lowercase()),
+        signal: classify(status),
+        detail: text(beat.get("msg")).or_else(|| text(body.get("msg"))),
+        name,
+        status: status.into(),
+        test: false,
+    }))
+}
+
+/// Plain JSON or query parameters: a service name and a status.
+fn generic(body: Option<&Value>, query: &HashMap<String, String>) -> Result<Event, String> {
+    let pick = |keys: &[&str]| {
+        keys.iter().find_map(|k| {
+            query.get(*k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).or_else(|| text(body.and_then(|b| b.get(*k))))
+        })
+    };
+    let name = pick(&["service", "name", "host", "monitor"])
+        .ok_or("no service name: send \"service\" (in the JSON body or as ?service=)")?;
+    let status = pick(&["status", "state"]).ok_or("no status: send \"status\", e.g. down or up")?;
+    Ok(Event {
+        key: format!("service:{}", name.to_lowercase()),
+        signal: classify(&status),
+        detail: pick(&["message", "msg", "description", "error"]),
+        name,
+        status,
+        test: false,
+    })
+}
+
+/// Reads a call. Query parameters win over the body, so a tool with a fixed
+/// body can still be pointed at a service with ?service=.
+pub fn read(body: &[u8], query: &HashMap<String, String>) -> Result<Event, String> {
+    let json: Option<Value> = if body.iter().all(u8::is_ascii_whitespace) {
+        None
+    } else {
+        Some(serde_json::from_slice(body).map_err(|e| format!("the body isn't JSON: {e}"))?)
+    };
+    if !query.contains_key("service") {
+        if let Some(j) = &json {
+            if let Some(e) = pangolin(j).or_else(|| uptime_kuma(j)) {
+                return e;
+            }
+        }
+    }
+    generic(json.as_ref(), query)
+}
+
+// ---------------------------------------------------------------------------
+// Acting on a call
+
+#[derive(Serialize)]
+pub struct Outcome {
+    pub service: Option<String>,
+    pub state: Option<&'static str>,
+    pub outcome: String,
+    pub ticket: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ServiceRow {
+    state: String,
+    last_status: Option<String>,
+    ticket_id: Option<i64>,
+}
+
+async fn ticket_open(tx: &mut sqlx::SqliteConnection, id: Option<i64>) -> AppResult<Option<i64>> {
+    let Some(id) = id else { return Ok(None) };
+    Ok(sqlx::query_scalar("SELECT id FROM tickets WHERE id = ? AND status NOT IN ('resolved', 'closed')")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?)
+}
+
+async fn add_note(tx: &mut sqlx::SqliteConnection, ticket_id: i64, body: &str) -> AppResult<()> {
+    sqlx::query("INSERT INTO ticket_notes (ticket_id, author_label, body) VALUES (?, 'Health check', ?)")
+        .bind(ticket_id)
+        .bind(body)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE tickets SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+        .bind(ticket_id)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+/// Updates the service's state and its ticket. Returns what happened.
+async fn apply(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event) -> AppResult<(Option<&'static str>, String, Option<i64>)> {
+    let Some(signal) = ev.signal else {
+        return Ok((None, format!("ignored: '{}' is neither down nor up", ev.status), None));
+    };
+    let existing: Option<ServiceRow> =
+        sqlx::query_as("SELECT state, last_status, ticket_id FROM webhook_services WHERE webhook_id = ? AND service_key = ?")
+            .bind(hook.id)
+            .bind(&ev.key)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let (was, last_status, ticket) = match &existing {
+        Some(s) => (Some(s.state.as_str()), s.last_status.clone(), s.ticket_id),
+        None => (None, None, None),
+    };
+    let detail = ev.detail.as_deref().map(|d| format!("\n\n{d}")).unwrap_or_default();
+
+    let (state, outcome, ticket_id) = match signal {
+        Signal::Down => match ticket_open(tx, ticket).await? {
+            // Still down. Say so on the ticket only if the status changed
+            // (degraded -> unhealthy), so repeats don't flood it.
+            Some(tid) if was == Some("down") => {
+                if last_status.as_deref() != Some(ev.status.as_str()) {
+                    add_note(tx, tid, &format!("{} is now {}.{detail}", ev.name, ev.status)).await?;
+                    ("down", format!("still down, now {}; noted on {}", ev.status, format_id(tid)), Some(tid))
+                } else {
+                    ("down", format!("already down; {} is open", format_id(tid)), Some(tid))
+                }
+            }
+            _ if was == Some("down") => {
+                // Someone resolved or closed the ticket while it was still down:
+                // don't reopen until it has come back and gone down again.
+                ("down", "already down; its ticket was resolved or closed by hand, so no new one".into(), ticket)
+            }
+            _ => {
+                let tid = open_ticket(tx, hook, ev).await?;
+                ("down", format!("down; opened {}", format_id(tid)), Some(tid))
+            }
+        },
+        Signal::Up => match ticket_open(tx, ticket).await? {
+            Some(tid) => {
+                if tickets::resolve(tx, tid).await? {
+                    add_note(
+                        tx,
+                        tid,
+                        &format!("{} is back {}. Resolved automatically by the webhook \"{}\".{detail}", ev.name, ev.status, hook.name),
+                    )
+                    .await?;
+                }
+                ("up", format!("back up; resolved {}", format_id(tid)), None)
+            }
+            None if was == Some("down") => ("up", "back up; its ticket was already resolved or closed".into(), None),
+            None => ("up", "up; nothing to do".into(), None),
+        },
+    };
+
+    sqlx::query(
+        "INSERT INTO webhook_services (webhook_id, service_key, name, state, last_status, last_message, ticket_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (webhook_id, service_key) DO UPDATE SET
+            name = excluded.name, last_status = excluded.last_status, last_message = excluded.last_message,
+            ticket_id = excluded.ticket_id, last_event_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+            state_changed_at = CASE WHEN state = excluded.state THEN state_changed_at
+                                    ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END,
+            state = excluded.state",
+    )
+    .bind(hook.id)
+    .bind(&ev.key)
+    .bind(&ev.name)
+    .bind(state)
+    .bind(&ev.status)
+    .bind(&ev.detail)
+    .bind(ticket_id)
+    .execute(&mut *tx)
+    .await?;
+    Ok((Some(state), outcome, ticket_id))
+}
+
+async fn open_ticket(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event) -> AppResult<i64> {
+    let title = format!("{} is {}", ev.name, ev.status);
+    let description = format!(
+        "The webhook \"{hook}\" reported {name} as {status}.{detail}\n\n\
+         This ticket is resolved automatically when the webhook reports {name} as up again.",
+        hook = hook.name,
+        name = ev.name,
+        status = ev.status,
+        detail = ev.detail.as_deref().map(|d| format!("\n\n{d}")).unwrap_or_default(),
+    );
+    // In the name of the admin who added the webhook; if their account is
+    // gone, the first user (tickets need a creator).
+    let id = sqlx::query(
+        "INSERT INTO tickets (title, description, created_by)
+         VALUES (?, ?, COALESCE(?, (SELECT MIN(id) FROM users)))",
+    )
+    .bind(title)
+    .bind(description)
+    .bind(hook.created_by)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    Ok(id)
+}
+
+#[derive(sqlx::FromRow)]
+struct Hook {
+    id: i64,
+    name: String,
+    enabled: bool,
+    created_by: Option<i64>,
+}
+
+fn clip(body: &[u8]) -> Option<String> {
+    if body.is_empty() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(body);
+    let mut end = s.len().min(PAYLOAD_KEPT);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    Some(s[..end].to_string())
+}
+
+/// GET or POST /api/webhooks/{token}: no session; the token is the secret.
+async fn receive(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> AppResult<impl IntoResponse> {
+    let hook: Hook = sqlx::query_as("SELECT id, name, enabled, created_by FROM webhooks WHERE token = ?")
+        .bind(&token)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    let mut tx = state.db.begin().await?;
+    let parsed = read(&body, &query);
+    let (status, result) = match &parsed {
+        Err(why) => (StatusCode::BAD_REQUEST, Outcome { service: None, state: None, outcome: format!("rejected: {why}"), ticket: None }),
+        Ok(ev) if !hook.enabled => (
+            StatusCode::OK,
+            Outcome { service: Some(ev.name.clone()), state: None, outcome: "ignored: this webhook is turned off".into(), ticket: None },
+        ),
+        Ok(ev) if ev.test => (
+            StatusCode::OK,
+            Outcome { service: Some(ev.name.clone()), state: None, outcome: "test received; no ticket opened".into(), ticket: None },
+        ),
+        Ok(ev) => {
+            let (st, outcome, tid) = apply(&mut tx, &hook, ev).await?;
+            (StatusCode::OK, Outcome { service: Some(ev.name.clone()), state: st, outcome, ticket: tid.map(format_id) })
+        }
+    };
+
+    let (service, ev_status) = match &parsed {
+        Ok(ev) => (Some(ev.name.as_str()), Some(ev.status.as_str())),
+        Err(_) => (None, None),
+    };
+    sqlx::query("INSERT INTO webhook_events (webhook_id, service, status, outcome, ticket_id, payload) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(hook.id)
+        .bind(service)
+        .bind(ev_status)
+        .bind(&result.outcome)
+        .bind(result.ticket.as_deref().and_then(tickets::parse_id))
+        .bind(clip(&body))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "DELETE FROM webhook_events WHERE webhook_id = ? AND id NOT IN
+           (SELECT id FROM webhook_events WHERE webhook_id = ? ORDER BY id DESC LIMIT ?)",
+    )
+    .bind(hook.id)
+    .bind(hook.id)
+    .bind(EVENTS_KEPT)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE webhooks SET last_received_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+        .bind(hook.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    tracing::info!(webhook = %hook.name, "webhook call: {}", result.outcome);
+    Ok((status, Json(result)))
+}
+
+/// Mounted at /api/webhooks: the URL callers use.
+pub fn receiver() -> Router<AppState> {
+    Router::new().route("/{token}", get(receive).post(receive))
+}
+
+// ---------------------------------------------------------------------------
+// Admin API
+
+fn new_token() -> String {
+    let mut bytes = [0u8; 24];
+    OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct ServiceView {
+    pub id: i64,
+    pub name: String,
+    pub state: String,
+    pub last_status: Option<String>,
+    pub last_message: Option<String>,
+    pub last_event_at: String,
+    pub state_changed_at: String,
+    #[serde(skip)]
+    pub ticket_id: Option<i64>,
+    #[sqlx(skip)]
+    pub ticket: Option<String>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct EventView {
+    pub id: i64,
+    pub received_at: String,
+    pub service: Option<String>,
+    pub status: Option<String>,
+    pub outcome: String,
+    #[serde(skip)]
+    pub ticket_id: Option<i64>,
+    #[sqlx(skip)]
+    pub ticket: Option<String>,
+    pub payload: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct WebhookView {
+    pub id: i64,
+    pub name: String,
+    pub enabled: bool,
+    /// The URL to give the caller. Absolute when PUBLIC_URL is set.
+    pub url: String,
+    pub last_received_at: Option<String>,
+    pub created_at: String,
+    pub services: Vec<ServiceView>,
+    pub events: Vec<EventView>,
+}
+
+async fn view(state: &AppState, id: i64) -> AppResult<WebhookView> {
+    let (name, enabled, token, last_received_at, created_at): (String, bool, String, Option<String>, String) =
+        sqlx::query_as("SELECT name, enabled, token, last_received_at, created_at FROM webhooks WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or(AppError::NotFound)?;
+    let mut services: Vec<ServiceView> = sqlx::query_as(
+        "SELECT id, name, state, last_status, last_message, last_event_at, state_changed_at, ticket_id
+         FROM webhook_services WHERE webhook_id = ? ORDER BY state = 'up', name COLLATE NOCASE",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await?;
+    for s in &mut services {
+        s.ticket = s.ticket_id.map(format_id);
+    }
+    let mut events: Vec<EventView> = sqlx::query_as(
+        "SELECT id, received_at, service, status, outcome, ticket_id, payload
+         FROM webhook_events WHERE webhook_id = ? ORDER BY id DESC LIMIT 20",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await?;
+    for e in &mut events {
+        e.ticket = e.ticket_id.map(format_id);
+    }
+    let base = state.config.public_url.as_deref().unwrap_or("").trim_end_matches('/');
+    Ok(WebhookView { id, name, enabled, url: format!("{base}/api/webhooks/{token}"), last_received_at, created_at, services, events })
+}
+
+async fn list(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> AppResult<Json<Vec<WebhookView>>> {
+    require_admin(&me)?;
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM webhooks ORDER BY name COLLATE NOCASE").fetch_all(&state.db).await?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        out.push(view(&state, id).await?);
+    }
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+pub struct NewWebhook {
+    pub name: String,
+}
+
+fn clean_name(name: &str) -> AppResult<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("give the webhook a name, e.g. Pangolin".into()));
+    }
+    Ok(name.chars().take(100).collect())
+}
+
+async fn create(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(req): Json<NewWebhook>,
+) -> AppResult<Json<WebhookView>> {
+    require_admin(&me)?;
+    let id = sqlx::query("INSERT INTO webhooks (name, token, created_by) VALUES (?, ?, ?)")
+        .bind(clean_name(&req.name)?)
+        .bind(new_token())
+        .bind(me.id)
+        .execute(&state.db)
+        .await?
+        .last_insert_rowid();
+    Ok(Json(view(&state, id).await?))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateWebhook {
+    pub name: Option<String>,
+    pub enabled: Option<bool>,
+    /// Replace the secret in the URL; the old URL stops working.
+    #[serde(default)]
+    pub new_token: bool,
+}
+
+async fn update(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<i64>,
+    Json(req): Json<UpdateWebhook>,
+) -> AppResult<Json<WebhookView>> {
+    require_admin(&me)?;
+    view(&state, id).await?; // 404 if it doesn't exist
+    let name = req.name.as_deref().map(clean_name).transpose()?;
+    sqlx::query(
+        "UPDATE webhooks SET name = COALESCE(?, name), enabled = COALESCE(?, enabled),
+            token = CASE WHEN ? THEN ? ELSE token END,
+            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
+    )
+    .bind(name)
+    .bind(req.enabled)
+    .bind(req.new_token)
+    .bind(new_token())
+    .bind(id)
+    .execute(&state.db)
+    .await?;
+    Ok(Json(view(&state, id).await?))
+}
+
+async fn remove(State(state): State<AppState>, CurrentUser(me): CurrentUser, Path(id): Path<i64>) -> AppResult<StatusCode> {
+    require_admin(&me)?;
+    let n = sqlx::query("DELETE FROM webhooks WHERE id = ?").bind(id).execute(&state.db).await?.rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Forget a service (e.g. one that was renamed). Its ticket stays as it is.
+async fn forget_service(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, service_id)): Path<(i64, i64)>,
+) -> AppResult<StatusCode> {
+    require_admin(&me)?;
+    let n = sqlx::query("DELETE FROM webhook_services WHERE id = ? AND webhook_id = ?")
+        .bind(service_id)
+        .bind(id)
+        .execute(&state.db)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Mounted at /api/webhook-checks (admin).
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/", get(list).post(create))
+        .route("/{id}", patch(update).delete(remove))
+        .route("/{id}/services/{service_id}", delete(forget_service))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn q(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn reads_pangolin_resource_alerts() {
+        let body = br#"{"event":"resource_unhealthy","timestamp":"2026-12-05T00:00:00Z","status":"unhealthy",
+                        "data":{"orgId":"home","resourceName":"Plex"}}"#;
+        let ev = read(body, &q(&[])).unwrap();
+        assert_eq!(ev.key, "resource:plex");
+        assert_eq!(ev.name, "Plex");
+        assert_eq!(ev.status, "unhealthy");
+        assert_eq!(ev.signal, Some(Signal::Down));
+        assert!(!ev.test);
+
+        // The toggle event for the same resource matches the same service.
+        let up = br#"{"event":"resource_toggle","status":"healthy","data":{"resourceId":12,"status":"healthy","resourceName":"Plex"}}"#;
+        let ev2 = read(up, &q(&[])).unwrap();
+        assert_eq!(ev2.key, ev.key);
+        assert_eq!(ev2.signal, Some(Signal::Up));
+    }
+
+    #[test]
+    fn reads_pangolin_sites_health_checks_and_tests() {
+        let site = br#"{"event":"site_offline","status":"offline","data":{"siteName":"Home lab","test":true}}"#;
+        let ev = read(site, &q(&[])).unwrap();
+        assert_eq!((ev.key.as_str(), ev.signal, ev.test), ("site:home lab", Some(Signal::Down), true));
+
+        let hc = br#"{"event":"health_check_toggle","status":"unknown","data":{"healthCheckId":4,"status":"unknown"}}"#;
+        let ev = read(hc, &q(&[])).unwrap();
+        assert_eq!((ev.key.as_str(), ev.name.as_str(), ev.signal), ("health_check:health check 4", "health check 4", None));
+    }
+
+    #[test]
+    fn reads_uptime_kuma() {
+        let body = br#"{"heartbeat":{"status":0,"msg":"timeout"},"monitor":{"name":"NAS"},"msg":"[NAS] [Down] timeout"}"#;
+        let ev = read(body, &q(&[])).unwrap();
+        assert_eq!((ev.key.as_str(), ev.signal, ev.detail.as_deref()), ("kuma:nas", Some(Signal::Down), Some("timeout")));
+        let test = read(br#"{"heartbeat":null,"monitor":null,"msg":"Uptime Kuma test"}"#, &q(&[])).unwrap();
+        assert!(test.test);
+    }
+
+    #[test]
+    fn reads_generic_json_and_query() {
+        let ev = read(br#"{"service":"VPN","status":"DOWN","message":"no route"}"#, &q(&[])).unwrap();
+        assert_eq!((ev.key.as_str(), ev.signal, ev.detail.as_deref()), ("service:vpn", Some(Signal::Down), Some("no route")));
+
+        let ev = read(b"", &q(&[("service", "VPN"), ("status", "ok")])).unwrap();
+        assert_eq!((ev.key.as_str(), ev.signal), ("service:vpn", Some(Signal::Up)));
+
+        // ?service= wins over a body in another format.
+        let ev = read(br#"{"event":"site_offline","status":"offline","data":{"siteName":"x"}}"#, &q(&[("service", "Edge"), ("status", "down")]))
+            .unwrap();
+        assert_eq!(ev.key, "service:edge");
+    }
+
+    #[test]
+    fn rejects_what_it_cant_read() {
+        assert!(read(b"not json", &q(&[])).unwrap_err().contains("JSON"));
+        assert!(read(br#"{"status":"down"}"#, &q(&[])).unwrap_err().contains("service"));
+        assert!(read(br#"{"service":"x"}"#, &q(&[])).unwrap_err().contains("status"));
+        assert!(read(br#"{"event":"resource_unhealthy","status":"unhealthy","data":{}}"#, &q(&[])).unwrap_err().contains("names no resource"));
+    }
+
+    #[test]
+    fn classifies_statuses() {
+        for s in ["down", "Offline", "unhealthy", "degraded", "critical", "firing", "0"] {
+            assert_eq!(classify(s), Some(Signal::Down), "{s}");
+        }
+        for s in ["up", "online", "Healthy", "ok", "resolved", "1"] {
+            assert_eq!(classify(s), Some(Signal::Up), "{s}");
+        }
+        assert_eq!(classify("unknown"), None);
+        assert_eq!(classify("pending"), None);
+    }
+}
