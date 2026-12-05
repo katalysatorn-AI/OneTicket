@@ -11,7 +11,12 @@
         const t = localStorage.getItem('oneticket.theme')
         if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
         const a = localStorage.getItem('oneticket.accent')
-        if (a && a !== 'blue') document.documentElement.dataset.accent = a
+        const s = document.documentElement.style
+        if (/^#[0-9a-f]{6}$/.test(a || '')) {
+          s.setProperty('--accent-light', a)
+          s.setProperty('--accent-dark', a)
+          s.setProperty('--on-accent', localStorage.getItem('oneticket.onAccent') || '#fff')
+        } else if (a && a !== 'blue') document.documentElement.dataset.accent = a
       } catch {}
     </script>
   </head>

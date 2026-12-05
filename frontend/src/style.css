@@ -13,7 +13,10 @@
 :root[data-theme="dark"] { color-scheme: dark; --bg: #14171c; --fg: #e6e8eb; --muted: #9aa1ab; --card: #1c2027; --border: #2c313a; --accent: var(--accent-dark); }
 /* Accent colour: data-accent on <html> picks a preset (see src/theme.js).
    Each preset has a light-theme and a dark-theme shade; the theme rules above
-   choose between them. Blue is the default (no attribute). */
+   choose between them. Blue is the default (no attribute). A custom colour
+   sets --accent-light/--accent-dark (and --on-accent, the text colour on
+   accent backgrounds) inline on <html> instead. */
+:root { --on-accent: #fff; }
 :root, [data-accent="blue"] { --accent-light: #2f6fde; --accent-dark: #6b9cff; }
 [data-accent="purple"] { --accent-light: #7c3aed; --accent-dark: #a58bfa; }
 [data-accent="teal"]   { --accent-light: #0f766e; --accent-dark: #2fb5a9; }
@@ -23,6 +26,9 @@
 .swatch { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: var(--accent-light); border: 1px solid var(--border); }
 :root[data-theme="dark"] .swatch { background: var(--accent-dark); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .swatch { background: var(--accent-dark); } }
+input.hex { width: 7em; }
+input[type=color] { width: 36px; height: 30px; padding: 2px; }
+.row input.hex, .row input[type=color], .row input[type=radio] { flex: none; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); text-decoration: none; }
@@ -40,7 +46,7 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 label.inline { flex-direction: row; align-items: center; gap: 6px; }
 input, textarea, select { font: inherit; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
 .row input:not([type=checkbox]) { flex: 1; }
-button, .button { font: inherit; padding: 8px 14px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
+button, .button { font: inherit; padding: 8px 14px; border: 0; border-radius: 6px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
 button:disabled { opacity: .6; }
 button.link { background: none; color: var(--accent); padding: 0; }
 table.tickets { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
@@ -213,7 +219,7 @@ td.forget { text-align: right; }
 /* Two-way switch, e.g. Simple / Search syntax. */
 .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .segmented button { background: none; color: var(--fg); border-radius: 0; padding: 4px 10px; font-size: 13px; }
-.segmented button.on { background: var(--accent); color: #fff; }
+.segmented button.on { background: var(--accent); color: var(--on-accent); }
 /* The simple queue builder. */
 .builder { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 12px; margin-top: 6px; }
 .builder label { display: flex; flex-direction: column; gap: 4px; }
