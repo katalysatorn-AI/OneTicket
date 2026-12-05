@@ -88,6 +88,11 @@ export const api = {
   updateMonitor: (id, m) => request('PATCH', `/monitors/${id}`, m),
   deleteMonitor: (id) => request('DELETE', `/monitors/${id}`),
   checkMonitor: (id) => request('POST', `/monitors/${id}/check`),
+  webhookChecks: () => request('GET', '/webhook-checks'),
+  createWebhookCheck: (w) => request('POST', '/webhook-checks', w),
+  updateWebhookCheck: (id, w) => request('PATCH', `/webhook-checks/${id}`, w),
+  deleteWebhookCheck: (id) => request('DELETE', `/webhook-checks/${id}`),
+  forgetWebhookService: (id, serviceId) => request('DELETE', `/webhook-checks/${id}/services/${serviceId}`),
 }
 
 export const STATUSES = ['open', 'in_progress', 'blocked', 'resolved', 'closed']

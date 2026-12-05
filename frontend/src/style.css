@@ -173,3 +173,12 @@ mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: in
 .results .snippet { margin-top: 4px; color: var(--fg); opacity: .85; }
 .search-help p { margin: 8px 0 0; }
 @media (max-width: 640px) { .topbar { flex-wrap: wrap; } .global-search { order: 3; max-width: none; flex-basis: 100%; } }
+
+/* Webhook checks */
+.card.inactive { opacity: .7; }
+.setup { margin: 8px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.calls { list-style: none; padding: 0; margin: 8px 0 0; }
+.calls li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.calls .payload { flex-basis: 100%; }
+.calls pre { margin: 4px 0 0; padding: 8px; max-height: 200px; overflow: auto; white-space: pre-wrap; word-break: break-all; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+td.forget { text-align: right; }
