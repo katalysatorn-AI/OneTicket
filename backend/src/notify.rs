@@ -148,6 +148,7 @@ async fn send(
         body: plain(&name, by, ticket_id, &t, group, link.as_deref()),
         html: Some(html(&name, by, ticket_id, &t, group, &desc_html, link.as_deref())),
         inline: inline_images(&state.db, tokens).await?,
+        files: Vec::new(),
     };
     smtp::send(state, message).await?;
     Ok(Some(email))

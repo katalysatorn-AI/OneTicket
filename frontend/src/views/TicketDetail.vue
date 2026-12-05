@@ -278,13 +278,17 @@ async function sendLink(c) {
 }
 
 async function addNote() {
+  const uploaded = []
   noteError.value = ''
   posting.value = true
   try {
     const big = tooBig(noteFiles.value, maxMb.value)
     if (big.length) throw new Error(`Files can be at most ${maxMb.value} MB: ${big.join(', ')}`)
-    const note = await api.addNote(props.id, { body: noteBody.value, is_public: notePublic.value })
-    if (noteFiles.value.length) await upload(noteFiles.value, note.id)
+    // Files go up first and the note claims them, so a public note's email
+    // carries them. If the note fails, they're removed again.
+    for (const f of noteFiles.value) uploaded.push(await api.uploadAttachment(props.id, f))
+    await api.addNote(props.id, { body: noteBody.value, is_public: notePublic.value, attachment_ids: uploaded.map((a) => a.id) })
+    uploaded.length = 0
     noteBody.value = ''
     notePublic.value = false
     noteFiles.value = []
@@ -292,12 +296,17 @@ async function addNote() {
     await loadFiles()
   } catch (e) {
     noteError.value = e.message
+    for (const a of uploaded) await api.deleteAttachment(a.id).catch(() => {})
   } finally {
     posting.value = false
   }
 }
 
-// Who a public note goes to: contacts with an email address get one shared email.
+// Who a public note goes to. With the service portal's address set, each
+// contact with an email address gets their own email with an access link;
+// otherwise they get one shared email.
+const portalUrl = ref(null)
+api.portalInfo().then((i) => (portalUrl.value = i.url)).catch(() => {})
 const emailed = computed(() => ticket.value?.contacts.filter((c) => c.email) ?? [])
 const notEmailed = computed(() => ticket.value?.contacts.filter((c) => !c.email) ?? [])
 
@@ -517,7 +526,7 @@ onUnmounted(stopLive)
             <span class="hint">
               <template v-if="!ticket.contacts.length">(no contact on this ticket, so it won't be emailed)</template>
               <template v-else-if="!emailed.length">(no contact has an email address, so it won't be emailed)</template>
-              <template v-else>(one email to {{ emailed.map((c) => `${c.name} <${c.email}>`).join(', ') }}<template v-if="notEmailed.length">; not {{ notEmailed.map((c) => c.name).join(', ') }}, who {{ notEmailed.length === 1 ? 'has' : 'have' }} no email address</template>)</template>
+              <template v-else>({{ portalUrl ? 'an email with an access link to each of' : 'one email to' }} {{ emailed.map((c) => `${c.name} <${c.email}>`).join(', ') }}<template v-if="notEmailed.length">; not {{ notEmailed.map((c) => c.name).join(', ') }}, who {{ notEmailed.length === 1 ? 'has' : 'have' }} no email address</template>)</template>
             </span>
           </label>
           <button :disabled="posting || !noteBody.trim()">{{ notePublic ? 'Add and email' : 'Add note' }}</button>

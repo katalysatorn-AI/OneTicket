@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { portalApi } from './api'
 import { STATUS_LABELS } from './forms'
 import { renderMarkdown } from '../markdown'
+import { fileSize } from '../attachments'
 
 const props = defineProps({ id: { type: String, required: true } })
 const route = useRoute()
@@ -11,6 +12,7 @@ const ticket = ref(null)
 const error = ref('')
 const body = ref('')
 const busy = ref(false)
+const files = ref([])
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '')
 const closed = computed(() => ticket.value?.status === 'closed')
 
@@ -30,8 +32,11 @@ async function send() {
   busy.value = true
   error.value = ''
   try {
-    ticket.value = await portalApi.reply(props.id, body.value)
+    const ids = []
+    for (const f of files.value) ids.push((await portalApi.uploadFile(props.id, f)).id)
+    ticket.value = await portalApi.reply(props.id, body.value, ids)
     body.value = ''
+    files.value = []
   } catch (e) {
     error.value = e.message
   } finally {
@@ -67,11 +72,20 @@ async function send() {
               <span class="muted">{{ when(n.created_at) }}</span>
             </div>
             <div class="markdown note-body" v-html="renderMarkdown(n.body)" />
+            <ul v-if="n.files?.length" class="attachments">
+              <li v-for="f in n.files" :key="f.id">
+                <a :href="portalApi.fileUrl(ticket.id, f.id)" download>📎 {{ f.filename }}</a>
+                <span class="muted small">{{ fileSize(f.size) }}</span>
+              </li>
+            </ul>
           </li>
           <li v-if="!ticket.notes.length" class="muted">No updates yet.</li>
         </ul>
         <form v-if="!closed" class="stack" @submit.prevent="send">
           <label>Add a reply <textarea v-model="body" rows="3" placeholder="More detail, or an answer to a question" /></label>
+          <label class="inline small">📎 Attach files
+            <input :key="files.length === 0" type="file" multiple @change="(e) => (files = [...e.target.files])" />
+          </label>
           <div class="row">
             <button :disabled="busy || !body.trim()">Send</button>
             <span v-if="error" class="error">{{ error }}</span>

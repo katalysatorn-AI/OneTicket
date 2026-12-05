@@ -21,7 +21,12 @@ export async function request(method, path, body) {
 async function uploadFile(ticketId, file, noteId) {
   const q = new URLSearchParams({ name: file.name })
   if (noteId) q.set('note_id', noteId)
-  const res = await fetch(`/api/tickets/${ticketId}/attachments?${q}`, {
+  return uploadRaw(`/api/tickets/${ticketId}/attachments?${q}`, file)
+}
+
+// POSTs a file as the raw request body to `url`; returns the JSON reply.
+export async function uploadRaw(url, file) {
+  const res = await fetch(url, {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': file.type || 'application/octet-stream' },
@@ -106,6 +111,7 @@ export const api = {
   revokeToken: (id) => request('DELETE', `/tokens/${id}`),
   serviceAccounts: () => request('GET', '/service-accounts'),
   createServiceAccount: (a) => request('POST', '/service-accounts', a),
+  // { url, port }: where the service portal is (url null without PORTAL_PUBLIC_URL).
   portalInfo: () => request('GET', '/portal-forms/info'),
   createPortalForm: (f) => request('POST', '/portal-forms', f),
   updatePortalForm: (id, f) => request('PUT', `/portal-forms/${id}`, f),

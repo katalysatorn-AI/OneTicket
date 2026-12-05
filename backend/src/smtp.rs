@@ -206,6 +206,14 @@ pub struct Email {
     pub html: Option<String>,
     /// Images the HTML refers to as `cid:<content_id>`, sent inline with it.
     pub inline: Vec<InlineImage>,
+    /// Files attached to the email.
+    pub files: Vec<FileAttachment>,
+}
+
+pub struct FileAttachment {
+    pub filename: String,
+    pub content_type: String,
+    pub data: Vec<u8>,
 }
 
 pub struct InlineImage {
@@ -252,9 +260,22 @@ async fn send_with(state: &AppState, s: &SmtpSettings, email: Email) -> anyhow::
     for to in email.to {
         builder = builder.to(to);
     }
-    let msg = match email.html {
-        Some(html) => builder.multipart(plain_and_html(email.body, html, email.inline)?)?,
-        None => builder.header(ContentType::TEXT_PLAIN).body(email.body)?,
+    let msg = if email.files.is_empty() {
+        match email.html {
+            Some(html) => builder.multipart(plain_and_html(email.body, html, email.inline)?)?,
+            None => builder.header(ContentType::TEXT_PLAIN).body(email.body)?,
+        }
+    } else {
+        // multipart/mixed: the message itself, then each file.
+        let mut mixed = match email.html {
+            Some(html) => MultiPart::mixed().multipart(plain_and_html(email.body, html, email.inline)?),
+            None => MultiPart::mixed().singlepart(SinglePart::plain(email.body)),
+        };
+        for f in email.files {
+            let ct = ContentType::parse(&f.content_type).unwrap_or_else(|_| ContentType::parse("application/octet-stream").unwrap());
+            mixed = mixed.singlepart(Attachment::new(f.filename).body(f.data, ct));
+        }
+        builder.multipart(mixed)?
     };
     transport(s, password)?.send(msg).await?;
     Ok(())
@@ -307,6 +328,7 @@ async fn send_test(
         ),
         html: None,
         inline: Vec::new(),
+        files: Vec::new(),
     };
     send_with(&state, &s, email).await.map_err(|e| {
         let reason = error_chain(&e);

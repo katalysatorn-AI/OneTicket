@@ -4,7 +4,9 @@
 //! encrypted and backed up with it.
 //!
 //! Upload: `POST /api/tickets/{id}/attachments?name=report.pdf[&note_id=7]`
-//! with the raw file as the body. Downloads are always served as
+//! with the raw file as the body. Files for a new note are uploaded first,
+//! without a note, and the note claims them when it's made (`claim`), so a
+//! public note's email can carry them. Downloads are always served as
 //! attachments (never shown inline), so an uploaded HTML or SVG file can't
 //! run in OneTicket's pages.
 
@@ -53,7 +55,7 @@ pub fn clean_name(name: &str) -> String {
 }
 
 /// A Content-Type that's only a plain `type/subtype`, else octet-stream.
-fn clean_type(v: Option<&str>) -> String {
+pub fn clean_type(v: Option<&str>) -> String {
     let t = v.unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     let ok = t.len() <= 100
         && t.split_once('/').is_some_and(|(a, b)| {
@@ -93,13 +95,7 @@ async fn upload(
 ) -> AppResult<Json<Attachment>> {
     let ticket = notes::ticket_id(&state, &id).await?;
     crate::tickets::ensure_not_closed(&state.db, ticket).await?;
-    if body.is_empty() {
-        return Err(AppError::BadRequest("the file is empty".into()));
-    }
-    let max_mb: i64 = sqlx::query_scalar("SELECT attachment_max_mb FROM ticket_settings WHERE id = 1").fetch_one(&state.db).await?;
-    if body.len() as i64 > max_mb * 1024 * 1024 {
-        return Err(AppError::BadRequest(format!("files can be at most {max_mb} MB")));
-    }
+    check_size(&state.db, body.len()).await?;
     if let Some(note) = q.note_id {
         let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ticket_notes WHERE id = ? AND ticket_id = ?)")
             .bind(note)
@@ -110,28 +106,170 @@ async fn upload(
             return Err(AppError::BadRequest("that note isn't on this ticket".into()));
         }
     }
-    let name = clean_name(&q.name);
     let content_type = clean_type(headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()));
-    let mut tx = state.db.begin().await?;
-    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
+    let aid = store(&state.db, ticket, q.note_id, &q.name, &content_type, &body, me.id).await?;
+    Ok(Json(one(&state.db, aid).await?))
+}
+
+pub async fn one(db: &sqlx::SqlitePool, id: i64) -> AppResult<Attachment> {
+    Ok(sqlx::query_as(&format!("{SELECT} WHERE a.id = ?")).bind(id).fetch_one(db).await?)
+}
+
+/// Stores a file on a ticket (and note), as `user`; returns its id. The
+/// caller checks the size and that the ticket is open.
+pub async fn store(
+    db: &sqlx::SqlitePool,
+    ticket: i64,
+    note: Option<i64>,
+    name: &str,
+    content_type: &str,
+    data: &[u8],
+    user: i64,
+) -> AppResult<i64> {
+    let name = clean_name(name);
+    let mut tx = db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(user)).await?;
     let aid = sqlx::query(
         "INSERT INTO ticket_attachments (ticket_id, note_id, filename, content_type, size, data, uploaded_by)
          VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(ticket)
-    .bind(q.note_id)
+    .bind(note)
     .bind(&name)
-    .bind(&content_type)
-    .bind(body.len() as i64)
-    .bind(body.as_ref())
-    .bind(me.id)
+    .bind(content_type)
+    .bind(data.len() as i64)
+    .bind(data)
+    .bind(user)
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
     sqlx::query("UPDATE tickets SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(ticket).execute(&mut *tx).await?;
     crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
-    Ok(Json(sqlx::query_as(&format!("{SELECT} WHERE a.id = ?")).bind(aid).fetch_one(&state.db).await?))
+    Ok(aid)
+}
+
+/// Checks a file's size against the admin's limit.
+pub async fn check_size(db: &sqlx::SqlitePool, len: usize) -> AppResult<()> {
+    if len == 0 {
+        return Err(AppError::BadRequest("the file is empty".into()));
+    }
+    let max_mb: i64 = sqlx::query_scalar("SELECT attachment_max_mb FROM ticket_settings WHERE id = 1").fetch_one(db).await?;
+    if len as i64 > max_mb * 1024 * 1024 {
+        return Err(AppError::BadRequest(format!("files can be at most {max_mb} MB")));
+    }
+    Ok(())
+}
+
+/// The most files one note can claim.
+pub const MAX_PER_NOTE: usize = 20;
+
+/// Moves files `user` uploaded to `ticket` without a note onto `note`.
+/// Each id must be such a file, or nothing is moved.
+pub async fn claim(
+    tx: &mut sqlx::SqliteConnection,
+    ticket: i64,
+    note: i64,
+    user: i64,
+    ids: &[i64],
+) -> AppResult<()> {
+    if ids.len() > MAX_PER_NOTE {
+        return Err(AppError::BadRequest(format!("a note can have at most {MAX_PER_NOTE} files")));
+    }
+    for id in ids {
+        let moved = sqlx::query(
+            "UPDATE ticket_attachments SET note_id = ?
+              WHERE id = ? AND ticket_id = ? AND note_id IS NULL AND uploaded_by = ?",
+        )
+        .bind(note)
+        .bind(id)
+        .bind(ticket)
+        .bind(user)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if moved != 1 {
+            return Err(AppError::BadRequest(format!("file {id} isn't one of your files on this ticket without a note")));
+        }
+    }
+    Ok(())
+}
+
+/// The files on a ticket's public notes: what the service portal shows.
+pub async fn on_public_notes(db: &sqlx::SqlitePool, ticket: i64) -> AppResult<Vec<Attachment>> {
+    Ok(sqlx::query_as(&format!(
+        "{SELECT} JOIN ticket_notes n ON n.id = a.note_id WHERE a.ticket_id = ? AND n.is_public ORDER BY a.id"
+    ))
+    .bind(ticket)
+    .fetch_all(db)
+    .await?)
+}
+
+/// A file as the service portal lists it, under its note.
+#[derive(Serialize, Clone)]
+pub struct FileRef {
+    pub id: i64,
+    pub filename: String,
+    pub size: i64,
+}
+
+/// The files on a ticket's public notes, by note id.
+pub async fn public_by_note(db: &sqlx::SqlitePool, ticket: i64) -> AppResult<std::collections::HashMap<i64, Vec<FileRef>>> {
+    let mut out: std::collections::HashMap<i64, Vec<FileRef>> = std::collections::HashMap::new();
+    for a in on_public_notes(db, ticket).await? {
+        if let Some(note) = a.note_id {
+            out.entry(note).or_default().push(FileRef { id: a.id, filename: a.filename, size: a.size });
+        }
+    }
+    Ok(out)
+}
+
+/// One file on a public note of `ticket`, as a download response; for the
+/// service portal.
+pub async fn public_download(db: &sqlx::SqlitePool, ticket: i64, id: i64) -> AppResult<axum::response::Response> {
+    let row: Option<(String, Vec<u8>)> = sqlx::query_as(
+        "SELECT a.filename, a.data FROM ticket_attachments a JOIN ticket_notes n ON n.id = a.note_id
+          WHERE a.id = ? AND a.ticket_id = ? AND n.is_public",
+    )
+    .bind(id)
+    .bind(ticket)
+    .fetch_optional(db)
+    .await?;
+    let (name, data) = row.ok_or(AppError::NotFound)?;
+    Ok(file_response(name, data).into_response())
+}
+
+fn file_response(name: String, data: Vec<u8>) -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (header::CONTENT_DISPOSITION, disposition(&name)),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            (header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox".into()),
+            (header::CACHE_CONTROL, "private, max-age=3600".into()),
+        ],
+        data,
+    )
+}
+
+/// A note's files for its email, oldest first, up to `max_bytes` in all;
+/// also the names of those left out for size.
+pub async fn for_email(db: &sqlx::SqlitePool, note: i64, max_bytes: usize) -> AppResult<(Vec<crate::smtp::FileAttachment>, Vec<String>)> {
+    let rows: Vec<(String, String, Vec<u8>)> =
+        sqlx::query_as("SELECT filename, content_type, data FROM ticket_attachments WHERE note_id = ? ORDER BY id")
+            .bind(note)
+            .fetch_all(db)
+            .await?;
+    let (mut files, mut skipped, mut total) = (Vec::new(), Vec::new(), 0usize);
+    for (filename, content_type, data) in rows {
+        if total + data.len() > max_bytes {
+            skipped.push(filename);
+            continue;
+        }
+        total += data.len();
+        files.push(crate::smtp::FileAttachment { filename, content_type, data });
+    }
+    Ok((files, skipped))
 }
 
 /// GET /api/attachments/{id}: the file, as a download.
@@ -141,16 +279,7 @@ async fn download(State(state): State<AppState>, _u: CurrentUser, Path(id): Path
         .fetch_optional(&state.db)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
-            (header::CONTENT_DISPOSITION, disposition(&name)),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
-            (header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox".into()),
-            (header::CACHE_CONTROL, "private, max-age=3600".into()),
-        ],
-        data,
-    ))
+    Ok(file_response(name, data))
 }
 
 /// DELETE /api/attachments/{id}: by whoever added it, or an admin; not on
@@ -225,5 +354,56 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(events, vec![(None, Some("app.log".into())), (Some("app.log".into()), None)]);
+    }
+
+    #[tokio::test]
+    async fn notes_claim_only_their_authors_loose_files() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let t = sqlx::query("INSERT INTO tickets (title) VALUES ('t')").execute(&db).await.unwrap().last_insert_rowid();
+        let other = sqlx::query("INSERT INTO tickets (title) VALUES ('o')").execute(&db).await.unwrap().last_insert_rowid();
+        let ann = sqlx::query("INSERT INTO users (username) VALUES ('ann')").execute(&db).await.unwrap().last_insert_rowid();
+        let bob = sqlx::query("INSERT INTO users (username) VALUES ('bob')").execute(&db).await.unwrap().last_insert_rowid();
+        let note = |public: bool| {
+            let db = db.clone();
+            async move {
+                sqlx::query("INSERT INTO ticket_notes (ticket_id, author_id, body, is_public) VALUES (?, ?, 'n', ?)")
+                    .bind(t)
+                    .bind(ann)
+                    .bind(public)
+                    .execute(&db)
+                    .await
+                    .unwrap()
+                    .last_insert_rowid()
+            }
+        };
+        let public = note(true).await;
+        let internal = note(false).await;
+        let mine = store(&db, t, None, "a.log", "text/plain", b"abc", ann).await.unwrap();
+        let bobs = store(&db, t, None, "b.log", "text/plain", b"abc", bob).await.unwrap();
+        let elsewhere = store(&db, other, None, "c.log", "text/plain", b"abc", ann).await.unwrap();
+        let secret = store(&db, t, Some(internal), "s.log", "text/plain", b"abc", ann).await.unwrap();
+
+        // Someone else's file, another ticket's or one already on a note: refused.
+        for id in [bobs, elsewhere, secret] {
+            let mut tx = db.begin().await.unwrap();
+            assert!(claim(&mut tx, t, public, ann, &[mine, id]).await.is_err());
+        }
+        let mut tx = db.begin().await.unwrap();
+        claim(&mut tx, t, public, ann, &[mine]).await.unwrap();
+        tx.commit().await.unwrap();
+
+        // The portal sees only files on public notes.
+        let shown: Vec<i64> = on_public_notes(&db, t).await.unwrap().iter().map(|a| a.id).collect();
+        assert_eq!(shown, vec![mine]);
+        assert!(public_download(&db, t, mine).await.is_ok());
+        assert!(public_download(&db, t, secret).await.is_err());
+        assert!(public_download(&db, other, mine).await.is_err());
+
+        // Email size cap: what doesn't fit is named.
+        store(&db, t, Some(public), "big.bin", "application/octet-stream", &[0u8; 10], ann).await.unwrap();
+        let (files, skipped) = for_email(&db, public, 5).await.unwrap();
+        assert_eq!(files.iter().map(|f| f.filename.as_str()).collect::<Vec<_>>(), vec!["a.log"]);
+        assert_eq!(skipped, vec!["big.bin".to_string()]);
     }
 }

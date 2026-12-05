@@ -1,5 +1,5 @@
 // The service portal's API (backend portal.rs), on the portal's own port.
-import { request } from '../api'
+import { request, uploadRaw } from '../api'
 
 export const portalApi = {
   branding: () => request('GET', '/branding'),
@@ -14,7 +14,13 @@ export const portalApi = {
   // show: open, done or all
   tickets: (show = 'all') => request('GET', `/portal/tickets?show=${show}`),
   ticket: (id) => request('GET', `/portal/tickets/${id}`),
-  reply: (id, body) => request('POST', `/portal/tickets/${id}/notes`, { body }),
+  // attachmentIds: files uploaded for the reply with uploadFile.
+  reply: (id, body, attachmentIds = []) => request('POST', `/portal/tickets/${id}/notes`, { body, attachment_ids: attachmentIds }),
+  // Uploads a file for a reply; returns { id, filename, size }.
+  uploadFile: (id, file) => uploadRaw(`/api/portal/tickets/${id}/files?${new URLSearchParams({ name: file.name })}`, file),
+  // Files on public notes: notes[].files = [{ id, filename, size }].
+  fileUrl: (id, fileId) => `/api/portal/tickets/${id}/files/${fileId}`,
+  contactFileUrl: (fileId) => `/api/portal/contact/files/${fileId}`,
   users: (q) => request('GET', `/portal/users?q=${encodeURIComponent(q)}`),
   cis: (q) => request('GET', `/portal/cis?q=${encodeURIComponent(q)}`),
   // Contacts with an emailed link (no sign-in).
