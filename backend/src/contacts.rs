@@ -26,10 +26,13 @@ pub struct Contact {
     pub updated_at: String,
     /// How many tickets name this contact.
     pub ticket_count: i64,
+    /// The user this contact belongs to: every user is also a contact, kept
+    /// in step with the user's name and email (migration 0038).
+    pub user_id: Option<i64>,
 }
 
 const SELECT: &str = "
-    SELECT c.id, c.name, c.email, c.created_at, c.updated_at,
+    SELECT c.id, c.name, c.email, c.created_at, c.updated_at, c.user_id,
            (SELECT COUNT(*) FROM ticket_contacts tc WHERE tc.contact_id = c.id) AS ticket_count
     FROM contacts c";
 
@@ -140,6 +143,7 @@ async fn update(
     Json(req): Json<ContactInput>,
 ) -> AppResult<Json<Contact>> {
     let (name, email) = clean(&req.name, req.email.as_deref())?;
+    ensure_not_user(&state, id).await?;
     let res = sqlx::query(
         "UPDATE contacts SET name = ?, email = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
     )
@@ -157,11 +161,36 @@ async fn update(
 
 async fn delete(State(state): State<AppState>, CurrentUser(me): CurrentUser, Path(id): Path<i64>) -> AppResult<()> {
     require_admin(&me)?;
+    ensure_not_user(&state, id).await?;
     let res = sqlx::query("DELETE FROM contacts WHERE id = ?").bind(id).execute(&state.db).await?;
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
     Ok(())
+}
+
+/// A user's own contact follows the user: change the user instead.
+async fn ensure_not_user(state: &AppState, id: i64) -> AppResult<()> {
+    let user: Option<Option<i64>> =
+        sqlx::query_scalar("SELECT user_id FROM contacts WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
+    if matches!(user, Some(Some(_))) {
+        return Err(AppError::Conflict("this contact belongs to a user; change the user instead".into()));
+    }
+    Ok(())
+}
+
+/// The contact of user `user_id` (every user has one; made if missing).
+pub async fn of_user(db: &sqlx::SqlitePool, user_id: i64) -> AppResult<i64> {
+    if let Some(id) = sqlx::query_scalar("SELECT id FROM contacts WHERE user_id = ?").bind(user_id).fetch_optional(db).await? {
+        return Ok(id);
+    }
+    Ok(sqlx::query(
+        "INSERT INTO contacts (name, user_id) SELECT COALESCE(NULLIF(display_name, ''), username), id FROM users WHERE id = ?",
+    )
+    .bind(user_id)
+    .execute(db)
+    .await?
+    .last_insert_rowid())
 }
 
 pub fn router() -> Router<AppState> {

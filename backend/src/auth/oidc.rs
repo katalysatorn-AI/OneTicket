@@ -230,7 +230,8 @@ async fn provider_by_id(db: &SqlitePool, secrets: &SecretBox, id: i64) -> AppRes
 /// Public base URL, e.g. https://tickets.example.com. PUBLIC_URL wins;
 /// otherwise it's worked out from the reverse proxy's forwarded headers.
 pub fn base_url(state: &AppState, headers: &HeaderMap) -> String {
-    if let Some(u) = &state.config.public_url {
+    let configured = if state.portal { &state.config.portal_public_url } else { &state.config.public_url };
+    if let Some(u) = configured {
         return u.trim_end_matches('/').to_string();
     }
     let h = |k: &str| {

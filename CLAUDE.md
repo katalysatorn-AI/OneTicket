@@ -36,9 +36,16 @@ users and resolvers.
 - Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`.
 - Per-ticket resolve rules cascade down (resolve children) and up (resolve
   when all children are done).
-- **Contacts are not users.** A contact is the affected person / caller on a
-  ticket: a name and optional unique email. Contacts never sign in and have
-  no groups. Public notes are emailed to the ticket's contact.
+- **Contacts.** A contact is the affected person / caller on a ticket: a
+  name and optional unique email. Contacts themselves never sign in and have
+  no groups. **Every user is also a contact** (`contacts.user_id`, kept in
+  step with the user by triggers); contacts without a user are callers who
+  never sign in. Public notes are emailed to the ticket's contact.
+- **Service portal** (`portal.rs`, `frontend/src/portal/`): a separate,
+  simpler app on its own port where users (local or OIDC) raise tickets from
+  admin-made forms or a general request, and follow their own tickets. It
+  has its own session cookie and serves only `/api/portal`, sign-in and
+  branding, never the staff API. Forms can be limited to groups.
 - Admin rights come from group membership. The app refuses any change that
   would leave no active administrator.
 
@@ -46,9 +53,11 @@ users and resolvers.
 
 - **Backend:** Rust (axum 0.8, sqlx 0.8 with SQLite, tokio). `backend/`
 - **Frontend:** Vue 3 + vue-router + Vite, plain JS. `frontend/`
-- **Deploy:** one Docker image (multi-stage `Dockerfile`), one port, `8470`.
-  The backend serves the API under `/api` and the built SPA for everything
-  else, falling back to `index.html` for client-side routes.
+- **Deploy:** one Docker image (multi-stage `Dockerfile`), two ports: `8470`
+  (the app) and `8480` (the service portal, `PORTAL_PORT`). The backend
+  serves the API under `/api` and the built SPA for everything else, falling
+  back to `index.html` (portal: `portal.html`) for client-side routes. On
+  this machine production publishes 8470/8480 and non-prod 8471/8481.
 
 ```
 backend/

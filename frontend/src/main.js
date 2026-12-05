@@ -23,6 +23,7 @@ import TicketSettings from './views/settings/Tickets.vue'
 import Monitors from './views/settings/Monitors.vue'
 import CiKinds from './views/settings/CiKinds.vue'
 import Personalisation from './views/settings/Personalisation.vue'
+import PortalForms from './views/settings/PortalForms.vue'
 import { session, loadSession } from './session'
 import { getPref } from './prefs'
 import { homeRoute } from './home'
@@ -67,6 +68,7 @@ const router = createRouter({
         { path: 'note-email', component: NoteEmail, meta: { admin: true } },
         { path: 'tickets', component: TicketSettings, meta: { admin: true } },
         { path: 'ci-kinds', component: CiKinds, meta: { admin: true } },
+        { path: 'portal', component: PortalForms, meta: { admin: true } },
         { path: 'personalisation', component: Personalisation, meta: { admin: true } },
         { path: 'health-checks', component: Monitors, meta: { admin: true } },
       ],
