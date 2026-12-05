@@ -552,8 +552,9 @@ async fn create(
     let id = res.last_insert_rowid();
     set_contacts(&mut tx, id, &contacts).await?;
     set_cis(&mut tx, id, &cis).await?;
+    let assignee = crate::groups::auto_assign(&mut tx, id).await?.or(req.assignee_id);
     tx.commit().await?;
-    notify_assignment(&state, id, &me, (None, None), (group, req.assignee_id));
+    notify_assignment(&state, id, &me, (None, None), (group, assignee));
     Ok(Json(fetch(&state, id).await?))
 }
 
@@ -623,8 +624,9 @@ async fn create_parent(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    let assignee = crate::groups::auto_assign(&mut tx, new_id).await?.or(req.assignee_id);
     tx.commit().await?;
-    notify_assignment(&state, new_id, &me, (None, None), (group, req.assignee_id));
+    notify_assignment(&state, new_id, &me, (None, None), (group, assignee));
     Ok(Json(fetch(&state, new_id).await?))
 }
 
@@ -755,6 +757,13 @@ async fn update(
         set_cis(&mut tx, id, ids).await?;
     }
     apply_resolve_rules(&mut tx, work).await?;
+    // A new group with no assignee: the group may pick one. (Not when the
+    // request itself unassigns: someone chose "no assignee".)
+    if group != current.assignment_group_id && assignee.is_none() && req.assignee_id.is_none() {
+        if let Some(picked) = crate::groups::auto_assign(&mut tx, id).await? {
+            assignee = Some(picked);
+        }
+    }
     tx.commit().await?;
     // Tell a new assignee, or a newly set group (not on unassigning, or a
     // re-save that changes nothing).

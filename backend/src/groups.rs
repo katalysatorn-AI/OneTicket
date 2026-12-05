@@ -27,6 +27,9 @@ pub struct Group {
     pub grants_admin: bool,
     /// Tickets can be assigned to this group.
     pub is_assignment: bool,
+    /// For assignment groups: how a ticket given this group and no assignee
+    /// is assigned to a member. See `auto_assign`.
+    pub auto_assign: String,
     pub is_system: bool,
     pub created_at: String,
     pub member_count: i64,
@@ -57,7 +60,8 @@ pub struct GroupDetail {
     pub oidc_mappings: Vec<Mapping>,
 }
 
-const SELECT: &str = "SELECT g.id, g.name, g.description, g.grants_admin, g.is_assignment, g.is_system, g.created_at,
+const SELECT: &str =
+    "SELECT g.id, g.name, g.description, g.grants_admin, g.is_assignment, g.auto_assign, g.is_system, g.created_at,
     (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS member_count
     FROM groups g";
 
@@ -108,6 +112,65 @@ pub struct GroupInput {
     pub description: Option<String>,
     pub grants_admin: Option<bool>,
     pub is_assignment: Option<bool>,
+    /// `off`, `round_robin` or `least_busy`.
+    pub auto_assign: Option<String>,
+}
+
+const AUTO_ASSIGN: &[&str] = &["off", "round_robin", "least_busy"];
+
+fn check_auto_assign(mode: &str) -> AppResult<()> {
+    if AUTO_ASSIGN.contains(&mode) {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest("auto_assign must be off, round_robin or least_busy".into()))
+    }
+}
+
+/// Auto-assign: if ticket `ticket` has an assignment group and no assignee,
+/// and the group auto-assigns, assigns it to one of the group's active
+/// members and returns who. `round_robin`: members take turns, in user id
+/// order. `least_busy`: whoever has the fewest open tickets (not resolved
+/// or closed); on a tie, whoever's turn it is. Nobody: the ticket stays
+/// with the group.
+pub async fn auto_assign(tx: &mut sqlx::SqliteConnection, ticket: i64) -> AppResult<Option<i64>> {
+    let group: Option<(i64, String, Option<i64>)> = sqlx::query_as(
+        "SELECT g.id, g.auto_assign, g.last_auto_assignee_id FROM tickets t JOIN groups g ON g.id = t.assignment_group_id
+         WHERE t.id = ? AND t.assignee_id IS NULL AND g.is_assignment = 1 AND g.auto_assign != 'off'",
+    )
+    .bind(ticket)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((group, mode, last)) = group else { return Ok(None) };
+    let members: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT u.id, (SELECT COUNT(*) FROM tickets o WHERE o.assignee_id = u.id AND o.status NOT IN ('resolved', 'closed'))
+         FROM group_members m JOIN users u ON u.id = m.user_id
+         WHERE m.group_id = ? AND u.is_active = 1 AND u.is_system = 0 ORDER BY u.id",
+    )
+    .bind(group)
+    .fetch_all(&mut *tx)
+    .await?;
+    let Some(pick) = pick(&mode, &members, last) else { return Ok(None) };
+    sqlx::query("UPDATE tickets SET assignee_id = ? WHERE id = ?").bind(pick).bind(ticket).execute(&mut *tx).await?;
+    sqlx::query("UPDATE groups SET last_auto_assignee_id = ? WHERE id = ?")
+        .bind(pick)
+        .bind(group)
+        .execute(&mut *tx)
+        .await?;
+    Ok(Some(pick))
+}
+
+/// Picks from `members` ((user id, open tickets), in user id order), whose
+/// turn starts after `last`.
+fn pick(mode: &str, members: &[(i64, i64)], last: Option<i64>) -> Option<i64> {
+    // In turn order: those after `last` first, then from the start.
+    let start = members.iter().position(|(id, _)| Some(*id) > last).unwrap_or(0);
+    let mut turns = members[start..].iter().chain(&members[..start]);
+    match mode {
+        "round_robin" => turns.next().map(|(id, _)| *id),
+        // min_by_key keeps the first of equal ones: the next in turn.
+        "least_busy" => turns.min_by_key(|(_, open)| *open).map(|(id, _)| *id),
+        _ => None,
+    }
 }
 
 async fn create(
@@ -120,14 +183,19 @@ async fn create(
     if name.is_empty() {
         return Err(AppError::BadRequest("name is required".into()));
     }
-    let res = sqlx::query("INSERT INTO groups (name, description, grants_admin, is_assignment) VALUES (?, ?, ?, ?)")
-        .bind(name)
-        .bind(req.description.unwrap_or_default().trim())
-        .bind(req.grants_admin.unwrap_or(false))
-        .bind(req.is_assignment.unwrap_or(false))
-        .execute(&state.db)
-        .await
-        .map_err(|e| unique_name(e, name))?;
+    let auto = req.auto_assign.clone().unwrap_or_else(|| "off".into());
+    check_auto_assign(&auto)?;
+    let res = sqlx::query(
+        "INSERT INTO groups (name, description, grants_admin, is_assignment, auto_assign) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(name)
+    .bind(req.description.unwrap_or_default().trim())
+    .bind(req.grants_admin.unwrap_or(false))
+    .bind(req.is_assignment.unwrap_or(false))
+    .bind(&auto)
+    .execute(&state.db)
+    .await
+    .map_err(|e| unique_name(e, name))?;
     Ok(Json(detail(&state.db, res.last_insert_rowid()).await?))
 }
 
@@ -147,14 +215,19 @@ async fn update(
         return Err(AppError::BadRequest("name cannot be empty".into()));
     }
     let description = req.description.map(|d| d.trim().to_string()).unwrap_or(current.description);
+    let auto = req.auto_assign.unwrap_or(current.auto_assign);
+    check_auto_assign(&auto)?;
     let mut tx = state.db.begin().await?;
     // Turning is_assignment off leaves tickets already assigned to the group
     // as they are; it just can't be picked for tickets any more.
-    sqlx::query("UPDATE groups SET name = ?, description = ?, grants_admin = ?, is_assignment = ? WHERE id = ?")
-        .bind(&name)
-        .bind(description)
-        .bind(req.grants_admin.unwrap_or(current.grants_admin))
-        .bind(req.is_assignment.unwrap_or(current.is_assignment))
+    sqlx::query(
+        "UPDATE groups SET name = ?, description = ?, grants_admin = ?, is_assignment = ?, auto_assign = ? WHERE id = ?",
+    )
+    .bind(&name)
+    .bind(description)
+    .bind(req.grants_admin.unwrap_or(current.grants_admin))
+    .bind(req.is_assignment.unwrap_or(current.is_assignment))
+    .bind(&auto)
         .bind(id)
         .execute(&mut *tx)
         .await
@@ -278,4 +351,85 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/members/{user_id}", put(add_member).delete(remove_member))
         .route("/{id}/oidc-mappings", post(add_mapping))
         .route("/{id}/oidc-mappings/{mapping_id}", delete_route(remove_mapping))
+}
+
+#[cfg(test)]
+mod auto_assign_tests {
+    use super::*;
+
+    #[test]
+    fn round_robin_takes_turns() {
+        let m = [(2, 5), (4, 0), (7, 1)];
+        assert_eq!(pick("round_robin", &m, None), Some(2));
+        assert_eq!(pick("round_robin", &m, Some(2)), Some(4));
+        assert_eq!(pick("round_robin", &m, Some(7)), Some(2));
+        // The last assignee left the group: carry on after their id.
+        assert_eq!(pick("round_robin", &m, Some(5)), Some(7));
+        assert_eq!(pick("round_robin", &[], None), None);
+    }
+
+    #[test]
+    fn least_busy_picks_the_fewest_open_and_takes_turns_on_ties() {
+        assert_eq!(pick("least_busy", &[(2, 5), (4, 0), (7, 1)], None), Some(4));
+        let tie = [(2, 1), (4, 1), (7, 1)];
+        assert_eq!(pick("least_busy", &tie, None), Some(2));
+        assert_eq!(pick("least_busy", &tie, Some(2)), Some(4));
+        assert_eq!(pick("least_busy", &tie, Some(7)), Some(2));
+        assert_eq!(pick("off", &tie, None), None);
+    }
+
+    #[tokio::test]
+    async fn assigns_active_members_only() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        for (name, active) in [("ann", 1), ("bob", 0), ("cat", 1)] {
+            sqlx::query("INSERT INTO users (username, is_active) VALUES (?, ?)")
+                .bind(name)
+                .bind(active)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        let ids: Vec<i64> =
+            sqlx::query_scalar("SELECT id FROM users WHERE is_system = 0 ORDER BY id").fetch_all(&db).await.unwrap();
+        let g = sqlx::query("INSERT INTO groups (name, is_assignment, auto_assign) VALUES ('Desk', 1, 'round_robin')")
+            .execute(&db)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        for u in &ids {
+            sqlx::query("INSERT INTO group_members (group_id, user_id) VALUES (?, ?)")
+                .bind(g)
+                .bind(u)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        let mut tx = db.begin().await.unwrap();
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            let t = sqlx::query("INSERT INTO tickets (title, created_by, assignment_group_id) VALUES ('t', ?, ?)")
+                .bind(ids[0])
+                .bind(g)
+                .execute(&mut *tx)
+                .await
+                .unwrap()
+                .last_insert_rowid();
+            got.push(auto_assign(&mut tx, t).await.unwrap());
+        }
+        // bob is deactivated, so ann and cat take turns.
+        assert_eq!(got, vec![Some(ids[0]), Some(ids[2]), Some(ids[0])]);
+        // A ticket that already has an assignee is left alone.
+        let t = sqlx::query(
+            "INSERT INTO tickets (title, created_by, assignment_group_id, assignee_id) VALUES ('t', ?, ?, ?)",
+        )
+        .bind(ids[0])
+        .bind(g)
+        .bind(ids[0])
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .last_insert_rowid();
+        assert_eq!(auto_assign(&mut tx, t).await.unwrap(), None);
+    }
 }

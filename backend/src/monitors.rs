@@ -345,6 +345,7 @@ async fn new_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, error: &str, f
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
+    crate::groups::auto_assign(&mut *tx, id).await?;
     Ok(id)
 }
 

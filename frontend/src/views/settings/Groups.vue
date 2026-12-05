@@ -40,6 +40,7 @@ async function create() {
         <td>
           <span v-if="g.grants_admin" class="badge open">grants admin</span>
           <span v-if="g.is_assignment" class="badge">assignment</span>
+          <span v-if="g.is_assignment && g.auto_assign !== 'off'" class="badge">auto-assign</span>
           <span v-if="g.is_system" class="badge">built-in</span>
         </td>
       </tr>
