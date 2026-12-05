@@ -23,10 +23,11 @@ Open `http://localhost:8470` (or whatever `ONETICKET_PORT` is) and sign in with 
 | Tag | Built from |
 | --- | --- |
 | `latest` (default) | The newest release |
-| `0.3`, `0.3.0` | A release line or one exact release |
+| `1` | The newest 1.x release: no breaking changes, a safe pin |
+| `1.0`, `1.0.0` | A release line or one exact release |
 | `edge`, `sha-<short>` | `main`, unreleased |
 
-Releases are git tags `vX.Y.Z`; pushing one publishes `X.Y.Z`, `X.Y` and `latest`.
+Releases are git tags `vX.Y.Z`; pushing one publishes `X.Y.Z`, `X.Y`, `X` and `latest`. Releases follow [SemVer](https://semver.org): from 1.0.0, the API, configuration and data model stay compatible within a major version, and breaking changes need a new one.
 
 ## Compose files
 
