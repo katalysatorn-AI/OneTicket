@@ -16,6 +16,7 @@ Source: `/opt/stacks/oneticket`, managed as a Dockge stack, so the folder name m
 | [Installation and configuration](01-installation.md) | Docker setup, `.env` variables, reverse proxy, backups |
 | [Tickets](02-tickets.md) | Ticket fields, cascading, resolve rules, notes, markdown and images, assignment emails, notifications |
 | [Contacts](03-contacts.md) | The people a ticket is about, and how they differ from users |
+| [Service portal](11-service-portal.md) | The requester portal on its own port: forms, variables, who can use them, My tickets |
 | [CIs](10-cis.md) | Configuration items: the services, servers and devices tickets are about; kinds, retiring, notes, health checks |
 | [Search](04-search.md) | Global fuzzy search and inline filters |
 | [Authentication and SSO](05-authentication.md) | Local accounts, OIDC / PocketID setup, how SSO sign-in and email adoption work |

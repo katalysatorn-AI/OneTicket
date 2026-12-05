@@ -41,6 +41,9 @@ Releases are git tags `vX.Y.Z`; pushing one publishes `X.Y.Z`, `X.Y`, `X` and `l
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ONETICKET_PORT` | `8470` | Host port the app is published on |
+| `ONETICKET_PORTAL_PORT` | `8480` | Host port the [service portal](11-service-portal.md) is published on |
+| `PORTAL_PORT` | `8480` | The portal's port inside the container; `off` turns the portal off |
+| `PORTAL_PUBLIC_URL` | – | The portal's public address, e.g. `https://help.example.com`, for its OIDC callback; else taken from `X-Forwarded-Proto`/`Host` |
 | `ONETICKET_DATA_DIR` | `./data` | Host directory holding `oneticket.db`; must be writable by UID 10001 |
 | `PUBLIC_URL` | – | Public address users reach OneTicket on. Used for the OIDC callback URL, links in emails and webhook URLs. If empty, it is taken from `X-Forwarded-Proto` / `X-Forwarded-Host` |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | – | Initial admin, first start only |
@@ -64,11 +67,14 @@ Inside the container `PORT`, `DB_PATH` and `STATIC_DIR` are set by the Dockerfil
 
 ## Reverse proxy
 
-Proxy everything to `http://<host>:8470`. The API is under `/api`; everything else is the single-page app, which falls back to `index.html` for client-side routes. Example (Caddy):
+Proxy the app's site to `http://<host>:8470` and the [service portal](11-service-portal.md)'s site to `http://<host>:8480`. The API is under `/api`; everything else is the single-page app, which falls back to `index.html` (on the portal: `portal.html`) for client-side routes. Example (Caddy):
 
 ```
 tickets.example.com {
     reverse_proxy localhost:8470
+}
+help.example.com {
+    reverse_proxy localhost:8480
 }
 ```
 
