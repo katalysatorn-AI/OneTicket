@@ -59,10 +59,8 @@ async fn fetch(state: &AppState, id: i64) -> AppResult<Note> {
 /// The ticket's database id, or 404 if it doesn't exist.
 pub(crate) async fn ticket_id(state: &AppState, s: &str) -> AppResult<i64> {
     let id = parse_id(s).ok_or(AppError::NotFound)?;
-    let found: Option<i64> = sqlx::query_scalar("SELECT id FROM tickets WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?;
+    let found: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM tickets WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
     found.ok_or(AppError::NotFound)
 }
 
@@ -72,10 +70,8 @@ pub async fn list(
     Path(id): Path<String>,
 ) -> AppResult<Json<Vec<Note>>> {
     let id = ticket_id(&state, &id).await?;
-    let notes = sqlx::query_as(&format!("{SELECT} WHERE n.ticket_id = ? ORDER BY n.id"))
-        .bind(id)
-        .fetch_all(&state.db)
-        .await?;
+    let notes =
+        sqlx::query_as(&format!("{SELECT} WHERE n.ticket_id = ? ORDER BY n.id")).bind(id).fetch_all(&state.db).await?;
     Ok(Json(notes))
 }
 
@@ -229,7 +225,10 @@ pub async fn fail_interrupted_sends(db: &sqlx::SqlitePool) -> anyhow::Result<()>
 
 /// The pasted images `markdown_html` found, loaded to send inline. An image
 /// that no longer exists just shows as missing.
-pub(crate) async fn inline_images(db: &sqlx::SqlitePool, tokens: Vec<String>) -> anyhow::Result<Vec<smtp::InlineImage>> {
+pub(crate) async fn inline_images(
+    db: &sqlx::SqlitePool,
+    tokens: Vec<String>,
+) -> anyhow::Result<Vec<smtp::InlineImage>> {
     let mut inline = Vec::new();
     for token in tokens {
         if let Some(img) = images::load(db, &token).await.map_err(|e| anyhow::anyhow!("{e}"))? {
@@ -333,9 +332,7 @@ pub struct NoteEmailSettings {
 }
 
 async fn load_settings(db: &sqlx::SqlitePool) -> AppResult<NoteEmailSettings> {
-    Ok(sqlx::query_as("SELECT greeting, signature FROM note_email_settings WHERE id = 1")
-        .fetch_one(db)
-        .await?)
+    Ok(sqlx::query_as("SELECT greeting, signature FROM note_email_settings WHERE id = 1").fetch_one(db).await?)
 }
 
 async fn get_settings(
@@ -396,7 +393,8 @@ mod tests {
 
     #[test]
     fn raw_html_and_scripts_are_not_passed_through() {
-        let (html, _) = markdown_html("<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))");
+        let (html, _) =
+            markdown_html("<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))");
         assert!(!html.contains("<script"));
         assert!(!html.contains("<img"));
         assert!(!html.contains("javascript:"));
@@ -406,7 +404,9 @@ mod tests {
     #[test]
     fn pasted_images_become_inline_parts() {
         let token = "0123456789abcdef0123456789abcdef";
-        let md = format!("see ![shot](/api/images/{token}) and again ![x](/api/images/{token}) ![ext](https://example.com/a.png)");
+        let md = format!(
+            "see ![shot](/api/images/{token}) and again ![x](/api/images/{token}) ![ext](https://example.com/a.png)"
+        );
         let (html, tokens) = markdown_html(&md);
         assert_eq!(tokens, vec![token.to_string()]);
         assert!(html.contains(&format!("src=\"cid:{token}\"")));

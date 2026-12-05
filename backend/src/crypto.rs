@@ -45,19 +45,13 @@ impl SecretBox {
         let key = XChaCha20Poly1305::generate_key(&mut OsRng);
         write_private(key_path, B64.encode(key).as_bytes())
             .with_context(|| format!("could not write {}", key_path.display()))?;
-        tracing::warn!(
-            "generated a new secret key at {}; back it up with the database",
-            key_path.display()
-        );
+        tracing::warn!("generated a new secret key at {}; back it up with the database", key_path.display());
         Self::from_key(&key)
     }
 
     pub fn encrypt(&self, plaintext: &str) -> anyhow::Result<String> {
         let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
-        let ct = self
-            .cipher
-            .encrypt(&nonce, plaintext.as_bytes())
-            .map_err(|_| anyhow::anyhow!("encryption failed"))?;
+        let ct = self.cipher.encrypt(&nonce, plaintext.as_bytes()).map_err(|_| anyhow::anyhow!("encryption failed"))?;
         let mut out = nonce.to_vec();
         out.extend_from_slice(&ct);
         Ok(B64.encode(out))

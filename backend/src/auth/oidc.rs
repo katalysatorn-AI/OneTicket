@@ -28,12 +28,12 @@ use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 
 use super::session::{self, random_token};
+use super::CurrentUser;
 use crate::{
     error::{AppError, AppResult},
     users::{self, ensure_admin_remains, require_admin, Profile},
     AppState,
 };
-use super::CurrentUser;
 
 // ---------------------------------------------------------------- providers
 
@@ -110,7 +110,9 @@ pub fn base_url(state: &AppState, headers: &HeaderMap) -> String {
     if let Some(u) = &state.config.public_url {
         return u.trim_end_matches('/').to_string();
     }
-    let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).map(|s| s.split(',').next().unwrap_or("").trim().to_string());
+    let h = |k: &str| {
+        headers.get(k).and_then(|v| v.to_str().ok()).map(|s| s.split(',').next().unwrap_or("").trim().to_string())
+    };
     let proto = h("x-forwarded-proto").unwrap_or_else(|| "http".into());
     let host = h("x-forwarded-host").or_else(|| h("host")).unwrap_or_else(|| "localhost".into());
     format!("{proto}://{host}")
@@ -174,17 +176,39 @@ fn validate(p: &Provider) -> AppResult<()> {
 
 fn apply(mut p: Provider, req: ProviderInput) -> Provider {
     let t = |s: String| s.trim().to_string();
-    if let Some(v) = req.slug { p.slug = t(v).to_lowercase(); }
-    if let Some(v) = req.name { p.name = t(v); }
-    if let Some(v) = req.issuer_url { p.issuer_url = t(v).trim_end_matches('/').to_string(); }
-    if let Some(v) = req.client_id { p.client_id = t(v); }
-    if let Some(v) = req.client_secret.map(t).filter(|s| !s.is_empty()) { p.client_secret = Some(v); }
-    if req.clear_client_secret { p.client_secret = None; }
-    if let Some(v) = req.scopes { p.scopes = v.split_whitespace().collect::<Vec<_>>().join(" "); }
-    if let Some(v) = req.groups_claim { p.groups_claim = t(v); }
-    if let Some(v) = req.allow_email_adoption { p.allow_email_adoption = v; }
-    if let Some(v) = req.auto_create_users { p.auto_create_users = v; }
-    if let Some(v) = req.enabled { p.enabled = v; }
+    if let Some(v) = req.slug {
+        p.slug = t(v).to_lowercase();
+    }
+    if let Some(v) = req.name {
+        p.name = t(v);
+    }
+    if let Some(v) = req.issuer_url {
+        p.issuer_url = t(v).trim_end_matches('/').to_string();
+    }
+    if let Some(v) = req.client_id {
+        p.client_id = t(v);
+    }
+    if let Some(v) = req.client_secret.map(t).filter(|s| !s.is_empty()) {
+        p.client_secret = Some(v);
+    }
+    if req.clear_client_secret {
+        p.client_secret = None;
+    }
+    if let Some(v) = req.scopes {
+        p.scopes = v.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    if let Some(v) = req.groups_claim {
+        p.groups_claim = t(v);
+    }
+    if let Some(v) = req.allow_email_adoption {
+        p.allow_email_adoption = v;
+    }
+    if let Some(v) = req.auto_create_users {
+        p.auto_create_users = v;
+    }
+    if let Some(v) = req.enabled {
+        p.enabled = v;
+    }
     p
 }
 
@@ -203,9 +227,19 @@ async fn save(db: &SqlitePool, p: &Provider) -> AppResult<i64> {
                                          allow_email_adoption, auto_create_users, enabled)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(&p.slug).bind(&p.name).bind(&p.issuer_url).bind(&p.client_id).bind(&p.client_secret)
-        .bind(&p.scopes).bind(&p.groups_claim).bind(p.allow_email_adoption).bind(p.auto_create_users).bind(p.enabled)
-        .execute(db).await.map_err(conflict)?;
+        .bind(&p.slug)
+        .bind(&p.name)
+        .bind(&p.issuer_url)
+        .bind(&p.client_id)
+        .bind(&p.client_secret)
+        .bind(&p.scopes)
+        .bind(&p.groups_claim)
+        .bind(p.allow_email_adoption)
+        .bind(p.auto_create_users)
+        .bind(p.enabled)
+        .execute(db)
+        .await
+        .map_err(conflict)?;
         Ok(r.last_insert_rowid())
     } else {
         sqlx::query(
@@ -213,10 +247,20 @@ async fn save(db: &SqlitePool, p: &Provider) -> AppResult<i64> {
                     scopes = ?, groups_claim = ?, allow_email_adoption = ?, auto_create_users = ?, enabled = ?
              WHERE id = ?",
         )
-        .bind(&p.slug).bind(&p.name).bind(&p.issuer_url).bind(&p.client_id).bind(&p.client_secret)
-        .bind(&p.scopes).bind(&p.groups_claim).bind(p.allow_email_adoption).bind(p.auto_create_users).bind(p.enabled)
+        .bind(&p.slug)
+        .bind(&p.name)
+        .bind(&p.issuer_url)
+        .bind(&p.client_id)
+        .bind(&p.client_secret)
+        .bind(&p.scopes)
+        .bind(&p.groups_claim)
+        .bind(p.allow_email_adoption)
+        .bind(p.auto_create_users)
+        .bind(p.enabled)
         .bind(p.id)
-        .execute(db).await.map_err(conflict)?;
+        .execute(db)
+        .await
+        .map_err(conflict)?;
         Ok(p.id)
     }
 }
@@ -250,9 +294,18 @@ async fn admin_create(
 ) -> AppResult<Json<ProviderView>> {
     require_admin(&me)?;
     let blank = Provider {
-        id: 0, slug: String::new(), name: String::new(), issuer_url: String::new(), client_id: String::new(),
-        client_secret: None, scopes: "openid email profile groups".into(), groups_claim: "groups".into(),
-        allow_email_adoption: true, auto_create_users: true, enabled: true, created_at: String::new(),
+        id: 0,
+        slug: String::new(),
+        name: String::new(),
+        issuer_url: String::new(),
+        client_id: String::new(),
+        client_secret: None,
+        scopes: "openid email profile groups".into(),
+        groups_claim: "groups".into(),
+        allow_email_adoption: true,
+        auto_create_users: true,
+        enabled: true,
+        created_at: String::new(),
     };
     let mut p = apply(blank, req);
     if p.slug.is_empty() {
@@ -314,13 +367,20 @@ async fn admin_test(
     let p = provider_by_id(&state.db, id).await?;
     Ok(Json(match discover(&state.http, &p.issuer_url).await {
         Ok(d) => {
-            let missing: Vec<_> = p.scopes.split_whitespace().filter(|s| !d.scopes_supported.is_empty() && !d.scopes_supported.iter().any(|x| x == s)).collect();
+            let missing: Vec<_> = p
+                .scopes
+                .split_whitespace()
+                .filter(|s| !d.scopes_supported.is_empty() && !d.scopes_supported.iter().any(|x| x == s))
+                .collect();
             TestResult {
                 ok: true,
                 message: if missing.is_empty() {
                     "Discovery document found.".into()
                 } else {
-                    format!("Discovery document found, but the provider doesn't list these scopes: {}", missing.join(", "))
+                    format!(
+                        "Discovery document found, but the provider doesn't list these scopes: {}",
+                        missing.join(", ")
+                    )
                 },
                 authorization_endpoint: Some(d.authorization_endpoint),
                 token_endpoint: Some(d.token_endpoint),
@@ -329,8 +389,12 @@ async fn admin_test(
             }
         }
         Err(e) => TestResult {
-            ok: false, message: format!("{e:#}"), authorization_endpoint: None, token_endpoint: None,
-            scopes_supported: vec![], claims_supported: vec![],
+            ok: false,
+            message: format!("{e:#}"),
+            authorization_endpoint: None,
+            token_endpoint: None,
+            scopes_supported: vec![],
+            claims_supported: vec![],
         },
     }))
 }
@@ -362,7 +426,13 @@ struct Discovery {
 async fn discover(http: &reqwest::Client, issuer: &str) -> anyhow::Result<Discovery> {
     let issuer = issuer.trim_end_matches('/');
     let url = format!("{issuer}/.well-known/openid-configuration");
-    let d: Discovery = http.get(&url).send().await?.error_for_status()?.json().await
+    let d: Discovery = http
+        .get(&url)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await
         .map_err(|e| anyhow::anyhow!("{url} is not a valid discovery document: {e}"))?;
     if d.issuer.trim_end_matches('/') != issuer {
         anyhow::bail!("discovery document says issuer is {}, expected {issuer}", d.issuer);
@@ -595,9 +665,15 @@ async fn callback_inner(
 }
 
 const ALLOWED_ALGS: &[Algorithm] = &[
-    Algorithm::RS256, Algorithm::RS384, Algorithm::RS512,
-    Algorithm::PS256, Algorithm::PS384, Algorithm::PS512,
-    Algorithm::ES256, Algorithm::ES384, Algorithm::EdDSA,
+    Algorithm::RS256,
+    Algorithm::RS384,
+    Algorithm::RS512,
+    Algorithm::PS256,
+    Algorithm::PS384,
+    Algorithm::PS512,
+    Algorithm::ES256,
+    Algorithm::ES384,
+    Algorithm::EdDSA,
 ];
 
 async fn verify_id_token(
@@ -618,7 +694,8 @@ async fn verify_id_token(
         keys: Vec<Value>,
     }
     let set: RawSet = http.get(&d.jwks_uri).send().await?.error_for_status()?.json().await?;
-    let keys: Vec<jsonwebtoken::jwk::Jwk> = set.keys.into_iter().filter_map(|k| serde_json::from_value(k).ok()).collect();
+    let keys: Vec<jsonwebtoken::jwk::Jwk> =
+        set.keys.into_iter().filter_map(|k| serde_json::from_value(k).ok()).collect();
     let jwk = match &header.kid {
         Some(kid) => keys.iter().find(|k| k.common.key_id.as_deref() == Some(kid)),
         None if keys.len() == 1 => keys.first(),
@@ -726,7 +803,11 @@ async fn resolve_user(db: &SqlitePool, p: &Provider, info: &ClaimInfo) -> Result
                 }
                 [(_, false)] => return Err(user_err("Your OneTicket account is disabled.")),
                 [] => {}
-                _ => return Err(user_err("More than one OneTicket account uses your email. Ask an administrator to link your account.")),
+                _ => {
+                    return Err(user_err(
+                        "More than one OneTicket account uses your email. Ask an administrator to link your account.",
+                    ))
+                }
             }
         }
     }
@@ -787,15 +868,13 @@ async fn link(db: &SqlitePool, user_id: i64, provider_id: i64, sub: &str) -> sql
 /// Copy name/email from the provider only where the OneTicket profile is
 /// empty, so local edits are never overwritten.
 async fn fill_blank_profile(db: &SqlitePool, id: i64, info: &ClaimInfo) -> sqlx::Result<()> {
-    sqlx::query(
-        "UPDATE users SET display_name = COALESCE(display_name, ?), email = COALESCE(email, ?) WHERE id = ?",
-    )
-    .bind(&info.name)
-    .bind(&info.email)
-    .bind(id)
-    .execute(db)
-    .await
-    .map(|_| ())
+    sqlx::query("UPDATE users SET display_name = COALESCE(display_name, ?), email = COALESCE(email, ?) WHERE id = ?")
+        .bind(&info.name)
+        .bind(&info.email)
+        .bind(id)
+        .execute(db)
+        .await
+        .map(|_| ())
 }
 
 /// Make the user's membership of mapped groups match the provider's groups.
@@ -844,7 +923,5 @@ async fn sync_groups(db: &SqlitePool, provider_id: i64, user_id: i64, groups: &[
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new()
-        .route("/{slug}/login", get(login))
-        .route("/{slug}/callback", get(callback))
+    Router::new().route("/{slug}/login", get(login)).route("/{slug}/callback", get(callback))
 }
