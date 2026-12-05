@@ -5,6 +5,7 @@ import { readTicketNotifications } from '../notifications'
 import { api, SETTABLE_STATUSES, statusLabel } from '../api'
 import ContactsPicker from '../components/ContactsPicker.vue'
 import CisPicker from '../components/CisPicker.vue'
+import CiTaskCard from '../components/CiTaskCard.vue'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
@@ -317,6 +318,8 @@ onUnmounted(stopLive)
       </div>
       <p class="muted small">Opened by {{ ticket.created_by || 'a deleted user' }} · {{ ticket.created_at }} · updated {{ ticket.updated_at }}</p>
     </div>
+
+    <CiTaskCard :ticket-id="ticket.id" :updated-at="ticket.updated_at" @done="load(); loadNotes()" />
 
     <div class="card stack">
       <h2 class="card-title">Notes</h2>
