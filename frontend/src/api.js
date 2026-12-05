@@ -51,6 +51,10 @@ export const api = {
     return data
   },
   deleteLogo: () => request('DELETE', '/branding/logo'),
+  // { unread, notifications: [{ id, ticket, ticket_title, kind, actor, detail, created_at, read }] }
+  notifications: (params = {}) => request('GET', `/notifications?${new URLSearchParams(params)}`),
+  // { ids?, ticket?, all? } -> { unread }
+  readNotifications: (which) => request('POST', '/notifications/read', which),
   ticketSettings: () => request('GET', '/ticket-settings'),
   updateTicketSettings: (s) => request('PUT', '/ticket-settings', s),
   // Queues: saved ticket queries, shared with users and groups.

@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
+import { readTicketNotifications } from '../notifications'
 import { api, SETTABLE_STATUSES, statusLabel } from '../api'
 import ContactsPicker from '../components/ContactsPicker.vue'
 import CisPicker from '../components/CisPicker.vue'
@@ -74,6 +75,8 @@ async function load() {
       ticket.value = t
       syncText(true)
     }
+    // Seeing the ticket reads its notifications.
+    readTicketNotifications(t.id)
   } catch (e) {
     if (id === props.id) error.value = e.status === 404 ? `${props.id} not found` : e.message
   }
