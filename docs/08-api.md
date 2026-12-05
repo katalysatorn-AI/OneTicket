@@ -6,6 +6,29 @@ Ticket IDs in paths use the `TICK00001` form. Statuses: `open`, `in_progress`, `
 
 Tickets include `resolved_at` and `closed_at` (null unless in that status) and `closes_at` (for a resolved ticket, when it will close).
 
+## Conventions
+
+- **Auth:** a session cookie from `/api/auth/local/login` or an OIDC sign-in. Without one: `401`. Admin-only endpoints answer `403` to other users.
+- **Errors** are always JSON, `{"error": "..."}`:
+
+  | Status | When |
+  |---|---|
+  | `400` | Invalid input: a body that isn't JSON or has the wrong fields, a bad query parameter, a value out of range |
+  | `401` / `403` | Not signed in / not allowed |
+  | `404` | No such thing, or an unknown `/api` path |
+  | `405` | Method not allowed for the path (`Allow` lists the ones that are) |
+  | `409` | Conflict, e.g. a name already used, or a change that would leave no administrator |
+  | `415` | A body without `Content-Type: application/json` |
+  | `429` | Too many failed sign-ins (`Retry-After` says when to try again) |
+  | `500` | Internal error; the details are in the server log only |
+
+- **PATCH vs PUT:** `PATCH` changes only the fields you send. `PUT` replaces the whole thing: settings, contacts, CIs and CI kinds.
+- **IDs:** tickets (`TICK00001`) and Configuration Items (`CI00001`) have string IDs. Everything else has numbers.
+- **Times** are UTC, ISO 8601 (`2026-12-05T09:32:52Z`).
+- **Lists:** ticket lists are paged (see [Paging](#paging)). Other lists are plain arrays.
+- **Users as others see them:** non-admins get the directory fields of other users (`id, username, display_name, email, job_title, department, phone, is_admin, is_active`, plus `groups`). Sign-in details (`has_password`, `managed_by`, `managed_name`, `managed_email`, `email_self_set`, `identities`) and groups' `oidc_mappings` are for admins. Your own `/api/auth/me` has everything.
+- **Secrets are write-only:** the SMTP password and OIDC client secrets are never returned.
+
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/api/health` | Liveness |
