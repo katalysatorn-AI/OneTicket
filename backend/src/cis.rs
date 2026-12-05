@@ -716,6 +716,23 @@ pub async fn match_by_name(tx: &mut sqlx::SqliteConnection, name: &str) -> AppRe
     Ok(if ids.len() == 1 { Some(ids[0]) } else { None })
 }
 
+/// Whether CI `ci` is in maintenance: its health checks log outages on the
+/// CI but don't open or reopen tickets.
+pub async fn in_maintenance(tx: &mut sqlx::SqliteConnection, ci: Option<i64>) -> AppResult<bool> {
+    let Some(ci) = ci else { return Ok(false) };
+    Ok(sqlx::query_scalar("SELECT status = 'maintenance' FROM cis WHERE id = ?")
+        .bind(ci)
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or(false))
+}
+
+/// Writes a note by OneTicket on a CI (e.g. an outage during maintenance).
+pub async fn system_note(tx: &mut sqlx::SqliteConnection, ci: i64, body: &str) -> AppResult<()> {
+    sqlx::query("INSERT INTO ci_notes (ci_id, body, is_system) VALUES (?, ?, 1)").bind(ci).bind(body).execute(&mut *tx).await?;
+    Ok(())
+}
+
 /// Adds a CI to a ticket (at the end), unless it is already there or the CI
 /// is retired. Returns whether the CI is now on the ticket.
 pub async fn link_to_ticket(tx: &mut sqlx::SqliteConnection, ticket_id: i64, ci_id: i64) -> AppResult<bool> {

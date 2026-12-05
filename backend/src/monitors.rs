@@ -63,6 +63,8 @@ pub struct Monitor {
     #[serde(skip)]
     pub ci_id: Option<i64>,
     pub ci_name: Option<String>,
+    /// The CI is in maintenance: outages are logged on it, no tickets.
+    pub ci_maintenance: bool,
     pub created_at: String,
 }
 
@@ -70,7 +72,8 @@ const SELECT: &str = "
     SELECT id, name, url, enabled, interval_secs, timeout_secs, expected_status, failure_threshold,
            state, consecutive_failures, last_checked_at, last_status_code, last_response_ms,
            last_error, state_changed_at, ticket_id, ci_id,
-           (SELECT name FROM cis WHERE cis.id = monitors.ci_id) AS ci_name, created_at
+           (SELECT name FROM cis WHERE cis.id = monitors.ci_id) AS ci_name,
+           COALESCE((SELECT status = 'maintenance' FROM cis WHERE cis.id = monitors.ci_id), 0) AS ci_maintenance, created_at
     FROM monitors";
 
 fn with_ticket(mut m: Monitor) -> Monitor {
@@ -243,10 +246,26 @@ async fn record(state: &AppState, id: i64, o: &Outcome) -> AppResult<()> {
     };
     let mut ticket_id = m.ticket_id;
 
-    if new_state == "down" && m.state != "down" {
+    let maintenance = crate::cis::in_maintenance(&mut tx, m.ci_id).await?;
+    if new_state == "down" && m.state != "down" && maintenance {
+        // The CI is in maintenance: log it there, open or reopen nothing.
+        let ci = m.ci_id.expect("maintenance needs a CI");
+        let error = o.error.as_deref().unwrap_or("unknown");
+        crate::cis::system_note(
+            &mut tx,
+            ci,
+            &format!("URL check \"{}\": {} is down ({error}). No ticket opened: this CI is in maintenance.", m.name, m.url),
+        )
+        .await?;
+        tracing::info!("monitor {} ({}) is down during maintenance: {error}", m.name, m.url);
+    } else if new_state == "down" && m.state != "down" {
         ticket_id = Some(outage_ticket(&mut tx, &m, o, failures).await?);
         tracing::info!("monitor {} ({}) is down: {}", m.name, m.url, o.error.as_deref().unwrap_or(""));
     } else if new_state == "up" && m.state == "down" {
+        if maintenance {
+            let ci = m.ci_id.expect("maintenance needs a CI");
+            crate::cis::system_note(&mut tx, ci, &format!("URL check \"{}\": {} is back up.", m.name, m.url)).await?;
+        }
         // The link is kept: if it goes down again, the resolved ticket is
         // reopened rather than a new one opened.
         if let Some(tid) = ticket_id {

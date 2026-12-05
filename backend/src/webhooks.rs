@@ -286,9 +286,39 @@ async fn apply(
         }
     }
 
+    // A CI in maintenance: outages are logged on the CI (once per outage),
+    // and no ticket is opened, reopened or noted.
+    let maintenance = crate::cis::in_maintenance(tx, ci_id).await?;
+    if maintenance {
+        if let Some(ci) = ci_id {
+            let changed = match signal {
+                Signal::Down => was != Some("down"),
+                Signal::Up => was == Some("down"),
+            };
+            if changed {
+                let what = if signal == Signal::Down { ev.status.as_str() } else { "back up" };
+                crate::cis::system_note(
+                    tx,
+                    ci,
+                    &format!("Webhook \"{}\": {} is {what}.{}", hook.name, ev.name, if signal == Signal::Down {
+                        " No ticket opened: this CI is in maintenance."
+                    } else {
+                        ""
+                    }),
+                )
+                .await?;
+            }
+        }
+    }
+
     // Down: keep a ticket that's still being worked on, reopen a resolved
     // one, and open a new one if it was closed (or there is none).
     let (state, outcome, ticket_id) = match signal {
+        Signal::Down if maintenance => (
+            "down",
+            format!("down during maintenance of {}; logged on the CI, no ticket", crate::cis::format_id(ci_id.unwrap_or_default())),
+            ticket,
+        ),
         Signal::Down => match tickets::outage_ticket(tx, ticket).await? {
             // Still down. Say so on the ticket only if the status changed
             // (degraded -> unhealthy), so repeats don't flood it.
@@ -354,7 +384,7 @@ async fn apply(
         outcome.push_str(&format!("; no Configuration Item, so opened {} to create one", format_id(task)));
         ci_task = Some(task);
     }
-    if let (Signal::Down, Some(tid), Some(ci)) = (signal, ticket_id, ci_id) {
+    if let (Signal::Down, Some(tid), Some(ci), false) = (signal, ticket_id, ci_id, maintenance) {
         let linked: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ticket_cis WHERE ticket_id = ? AND ci_id = ?)")
                 .bind(tid)
@@ -721,6 +751,8 @@ pub struct ServiceView {
     #[sqlx(skip)]
     pub ci: Option<String>,
     pub ci_name: Option<String>,
+    /// The CI is in maintenance: outages are logged on it, no tickets.
+    pub ci_maintenance: bool,
     /// How the CI was linked: "name" (automatically), "manual" (by an
     /// admin; with no CI it means "never link"), or None (not yet).
     pub ci_source: Option<String>,
@@ -762,7 +794,7 @@ async fn view(state: &AppState, id: i64) -> AppResult<WebhookView> {
             .ok_or(AppError::NotFound)?;
     let mut services: Vec<ServiceView> = sqlx::query_as(
         "SELECT s.id, s.name, s.state, s.last_status, s.last_message, s.last_event_at, s.state_changed_at,
-                s.ticket_id, s.ci_id, c.name AS ci_name, s.ci_source
+                s.ticket_id, s.ci_id, c.name AS ci_name, COALESCE(c.status = 'maintenance', 0) AS ci_maintenance, s.ci_source
          FROM webhook_services s LEFT JOIN cis c ON c.id = s.ci_id
          WHERE s.webhook_id = ? ORDER BY s.state = 'up', s.name COLLATE NOCASE",
     )
@@ -1174,5 +1206,43 @@ mod tests {
         sqlx::query("UPDATE tickets SET status = 'closed'").execute(&mut *tx).await.unwrap();
         let (_, outcome, _) = apply(&mut tx, &hook, &down("Plex")).await.unwrap();
         assert!(outcome.starts_with("down; opened") && !outcome.contains("linked"), "{outcome}");
+    }
+
+    #[tokio::test]
+    async fn outages_of_a_ci_in_maintenance_open_no_ticket() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query("INSERT INTO users (username) VALUES ('admin')").execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO webhooks (name, token, created_by) VALUES ('Pangolin', 't', 1)").execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO cis (name, status) VALUES ('Plex', 'maintenance')").execute(&db).await.unwrap();
+        let hook = Hook { id: 1, name: "Pangolin".into(), enabled: true };
+        let event = |kind: &str, status: &str| {
+            let body = format!(r#"{{"event":"resource_{kind}","status":"{status}","data":{{"resourceName":"Plex"}}}}"#);
+            read(body.as_bytes(), &HashMap::new()).unwrap()
+        };
+        let mut tx = db.begin().await.unwrap();
+        let count = |sql: &'static str| sqlx::query_scalar::<_, i64>(sql);
+
+        // Down during maintenance: logged on the CI, once; no ticket.
+        let (_, outcome, tid) = apply(&mut tx, &hook, &event("unhealthy", "unhealthy")).await.unwrap();
+        assert!(outcome.contains("maintenance of CI00001"), "{outcome}");
+        assert_eq!(tid, None);
+        apply(&mut tx, &hook, &event("unhealthy", "unhealthy")).await.unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM tickets").fetch_one(&mut *tx).await.unwrap(), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM ci_notes WHERE ci_id = 1").fetch_one(&mut *tx).await.unwrap(), 1);
+        apply(&mut tx, &hook, &event("healthy", "healthy")).await.unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM ci_notes WHERE ci_id = 1").fetch_one(&mut *tx).await.unwrap(), 2);
+
+        // Out of maintenance: a ticket opens as usual, and isn't reopened
+        // once the CI is back in maintenance.
+        sqlx::query("UPDATE cis SET status = 'active'").execute(&mut *tx).await.unwrap();
+        let (_, _, tid) = apply(&mut tx, &hook, &event("unhealthy", "unhealthy")).await.unwrap();
+        let tid = tid.expect("a ticket");
+        apply(&mut tx, &hook, &event("healthy", "healthy")).await.unwrap();
+        sqlx::query("UPDATE cis SET status = 'maintenance'").execute(&mut *tx).await.unwrap();
+        apply(&mut tx, &hook, &event("unhealthy", "unhealthy")).await.unwrap();
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM tickets WHERE id = ?").bind(tid).fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(status, "resolved");
     }
 }
