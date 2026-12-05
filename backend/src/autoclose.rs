@@ -22,14 +22,29 @@ pub const MAX_DAYS: i64 = 365;
 /// How often resolved tickets are checked.
 const EVERY: Duration = Duration::from_secs(10 * 60);
 
-#[derive(Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Serialize, sqlx::FromRow)]
 pub struct TicketSettings {
     /// Days after being resolved that a ticket closes by itself.
     pub close_after_days: i64,
+    /// The group new tickets get when none is chosen (see
+    /// `tickets::default_group`). Not in this module's sense of closing, but
+    /// stored with the other ticket settings.
+    pub default_assignment_group_id: Option<i64>,
+}
+
+/// PUT body: each field is optional, so a client can change one setting
+/// without knowing the others. `default_assignment_group_id: null` clears it.
+#[derive(Deserialize)]
+pub struct UpdateSettings {
+    pub close_after_days: Option<i64>,
+    #[serde(default, deserialize_with = "crate::tickets::double_option")]
+    pub default_assignment_group_id: Option<Option<i64>>,
 }
 
 async fn load(db: &SqlitePool) -> AppResult<TicketSettings> {
-    Ok(sqlx::query_as("SELECT close_after_days FROM ticket_settings WHERE id = 1").fetch_one(db).await?)
+    Ok(sqlx::query_as("SELECT close_after_days, default_assignment_group_id FROM ticket_settings WHERE id = 1")
+        .fetch_one(db)
+        .await?)
 }
 
 /// GET /api/ticket-settings: anyone signed in (the ticket page says when a
@@ -43,17 +58,32 @@ async fn get_settings(State(state): State<AppState>, _u: CurrentUser) -> AppResu
 async fn put_settings(
     State(state): State<AppState>,
     CurrentUser(me): CurrentUser,
-    Json(req): Json<TicketSettings>,
+    Json(req): Json<UpdateSettings>,
 ) -> AppResult<Json<TicketSettings>> {
     require_admin(&me)?;
-    if !(MIN_DAYS..=MAX_DAYS).contains(&req.close_after_days) {
-        return Err(AppError::BadRequest(format!("days must be between {MIN_DAYS} and {MAX_DAYS}")));
+    if let Some(days) = req.close_after_days {
+        if !(MIN_DAYS..=MAX_DAYS).contains(&days) {
+            return Err(AppError::BadRequest(format!("days must be between {MIN_DAYS} and {MAX_DAYS}")));
+        }
     }
-    sqlx::query("UPDATE ticket_settings SET close_after_days = ? WHERE id = 1")
-        .bind(req.close_after_days)
-        .execute(&state.db)
-        .await?;
-    close_due(&state).await?;
+    if let Some(Some(g)) = req.default_assignment_group_id {
+        // Must be an assignment group, as for any ticket.
+        crate::tickets::check_assignment(&state.db, Some(g), None, None).await?;
+    }
+    let mut tx = state.db.begin().await?;
+    if let Some(days) = req.close_after_days {
+        sqlx::query("UPDATE ticket_settings SET close_after_days = ? WHERE id = 1").bind(days).execute(&mut *tx).await?;
+    }
+    if let Some(group) = req.default_assignment_group_id {
+        sqlx::query("UPDATE ticket_settings SET default_assignment_group_id = ? WHERE id = 1")
+            .bind(group)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    if req.close_after_days.is_some() {
+        close_due(&state).await?;
+    }
     Ok(Json(load(&state.db).await?))
 }
 
