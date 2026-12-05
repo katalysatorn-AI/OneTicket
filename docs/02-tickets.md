@@ -37,6 +37,24 @@ A **queue** is a saved filter: a name and a ticket query. Queues are listed besi
 - A queue is worked out for whoever looks at it: `assigned:me` (or *Me* in the Assignee field) shows each person their own tickets.
 - **Sharing:** the queue's creator can share it with people and with groups. Group members see it for as long as they're in the group. Only the creator, or an admin, can edit or delete it; everyone else sees *shared by …*. If the creator's account is deleted, the queue stays, and admins can manage it.
 
+## Priority
+
+Every ticket has **users affected** (one person, a team, a site or department, everyone) and **degradation** (minor inconvenience, degraded or slow, partly unusable, completely down). A matrix in *Settings › Tickets* turns each pair into a **priority**, P1 (highest) to P4. An admin picks how it is set:
+
+- **Suggested** (default): the matrix sets it, and whoever works the ticket can pick another. Changing users affected or degradation sets it from the matrix again.
+- **Automatic:** it always follows the matrix and can't be changed by hand. Saving the settings in this mode brings every ticket that isn't closed in line.
+
+Default matrix:
+
+| Users affected | Minor | Degraded or slow | Partly unusable | Completely down |
+|---|---|---|---|---|
+| One person | P4 | P4 | P3 | P3 |
+| A team | P4 | P3 | P3 | P2 |
+| A site or department | P3 | P3 | P2 | P1 |
+| Everyone | P3 | P2 | P1 | P1 |
+
+Health-check outage tickets are *everyone, completely down*. Tickets from before 0.16.0 start as *one person, minor* (P4). The priority shows in ticket lists and queues, and `priority:` filters search.
+
 ## Cascading
 
 A ticket has at most one parent and any number of children, to any depth. The *Child tickets* and *Parent tickets* tabs on a ticket list them, and each tab can open a new ticket on that side.

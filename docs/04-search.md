@@ -22,6 +22,7 @@ Filters are written inline. Typing a filter name and a colon offers its values.
 |---|---|---|
 | `type:` | `type:note` | ticket, note, contact, user, group, monitor, ci, page |
 | `status:` | `status:open,blocked` | ticket status (a comma means "or") |
+| `priority:` (`prio:`) | `priority:1`, `priority:p1,p2` | ticket priority, 1–4 or P1–P4 |
 | `is:` | `is:open`, `is:done`, `is:mine`, `is:unassigned`, `is:public` | open = not resolved/closed; public/internal for notes |
 | `assigned:` | `assigned:blair`, `assigned:me`, `assigned:none` | the assignee, by username or (part of) their name or email |
 | `by:` | `by:sam` | who opened the ticket or wrote the note |
