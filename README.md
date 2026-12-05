@@ -52,6 +52,7 @@ Set these in `.env`:
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | – | Initial admin, first start only |
 | `COOKIE_SECURE` | `true` | Keep `true` behind HTTPS; `false` only for plain-HTTP testing |
 | `SESSION_DAYS` | `30` | How long a sign-in lasts |
+| `ONETICKET_TITLE` | – | This instance's title (browser tab and top-left), e.g. `OneTicket (non-prod)`. Overrides **Settings → Personalisation** |
 | `SECRET_KEY` | generated | Base64 32-byte key (`openssl rand -base64 32`) that encrypts stored secrets. If unset, one is generated into `secret.key` in the data directory |
 | `RUST_LOG` | `info` | Log level |
 
