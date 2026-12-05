@@ -5,6 +5,13 @@ Auth is pluggable (`backend/src/auth/`). Every sign-in method ends by calling `s
 - **Local** (`local.rs`): username + password, hashed with **argon2id** and a random per-user salt. Users created through SSO have no password unless an admin sets one.
 - **OIDC** (`oidc.rs`): any OpenID Connect provider (PocketID, Authentik, Keycloak, Entra ID…), configured under **Settings → OIDC providers**.
 
+## Sign-in limits and sessions
+
+- **Failed password sign-ins** are limited: after 5 failures for one username, or 20 from one address, within 15 minutes, sign-in answers *too many failed sign-ins* (HTTP 429) until the 15 minutes are up. A successful sign-in clears the username's count. The limits are kept in memory and reset when OneTicket restarts. The address is the last `X-Forwarded-For` entry, which your reverse proxy adds; without a proxy it is the connection's address.
+- **Sessions** last `SESSION_DAYS` and are an `HttpOnly`, `SameSite=Lax` cookie, `Secure` unless `COOKIE_SECURE=false`. The database keeps only a SHA-256 of each session token, so a copy of it can't be used to sign in. Upgrading to 0.17.0 signs everyone out once.
+- **Set `PUBLIC_URL`** in production. Without it, the OIDC callback URL is worked out from the proxy's forwarded headers.
+- Every response carries a Content-Security-Policy (the app's own scripts only, no framing), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: same-origin`. HSTS is left to the reverse proxy.
+
 ## Setting up PocketID (or any OIDC provider)
 
 1. Set `PUBLIC_URL` in `.env` to the address users reach OneTicket on, e.g. `https://tickets.example.com`, and restart.
