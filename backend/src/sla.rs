@@ -206,6 +206,12 @@ pub async fn check(state: &AppState) -> anyhow::Result<usize> {
         .bind(id)
         .execute(&state.db)
         .await?;
+        crate::hooks_out::sla(
+            state,
+            *id,
+            breached,
+            if breached { format!("was due {}", relative(due_at, now)) } else { format!("due {}", relative(due_at, now)) },
+        );
         let who = match (assignee, group) {
             (Some(u), _) => Who::User(*u),
             (None, Some(g)) => Who::GroupMembers(*g),

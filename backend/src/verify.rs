@@ -33,6 +33,7 @@ pub async fn run(config: &Config, secrets: &SecretBox, old_secrets: Option<&Secr
     if let Some(old) = old_secrets {
         crate::smtp::rekey(&db, old, secrets).await?;
         crate::mail_in::rekey(&db, old, secrets).await?;
+        crate::hooks_out::rekey(&db, old, secrets).await?;
         crate::auth::oidc::rekey(&db, old, secrets).await?;
     }
     crate::auth::oidc::seal_existing(&db, secrets).await?;
