@@ -7,6 +7,11 @@
 //! Anyone signed in can see CIs. Members of a CI's owner group can edit it,
 //! and admins can edit any. Creating a CI needs admin rights or membership of
 //! the owner group it is created with. Only admins delete CIs and manage kinds.
+//!
+//! A retired CI is read-only: no edits, no notes, no new children. Retire a
+//! CI only once the work on it (e.g. decommissioning) is done; an admin can
+//! reactivate it if it was retired by mistake. Each CI has a log of notes,
+//! which never email anyone; status changes are logged there too.
 
 use std::collections::HashSet;
 
@@ -128,7 +133,8 @@ impl Access {
         Ci {
             id: format_id(r.id),
             parent_id: r.parent_id.map(format_id),
-            can_edit: self.manages(r.owner_group_id),
+            // Retired CIs are read-only, even for admins.
+            can_edit: r.status != "retired" && self.manages(r.owner_group_id),
             name: r.name,
             kind_id: r.kind_id,
             kind: r.kind,
@@ -238,6 +244,19 @@ pub struct CiDetail {
     pub ancestors: Vec<Ci>,
     pub children: Vec<Ci>,
     pub attributes: Vec<Attribute>,
+    /// Oldest first.
+    pub notes: Vec<CiNote>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct CiNote {
+    pub id: i64,
+    /// The author's username; None if their account was deleted.
+    pub author: Option<String>,
+    pub body: String,
+    /// Written by OneTicket (e.g. a status change), not typed by the author.
+    pub is_system: bool,
+    pub created_at: String,
 }
 
 async fn detail(db: &SqlitePool, me: &User, id: i64) -> AppResult<CiDetail> {
@@ -264,11 +283,20 @@ async fn detail(db: &SqlitePool, me: &User, id: i64) -> AppResult<CiDetail> {
         .bind(id)
         .fetch_all(db)
         .await?;
+    let notes = sqlx::query_as(
+        "SELECT n.id, u.username AS author, n.body, n.is_system, n.created_at
+         FROM ci_notes n LEFT JOIN users u ON u.id = n.author_id
+         WHERE n.ci_id = ? ORDER BY n.id",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
     Ok(CiDetail {
         ci,
         ancestors: ancestors.into_iter().map(|r| access.ci(r)).collect(),
         children: children.into_iter().map(|r| access.ci(r)).collect(),
         attributes,
+        notes,
     })
 }
 
@@ -346,8 +374,9 @@ fn clean_attributes(attrs: &[Attribute]) -> AppResult<Vec<Attribute>> {
 }
 
 /// Checks the input against the database. `id` is the CI being edited, so
-/// its parent can't be itself or one of its descendants.
-async fn clean(db: &SqlitePool, req: CiInput, id: Option<i64>) -> AppResult<Clean> {
+/// its parent can't be itself or one of its descendants. `keep_parent` is its
+/// current parent, which stays allowed even if it has since been retired.
+async fn clean(db: &SqlitePool, req: CiInput, id: Option<i64>, keep_parent: Option<i64>) -> AppResult<Clean> {
     let name = req.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("name is required".into()));
@@ -382,10 +411,18 @@ async fn clean(db: &SqlitePool, req: CiInput, id: Option<i64>) -> AppResult<Clea
         None => None,
         Some(p) => {
             let pid = parse_id(p).ok_or_else(|| AppError::BadRequest(format!("{p} isn't a CI ID")))?;
-            let found: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM cis WHERE id = ?)").bind(pid).fetch_one(db).await?;
-            if !found {
-                return Err(AppError::BadRequest(format!("{} does not exist", format_id(pid))));
+            let status: Option<String> =
+                sqlx::query_scalar("SELECT status FROM cis WHERE id = ?").bind(pid).fetch_optional(db).await?;
+            match status.as_deref() {
+                None => return Err(AppError::BadRequest(format!("{} does not exist", format_id(pid)))),
+                // A CI that already sits under it may stay there.
+                Some("retired") if keep_parent != Some(pid) => {
+                    return Err(AppError::BadRequest(format!(
+                        "{} is retired and can't get new children",
+                        format_id(pid)
+                    )))
+                }
+                _ => {}
             }
             if let Some(id) = id {
                 if creates_cycle(db, id, pid).await? {
@@ -453,7 +490,10 @@ async fn create(
     CurrentUser(me): CurrentUser,
     Json(req): Json<CiInput>,
 ) -> AppResult<Json<CiDetail>> {
-    let c = clean(&state.db, req, None).await?;
+    let c = clean(&state.db, req, None, None).await?;
+    if c.status == "retired" {
+        return Err(AppError::BadRequest("a new CI can't start out retired".into()));
+    }
     if !Access::of(&state.db, &me).await?.manages(c.owner_group_id) {
         return Err(not_owner());
     }
@@ -489,7 +529,8 @@ async fn update(
     if !access.manages(current.owner_group_id) {
         return Err(AppError::Forbidden);
     }
-    let c = clean(&state.db, req, Some(id)).await?;
+    ensure_not_retired(&current)?;
+    let c = clean(&state.db, req, Some(id), current.parent_id).await?;
     // Handing a CI to another group is fine, but not to one you aren't in:
     // you'd lose it straight away.
     if c.owner_group_id != current.owner_group_id && !access.manages(c.owner_group_id) {
@@ -512,7 +553,82 @@ async fn update(
     .execute(&mut *tx)
     .await?;
     save_attributes(&mut tx, id, &c.attributes).await?;
+    if c.status != current.status {
+        log_status(&mut tx, id, &me, &current.status, &c.status).await?;
+    }
     tx.commit().await?;
+    Ok(Json(detail(&state.db, &me, id).await?))
+}
+
+/// Refuses any change to a retired CI (409).
+fn ensure_not_retired(ci: &CiRow) -> AppResult<()> {
+    if ci.status == "retired" {
+        return Err(AppError::Conflict(format!("{} is retired and read-only", format_id(ci.id))));
+    }
+    Ok(())
+}
+
+async fn log_status(tx: &mut sqlx::SqliteConnection, id: i64, me: &User, from: &str, to: &str) -> AppResult<()> {
+    sqlx::query("INSERT INTO ci_notes (ci_id, author_id, body, is_system) VALUES (?, ?, ?, 1)")
+        .bind(id)
+        .bind(me.id)
+        .bind(format!("Status changed from {from} to {to}."))
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+/// POST /api/cis/{id}/reactivate (admin): undoes a retirement made by
+/// mistake, back to active, and logs it.
+async fn reactivate(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<CiDetail>> {
+    require_admin(&me)?;
+    let id = path_id(&id)?;
+    let current = fetch_row(&state.db, id).await?;
+    if current.status != "retired" {
+        return Err(AppError::BadRequest(format!("{} isn't retired", format_id(id))));
+    }
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE cis SET status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    log_status(&mut tx, id, &me, "retired", "active").await?;
+    tx.commit().await?;
+    Ok(Json(detail(&state.db, &me, id).await?))
+}
+
+#[derive(Deserialize)]
+pub struct NoteInput {
+    pub body: String,
+}
+
+/// POST /api/cis/{id}/notes: anyone signed in can add to a CI's log, unless
+/// the CI is retired. Notes never email anyone.
+async fn add_note(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<String>,
+    Json(req): Json<NoteInput>,
+) -> AppResult<Json<CiDetail>> {
+    let id = path_id(&id)?;
+    ensure_not_retired(&fetch_row(&state.db, id).await?)?;
+    let body = req.body.trim();
+    if body.is_empty() {
+        return Err(AppError::BadRequest("the note is empty".into()));
+    }
+    if body.len() > 20_000 {
+        return Err(AppError::BadRequest("the note is too long".into()));
+    }
+    sqlx::query("INSERT INTO ci_notes (ci_id, author_id, body) VALUES (?, ?, ?)")
+        .bind(id)
+        .bind(me.id)
+        .bind(body)
+        .execute(&state.db)
+        .await?;
     Ok(Json(detail(&state.db, &me, id).await?))
 }
 
@@ -534,7 +650,11 @@ async fn delete(State(state): State<AppState>, CurrentUser(me): CurrentUser, Pat
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/", get(list).post(create)).route("/{id}", get(get_one).put(update).delete(delete))
+    Router::new()
+        .route("/", get(list).post(create))
+        .route("/{id}", get(get_one).put(update).delete(delete))
+        .route("/{id}/notes", axum::routing::post(add_note))
+        .route("/{id}/reactivate", axum::routing::post(reactivate))
 }
 
 // ---------------------------------------------------------------------------

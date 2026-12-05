@@ -101,6 +101,27 @@ async function save() {
   }
 }
 
+const note = ref('')
+async function addNote() {
+  error.value = ''
+  try {
+    ci.value = await api.addCiNote(ci.value.id, note.value)
+    note.value = ''
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+async function reactivate() {
+  if (!confirm(`Reactivate ${ci.value.id}? It goes back to active and can be edited and linked again.`)) return
+  error.value = ''
+  try {
+    ci.value = await api.reactivateCi(ci.value.id)
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
 async function remove() {
   const kids = ci.value.children.length
   const moved = kids ? ` Its ${kids} child CI(s) will move up to ${ci.value.parent_id || 'the top level'}.` : ''
@@ -136,8 +157,11 @@ async function remove() {
       </label>
       <label>Status
         <select v-model="form.status">
-          <option v-for="s in STATUSES" :key="s" :value="s">{{ s }}</option>
+          <option v-for="s in isNew ? STATUSES.filter((x) => x !== 'retired') : STATUSES" :key="s" :value="s">{{ s }}</option>
         </select>
+        <span v-if="form.status === 'retired' && ci?.status !== 'retired'" class="hint">
+          A retired CI is read-only and can't be linked to tickets. Retire it once the work on it is done.
+        </span>
       </label>
       <label>Owner group
         <select v-model="form.owner_group_id">
@@ -172,6 +196,7 @@ async function remove() {
         <h1><span class="mono">{{ ci.id }}</span> {{ ci.name }}</h1>
         <div class="row">
           <button v-if="ci.can_edit" @click="startEdit">Edit</button>
+          <button v-if="ci.status === 'retired' && session.user?.is_admin" @click="reactivate">Reactivate</button>
           <button v-if="session.user?.is_admin" class="danger" @click="remove">Delete</button>
         </div>
       </div>
@@ -184,7 +209,8 @@ async function remove() {
         <template v-for="a in ci.attributes" :key="a.key"><dt>{{ a.key }}</dt><dd>{{ a.value || '—' }}</dd></template>
       </dl>
       <div v-if="ci.description.trim()" class="markdown" v-html="renderMarkdown(ci.description)" />
-      <p v-if="!ci.can_edit" class="muted small">Only members of the owner group and admins can edit this CI.</p>
+      <p v-if="ci.status === 'retired'" class="notice">This CI is retired, so it is read-only.</p>
+      <p v-else-if="!ci.can_edit" class="muted small">Only members of the owner group and admins can edit this CI.</p>
     </div>
 
     <div class="card stack">
@@ -201,6 +227,23 @@ async function remove() {
         </li>
       </ul>
       <p v-else class="muted">No child CIs.</p>
+    </div>
+
+    <div class="card stack">
+      <h2>Notes</h2>
+      <p class="muted small">A log for this CI. Notes are internal and never emailed. Status changes are logged here too.</p>
+      <ul v-if="ci.notes.length" class="notes">
+        <li v-for="n in ci.notes" :key="n.id" :class="{ system: n.is_system }">
+          <div class="muted small">{{ n.author || 'deleted user' }} · {{ new Date(n.created_at).toLocaleString() }}</div>
+          <div v-if="n.is_system" class="muted">{{ n.body }}</div>
+          <div v-else class="markdown note-body" v-html="renderMarkdown(n.body)" />
+        </li>
+      </ul>
+      <p v-else class="muted">No notes yet.</p>
+      <form v-if="ci.status !== 'retired'" class="stack" @submit.prevent="addNote">
+        <textarea v-model="note" rows="3" placeholder="Add a note (markdown)…" required />
+        <div><button>Add note</button></div>
+      </form>
     </div>
   </template>
 </template>
