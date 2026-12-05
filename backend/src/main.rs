@@ -144,7 +144,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/mail-in", mail_in::router())
         .nest("/outgoing-webhooks", hooks_out::router())
         .nest("/kb", kb::router())
-        .nest("/kb-categories", kb::categories_router())
+        .nest("/kb-folders", kb::folders_router())
         .nest("/note-email", notes::settings_router())
         .nest("/ticket-settings", autoclose::settings_router())
         .nest("/priority", priority::router())
