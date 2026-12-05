@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { getPref, setPref } from '../../prefs'
+import { ACCENTS, normalizeHex } from '../../theme'
 
 const THEMES = [
   { value: 'auto', label: 'Auto (match my system)' },
@@ -8,6 +9,8 @@ const THEMES = [
   { value: 'dark', label: 'Dark' },
 ]
 const error = ref('')
+// The hex field is edited locally and saved on change, when it's valid.
+const customText = ref(getPref('accent.custom'))
 
 async function save(key, value) {
   error.value = ''
@@ -16,6 +19,18 @@ async function save(key, value) {
   } catch (e) {
     error.value = `Couldn't save: ${e.message}`
   }
+}
+
+// Saves a custom colour (from the picker or the hex field) and selects it.
+async function saveCustom(input) {
+  const hex = normalizeHex(input)
+  if (!hex) {
+    error.value = `"${input}" isn't a colour: use a hex code like #2f6fde or #26d.`
+    return
+  }
+  customText.value = hex
+  await save('accent.custom', hex)
+  if (!error.value) await save('accent', 'custom')
 }
 </script>
 
@@ -29,6 +44,22 @@ async function save(key, value) {
         <input type="radio" name="theme" :value="t.value" :checked="getPref('theme') === t.value" @change="save('theme', t.value)" />
         {{ t.label }}
       </label>
+    </fieldset>
+    <fieldset class="stack plain">
+      <legend>Accent colour</legend>
+      <label v-for="a in ACCENTS" :key="a.value" class="inline">
+        <input type="radio" name="accent" :value="a.value" :checked="getPref('accent') === a.value" @change="save('accent', a.value)" />
+        <span class="swatch" :data-accent="a.value"></span>
+        {{ a.label }}
+      </label>
+      <div class="row">
+        <label class="inline">
+          <input type="radio" name="accent" value="custom" :checked="getPref('accent') === 'custom'" @change="saveCustom(customText)" />
+          Custom
+        </label>
+        <input type="color" aria-label="Pick a custom colour" :value="normalizeHex(customText) || getPref('accent.custom')" @change="saveCustom($event.target.value)" />
+        <input v-model="customText" class="mono hex" aria-label="Custom colour hex code" placeholder="#2f6fde" maxlength="7" @change="saveCustom(customText)" />
+      </div>
     </fieldset>
     <fieldset class="stack plain">
       <legend>Email</legend>
