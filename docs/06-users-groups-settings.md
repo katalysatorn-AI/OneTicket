@@ -8,7 +8,7 @@ OneTicket refuses any change that would leave no active administrator: removing 
 
 ## Settings pages
 
-Everything is under `/settings` in the UI.
+Everything is under `/settings` in the UI. *My profile* and *Preferences* come first; the admin-only pages follow under an **Administration** heading, which non-admins don't see.
 
 | Page | Who | What |
 |---|---|---|

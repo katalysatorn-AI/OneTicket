@@ -1,0 +1,54 @@
+# API reference
+
+All endpoints are under `/api` and return JSON. Errors look like `{"error": "..."}`. Apart from `/api/health`, the login endpoints and `/api/webhooks/{token}`, every endpoint needs a session cookie (sign in with `/api/auth/local/login` or an OIDC provider). Endpoints marked *admin* need an administrator.
+
+Ticket IDs in paths use the `TICK00001` form. Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/health` | Liveness |
+| GET | `/api/auth/providers` | Available login methods |
+| POST | `/api/auth/local/login` | `{username, password}` |
+| POST | `/api/auth/logout` | |
+| GET | `/api/auth/me` | Current user |
+| GET | `/api/auth/oidc/{slug}/login` | Starts an OIDC sign-in (browser redirect) |
+| GET | `/api/auth/oidc/{slug}/callback` | OIDC redirect target; give this URL to the provider |
+| GET / PATCH | `/api/preferences` | Your own preferences as `{key: value}` (any JSON values) / merge `{key: value}`, where `null` removes a key. Keys: up to 64 of `A-Z a-z 0-9 . _ -` |
+| GET / POST | `/api/users` | List users / create user (admin) |
+| GET / PATCH / DELETE | `/api/users/{id}` | User with groups / update profile (self or admin); `is_active` and `confirm_email: true` admin only / delete (admin). Users include `managed_by` (provider name), `managed_name`, `managed_email` and `email_self_set`. Changing a managed field is refused (400) for everyone. Changing `email` is admin-only unless the account setting allows it; then it marks the email self-set. Duplicate emails give 409 |
+| GET / PUT | `/api/account-settings` | `{users_can_change_email}`; any signed-in user can read, admins update |
+| PUT | `/api/users/{id}/password` | `{new_password, current_password?}`; current password required for your own, admins can reset anyone's. DELETE removes the password (admin) |
+| DELETE | `/api/users/{id}/identities/{identity_id}` | Unlink an SSO identity (admin) |
+| GET / POST | `/api/groups` | List groups / create (admin): `{name, description?, grants_admin?, is_assignment?}` |
+| GET / PATCH / DELETE | `/api/groups/{id}` | Group with members / change `name`, `description`, `grants_admin`, `is_assignment` / delete (admin) |
+| PUT / DELETE | `/api/groups/{id}/members/{user_id}` | Add / remove member (admin) |
+| POST | `/api/groups/{id}/oidc-mappings` | `{provider_id, oidc_group}` maps a provider group to this group (admin) |
+| DELETE | `/api/groups/{id}/oidc-mappings/{mapping_id}` | Remove a mapping (admin) |
+| GET / POST | `/api/oidc-providers` | List / add OIDC providers (admin): `{name, issuer_url, client_id, client_secret?, slug?, scopes?, groups_claim?, allow_email_adoption?, auto_create_users?, enabled?}` |
+| GET / PATCH / DELETE | `/api/oidc-providers/{id}` | Provider / update (same fields; `client_secret` is write-only, empty keeps it, `clear_client_secret: true` removes it) / delete (admin) |
+| POST | `/api/oidc-providers/{id}/test` | Check the issuer's discovery document (admin) |
+| GET / PUT | `/api/smtp` | SMTP settings (admin). `password` is write-only; empty keeps it, `clear_password: true` removes it |
+| POST | `/api/smtp/test` | `{to?}` sends a test email with the saved settings (admin); defaults to your own email |
+| GET | `/api/search?q=&limit=&offset=` | Fuzzy search over everything, with inline filters (see *Search*). Returns `{hits: [{kind, id, title, subtitle, snippet, status, url, score}], total, counts, filters, warnings}`; `limit` defaults to 20, at most 100 |
+| GET / POST | `/api/contacts?q=` | List contacts (`q` searches name and email) / create `{name, email?}` |
+| GET / PUT / DELETE | `/api/contacts/{id}` | Contact / update `{name, email?}` / delete (admin) |
+| GET | `/api/tickets?status=&parent=` | `parent=none` for top-level, or a ticket ID for its children |
+| POST | `/api/tickets` | `{title, description?, parent_id?, assignment_group_id?, assignee_id?, contact_ids?}`. Responses include `contacts: [{id, name, email}]` (in order), `assignment_group_id` and `assignment_group` (name). The group must be an assignment group and the assignee an active user who is a member of it; otherwise 400. Repeated contact ids are dropped; unknown ones give 400 |
+| GET | `/api/tickets/TICK00001` | Ticket plus `ancestors` and `children` |
+| PATCH | `/api/tickets/TICK00001` | Any of `title`, `description`, `status`, `assignment_group_id` (null removes; a new group unassigns an assignee who isn't a member, unless `assignee_id` is in the same request), `assignee_id` (null unassigns), `contact_ids` (replaces the list; `[]` removes all), `resolve_children`, `resolve_when_children_done` |
+| POST | `/api/tickets/TICK00001/parent` | `{title, description?, assignment_group_id?, assignee_id?, contact_ids?}` creates a ticket and makes it this ticket's parent, inserted below any existing parent |
+| GET / POST | `/api/tickets/TICK00001/notes` | List notes / add `{body, is_public?}` (`body` is markdown). Public notes include `email_status` (`pending`, `sent`, `failed`, `skipped`), `email_to` (comma-separated addresses) and `email_error` (also set on a sent note when some contacts were left out) |
+| POST | `/api/tickets/TICK00001/images` | Raw image as the body (PNG, JPEG, GIF or WebP, up to 10 MB; type is read from the file). Returns `{url}` to put in a note as `![image](url)` |
+| GET | `/api/images/{token}` | An uploaded note image |
+| GET / PUT | `/api/note-email` | `{greeting, signature}` for public note emails (admin) |
+| GET / POST | `/api/monitors` | List health checks / add `{urls: [...], interval_secs?, timeout_secs?, expected_status?, failure_threshold?}`, one check per URL (admin) |
+| GET / POST | `/api/webhook-checks` | List webhooks with their services and recent calls / add `{name}` (admin). Each has a `url` |
+| PATCH / DELETE | `/api/webhook-checks/{id}` | Any of `name`, `enabled`, `new_token: true` (replaces the URL) / delete (admin) |
+| DELETE | `/api/webhook-checks/{id}/services/{service_id}` | Forget a service; its ticket stays as it is (admin) |
+| GET / POST | `/api/presence/TICK00001` | Who else is on the ticket: `[{user_id, name, activity, field}]`, one entry per person, never yourself / report this tab: `{tab, activity: "viewing" \| "writing" \| "gone", field?: "description" \| "note"}` (`tab` is any id unique to the page). Pages report every 15 s; a tab that stops is dropped after 40 s. Returns 204 |
+| GET | `/api/events` | Server-sent event stream. It sends a `tickets` event (data `changed`) whenever tickets may have changed: after any successful write through the API (except auth, preferences and presence), webhook calls that change a service, and health checks that change state. It sends a `presence` event (data: the ticket ID) when who is viewing or writing on a ticket changes. Clients reload through the normal endpoints; the event carries nothing else. A keep-alive comment is sent every 20 s |
+| GET / POST | `/api/webhooks/{token}` | Called by Pangolin, Uptime Kuma or anything else, no session: the token is the secret. Returns `{service, state, outcome, ticket}`; 400 if the call can't be read, 404 for an unknown token |
+| PATCH / DELETE | `/api/monitors/{id}` | Any of `name`, `url`, `enabled`, `interval_secs`, `timeout_secs`, `expected_status` (null for any 2xx), `failure_threshold` / delete (admin) |
+| POST | `/api/monitors/{id}/check` | Check now and return the result (admin) |
+
+OIDC sign-in uses `/api/auth/oidc/<slug>/login` and `/api/auth/oidc/<slug>/callback`; see [Authentication and SSO](05-authentication.md#how-an-oidc-sign-in-works).

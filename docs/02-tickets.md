@@ -1,0 +1,86 @@
+# Tickets
+
+OneTicket has deliberately **only one ticket type**, to keep things simple for both the people raising tickets and the people resolving them.
+
+Every ticket has a **short description**, a **long description**, any number of **contacts**, an optional **assignment group** and **assignee**, and a **status** (`open`, `in_progress`, `blocked`, `resolved`, `closed`). In the API these are `title`, `description`, `contacts` (`contact_ids` when saving), `assignment_group_id`, `assignee_id` and `status`. IDs look like `TICK00001`: at least five digits, always with at least one leading zero, so `TICK09999` is followed by `TICK010000`.
+
+## Live updates
+
+The ticket list and the ticket page update by themselves. New tickets and changes appear without a page refresh, whether another user made them or a webhook or health check did.
+
+On a ticket page only the parts that changed are updated: status, group, assignee, contacts, notes, child and parent tickets. Nothing you are typing is replaced:
+
+- The short and long description are refreshed only while you aren't editing them. They are held back while either box has focus or has unsaved edits, and caught up when you click away.
+- If someone else changes the description while you have unsaved edits, a notice says so. Saving replaces their version with yours, or **Load their version** discards your edits.
+- A note you are writing is never touched.
+
+How it works: the browser keeps a connection open to `/api/events`; if it drops, the browser reconnects and reloads what it shows. Behind a reverse proxy, the proxy must not buffer that response. OneTicket sends `X-Accel-Buffering: no` and a keep-alive every 20 seconds, which covers nginx, Traefik, Pangolin and Cloudflare.
+
+## Who else is here
+
+When other people have the same ticket open, a line above the ticket shows each of them: *Blair is viewing*, *Blair is writing a note* or *Blair is editing the description*. You never see yourself; several tabs of one person count once.
+
+- Typing in the note box, or in the short or long description, counts as writing. After 8 seconds without typing it goes back to viewing. Just clicking into a box doesn't count.
+- While someone else writes a note, a hint under your note box says so. While someone else edits the description, a hint under it warns that saving may overwrite their changes, or theirs yours.
+- Leaving the ticket or closing the tab removes you straight away. A tab that disappears without saying so (a laptop going to sleep) drops off after about 40 seconds.
+
+This is kept in memory only, never in the database. After a restart it fills back in within 15 seconds.
+
+## Cascading
+
+A ticket has at most one parent and any number of children, to any depth. The *Child tickets* and *Parent tickets* tabs on a ticket list them, and each tab can open a new ticket on that side.
+
+A new parent is inserted between the ticket and its current parent, so nothing drops out of the chain: `TICK00001 › TICK00002` plus a new parent of TICK00002 becomes `TICK00001 › TICK00003 › TICK00002`.
+
+## Resolve rules
+
+On a ticket's *Child tickets* tab, two tickboxes set how it resolves with its children:
+
+- *When this ticket is resolved, resolve its child tickets.* Open children are resolved too, and their children if they have the same rule.
+- *When all child tickets are resolved or closed, resolve this ticket.* This can carry on upwards if the grandparent has the same rule.
+
+Both are off by default. Turning one on applies it straight away, and tickets that are already resolved or closed are left alone.
+
+## Notes
+
+Add notes at the bottom of a ticket.
+
+- **Internal notes** stay inside OneTicket.
+- A **public note** is also emailed to the ticket's [contacts](03-contacts.md), as plain text and HTML, between the greeting and signature set in *Settings › Public note email*. It is **one email with every contact in To**, so they can see who else got it; `{name}` in the greeting becomes e.g. "Ann and Bob". Contacts without a usable email address are left out, and the note names them. The note is always saved; the email is sent in the background and the note shows whether it was *Emailed*, *Email failed* (with the mail server's error) or *Not emailed* (no contacts, none with an email address, or SMTP turned off). The hint next to *Public note* says who the email will go to before you post.
+
+## Markdown and images
+
+Notes and the long description are written in **markdown** (bold, italics, lists, links, code, tables; single line breaks are kept) in a single box that formats as you type, Obsidian-style: the markup (`**`, `#`, a link's URL) shows only on the line you're editing.
+
+- Task boxes can be ticked in place.
+- Ctrl+B / Ctrl+I toggle bold and italic; Ctrl/Cmd+click opens a link.
+- Raw HTML is shown as text.
+
+**Paste or drop an image** (PNG, JPEG, GIF or WebP, up to 10 MB) into a note or the long description of an existing ticket to upload it to the ticket and insert it at the cursor. Images are served only to signed-in users. A public note email carries its images inline, so the contact sees them without signing in; the plain-text part of the email is the note's markdown.
+
+## Assignment groups
+
+A ticket can be assigned to an **assignment group** (a team), and then to one of its members. Any group can be an assignment group: an admin ticks *Assignment group* on it in *Settings › Groups* ([groups](06-users-groups-settings.md)). Membership works as for every group, by hand or from SSO group mappings, and a user can be in several groups.
+
+- Pick the group with the *Group* picker on a ticket, or when creating one. The *Assignee* list then shows only that group's members, and OneTicket refuses anyone else. Without a group, any active user can be assigned.
+- Changing the group unassigns an assignee who isn't a member of the new group.
+- A group that stops being an assignment group stays on the tickets that have it, but can't be picked any more.
+- The ticket list has a *Group* column.
+
+## Assignment emails
+
+Assignment emails go through the SMTP server in *Settings*:
+
+- When a ticket gets a **new assignee** (on creation, including a new child or parent ticket, or later), the assignee is emailed.
+- When a ticket gets a **new assignment group and no assignee**, every member of the group is emailed.
+
+The email says who assigned it and gives the status, group, contacts, parent, the description (rendered from markdown, with pasted images) and a link to the ticket when `PUBLIC_URL` is set.
+
+Nothing is sent to someone when:
+
+- they made the change themselves;
+- they have no email address or are deactivated;
+- SMTP is off;
+- they have turned assignment emails off in *Preferences*.
+
+The email is sent in the background and never holds up or fails saving the ticket.
