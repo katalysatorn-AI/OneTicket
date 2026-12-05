@@ -38,7 +38,7 @@ a { color: var(--accent); text-decoration: none; }
 .brand-mark.initial { display: inline-grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 15px; line-height: 1; }
 .brand-mark.large { width: 48px; height: 48px; border-radius: 12px; font-size: 26px; }
 .who { display: flex; gap: 12px; align-items: center; }
-.container { max-width: 1280px; margin: 0 auto; padding: 24px 16px; box-sizing: border-box; }
+.container { max-width: 1600px; margin: 0 auto; padding: 16px 12px; box-sizing: border-box; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 16px; }
 .narrow { max-width: 360px; margin: 60px auto; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
@@ -53,7 +53,11 @@ button, .button { font: inherit; padding: 8px 14px; border: 0; border-radius: 6p
 button:disabled { opacity: .6; }
 button.link { background: none; color: var(--accent); padding: 0; }
 table.tickets { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
-.tickets th, .tickets td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.tickets th, .tickets td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--border); }
+/* Long words (emails, names) may break, so the table fits the page; IDs
+   and badges stay on one line. */
+.tickets td { overflow-wrap: anywhere; font-size: 14px; }
+.tickets td .mono, .tickets td .badge { white-space: nowrap; overflow-wrap: normal; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
@@ -235,7 +239,7 @@ td.forget { text-align: right; }
 .builder label { display: flex; flex-direction: column; gap: 4px; }
 .builder label.inline { flex-direction: row; align-items: center; grid-column: 1 / -1; }
 /* Ticket list with its queues on the side. */
-.ticket-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: start; }
+.ticket-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 14px; align-items: start; }
 .ticket-layout > .side { position: sticky; top: 12px; }
 .side .count { float: right; font-size: 12px; color: var(--muted); margin-left: 8px; }
 .side-actions { padding: 6px 12px; }
@@ -276,7 +280,7 @@ td.forget { text-align: right; }
 .pager button { padding: 4px 10px; background: var(--card); color: var(--fg); border: 1px solid var(--border); }
 .pager button:disabled { opacity: .45; cursor: default; }
 .pager select { padding: 4px 8px; }
-th button.link.sort { color: inherit; font-weight: inherit; white-space: nowrap; }
+th button.link.sort { color: inherit; font-weight: inherit; text-align: left; }
 
 /* Clearer separation between sections (cards), between History entries, and
    between groups in forms and settings. Tints are mixed from the theme's
