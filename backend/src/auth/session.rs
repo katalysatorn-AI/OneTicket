@@ -16,6 +16,13 @@ use crate::{
 };
 
 pub const COOKIE_NAME: &str = "oneticket_session";
+/// The service portal's own session, so signing in or out of one doesn't
+/// touch the other.
+pub const PORTAL_COOKIE_NAME: &str = "oneticket_portal_session";
+
+fn cookie_name(state: &AppState) -> &'static str {
+    if state.portal { PORTAL_COOKIE_NAME } else { COOKIE_NAME }
+}
 
 /// Hex string from `n` random bytes.
 pub fn random_token(n: usize) -> String {
@@ -49,7 +56,7 @@ pub async fn start(state: &AppState, jar: CookieJar, user_id: i64) -> AppResult<
     .execute(&state.db)
     .await?;
 
-    let cookie = Cookie::build((COOKIE_NAME, token))
+    let cookie = Cookie::build((cookie_name(state), token))
         .path("/")
         .http_only(true)
         .secure(state.config.cookie_secure)
@@ -71,7 +78,7 @@ impl FromRequestParts<AppState> for CurrentUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_headers(&parts.headers);
-        let token = token_hash(jar.get(COOKIE_NAME).ok_or(AppError::Unauthorized)?.value());
+        let token = token_hash(jar.get(cookie_name(state)).ok_or(AppError::Unauthorized)?.value());
         let user_id: Option<i64> = sqlx::query_scalar(
             "SELECT s.user_id FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.token = ? AND u.is_active = 1 AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
@@ -90,8 +97,9 @@ pub async fn me(CurrentUser(user): CurrentUser) -> Json<User> {
 }
 
 pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> AppResult<CookieJar> {
-    if let Some(c) = jar.get(COOKIE_NAME) {
+    let name = cookie_name(&state);
+    if let Some(c) = jar.get(name) {
         sqlx::query("DELETE FROM sessions WHERE token = ?").bind(token_hash(c.value())).execute(&state.db).await?;
     }
-    Ok(jar.remove(Cookie::build(COOKIE_NAME).path("/")))
+    Ok(jar.remove(Cookie::build(name).path("/")))
 }

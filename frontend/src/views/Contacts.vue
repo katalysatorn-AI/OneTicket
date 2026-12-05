@@ -90,12 +90,14 @@ async function remove(c) {
           </td>
         </template>
         <template v-else>
-          <td>{{ c.name }}</td>
+          <td>{{ c.name }} <span v-if="c.user_id" class="badge" title="This contact is a user's own: change the user to change it">user</span></td>
           <td>{{ c.email || '—' }}</td>
           <td>{{ c.ticket_count || '' }}</td>
           <td class="actions">
-            <button class="link" @click="editing = { id: c.id, name: c.name, email: c.email || '' }">Edit</button>
-            <button v-if="session.user?.is_admin" class="link danger-text" @click="remove(c)">Delete</button>
+            <template v-if="!c.user_id">
+              <button class="link" @click="editing = { id: c.id, name: c.name, email: c.email || '' }">Edit</button>
+              <button v-if="session.user?.is_admin" class="link danger-text" @click="remove(c)">Delete</button>
+            </template>
           </td>
         </template>
       </tr>

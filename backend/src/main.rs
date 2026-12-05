@@ -3,6 +3,7 @@ mod audit;
 mod autoclose;
 mod priority;
 mod security;
+mod portal;
 mod sla;
 mod branding;
 mod cis;
@@ -57,6 +58,9 @@ pub struct AppState {
     pub encrypted: bool,
     /// Failed password sign-ins, to rate-limit them.
     pub login_limiter: auth::ratelimit::LoginLimiter,
+    /// This copy of the state serves the service portal (portal.rs): its
+    /// own session cookie and public address.
+    pub portal: bool,
 }
 
 #[tokio::main]
@@ -97,6 +101,7 @@ async fn main() -> anyhow::Result<()> {
         presence: presence::Presence::default(),
         login_limiter: auth::ratelimit::LoginLimiter::default(),
         encrypted,
+        portal: false,
     };
     monitors::spawn(state.clone());
     presence::spawn_sweeper(state.clone());
@@ -124,6 +129,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/ticket-settings", autoclose::settings_router())
         .nest("/priority", priority::router())
         .nest("/sla", sla::router())
+        .nest("/portal-forms", portal::admin_router())
         .nest("/encryption", encryption::router())
         .nest("/monitors", monitors::router())
         .nest("/webhook-checks", webhooks::router())
@@ -150,6 +156,38 @@ async fn main() -> anyhow::Result<()> {
             tracing::debug_span!("request", method = %req.method(), path = %security::loggable_path(req.uri().path()))
         }))
         .with_state(state.clone());
+
+    // The service portal (portal.rs): its own port, session cookie and page,
+    // and only the portal's API.
+    if let Some(port) = state.config.portal_port {
+        let pstate = AppState { portal: true, ..state.clone() };
+        let papi = Router::new()
+            .route("/health", get(|| async { "ok" }))
+            .nest("/auth", auth::router())
+            .nest("/branding", branding::router())
+            .nest("/portal", portal::router())
+            .fallback(|| async { error::AppError::NotFound })
+            .layer(axum::middleware::map_response(error::json_errors));
+        let page = ServeDir::new(static_dir)
+            .append_index_html_on_directories(false)
+            .fallback(ServeFile::new(format!("{static_dir}/portal.html")));
+        let papp = Router::new()
+            .nest("/api", papi)
+            .fallback_service(page)
+            .layer(axum::middleware::from_fn(security::headers))
+            .layer(TraceLayer::new_for_http())
+            .with_state(pstate);
+        let paddr = format!("0.0.0.0:{port}");
+        let plistener = tokio::net::TcpListener::bind(&paddr).await?;
+        tracing::info!("Service portal listening on {paddr}");
+        tokio::spawn(async move {
+            if let Err(e) =
+                axum::serve(plistener, papp.into_make_service_with_connect_info::<std::net::SocketAddr>()).await
+            {
+                tracing::error!("service portal stopped: {e}");
+            }
+        });
+    }
 
     let addr = format!("0.0.0.0:{}", state.config.port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;

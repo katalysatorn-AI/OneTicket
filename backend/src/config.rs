@@ -2,6 +2,12 @@ use anyhow::Context;
 
 pub struct Config {
     pub port: u16,
+    /// The service portal's port inside the container (PORTAL_PORT,
+    /// default 8480); None (PORTAL_PORT=off or 0) serves no portal.
+    pub portal_port: Option<u16>,
+    /// The portal's public address (PORTAL_PUBLIC_URL), for its OIDC
+    /// callback; else worked out from the proxy's headers.
+    pub portal_public_url: Option<String>,
     pub db_path: String,
     pub static_dir: String,
     /// Set the `Secure` flag on the session cookie. Should be true behind an
@@ -41,6 +47,8 @@ impl Config {
     pub fn for_tests() -> Self {
         Config {
             port: 0,
+            portal_port: None,
+            portal_public_url: None,
             db_path: String::new(),
             static_dir: String::new(),
             cookie_secure: false,
@@ -60,6 +68,11 @@ impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
             port: env_or("PORT", "8470").parse().context("PORT must be a number")?,
+            portal_port: match env_or("PORTAL_PORT", "8480").trim() {
+                "" | "0" | "off" | "false" => None,
+                p => Some(p.parse().context("PORTAL_PORT must be a number, or off")?),
+            },
+            portal_public_url: std::env::var("PORTAL_PUBLIC_URL").ok().filter(|v| !v.is_empty()),
             db_path: env_or("DB_PATH", "/data/oneticket.db"),
             static_dir: env_or("STATIC_DIR", "/app/static"),
             cookie_secure: matches!(env_or("COOKIE_SECURE", "true").as_str(), "1" | "true" | "yes"),

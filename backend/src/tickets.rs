@@ -765,6 +765,19 @@ async fn create(
     CurrentUser(me): CurrentUser,
     Json(req): Json<CreateTicket>,
 ) -> AppResult<Json<Ticket>> {
+    let id = create_ticket(&state, &me, req, None).await?;
+    Ok(Json(fetch(&state, id).await?))
+}
+
+/// Opens a ticket as `me`. With `portal`, it is marked as raised on the
+/// service portal (from that form, or the general request for `None`), and
+/// the text becomes its first, internal note. Returns its id.
+pub async fn create_ticket(
+    state: &AppState,
+    me: &crate::users::User,
+    req: CreateTicket,
+    portal: Option<(Option<i64>, String)>,
+) -> AppResult<i64> {
     let title = req.title.trim();
     if title.is_empty() {
         return Err(AppError::BadRequest("title is required".into()));
@@ -772,13 +785,13 @@ async fn create(
     let parent = match req.parent_id.as_deref().filter(|s| !s.is_empty()) {
         Some(p) => {
             let pid = parse_id(p).ok_or_else(|| AppError::BadRequest("bad parent id".into()))?;
-            fetch(&state, pid).await.map_err(|_| AppError::BadRequest(format!("{p} does not exist")))?;
+            fetch(state, pid).await.map_err(|_| AppError::BadRequest(format!("{p} does not exist")))?;
             ensure_not_closed(&state.db, pid).await?;
             Some(pid)
         }
         None => None,
     };
-    let contacts = check_contacts(&state, &req.contact_ids).await?;
+    let contacts = check_contacts(state, &req.contact_ids).await?;
     let cis = check_cis(&state.db, &req.ci_ids, &[]).await?;
     let group = group_for_new(&state.db, req.assignment_group_id, req.assignee_id).await?;
     check_assignment(&state.db, group, req.assignee_id, None).await?;
@@ -805,11 +818,26 @@ async fn create(
     let id = res.last_insert_rowid();
     set_contacts(&mut tx, id, &contacts).await?;
     set_cis(&mut tx, id, &cis).await?;
+    if let Some((form, note)) = &portal {
+        sqlx::query("UPDATE tickets SET from_portal = 1, portal_form_id = ? WHERE id = ?")
+            .bind(form)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        if !note.trim().is_empty() {
+            sqlx::query("INSERT INTO ticket_notes (ticket_id, author_id, body, is_public) VALUES (?, ?, ?, 0)")
+                .bind(id)
+                .bind(me.id)
+                .bind(note.trim())
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
     let assignee = crate::groups::auto_assign(&mut tx, id).await?.or(req.assignee_id);
     crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
-    notify_assignment(&state, id, &me, (None, None), (group, assignee));
-    Ok(Json(fetch(&state, id).await?))
+    notify_assignment(state, id, me, (None, None), (group, assignee));
+    Ok(id)
 }
 
 #[derive(Deserialize)]
