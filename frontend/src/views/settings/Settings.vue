@@ -24,6 +24,7 @@ import { session } from '../../session'
         <RouterLink to="/settings/email-in">Email in</RouterLink>
         <RouterLink to="/settings/note-email">Public note email</RouterLink>
         <RouterLink to="/settings/health-checks">Health checks</RouterLink>
+        <RouterLink to="/settings/outgoing-webhooks">Outgoing webhooks</RouterLink>
       </template>
     </nav>
     <section class="pane"><RouterView /></section>

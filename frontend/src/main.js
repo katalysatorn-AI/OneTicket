@@ -20,6 +20,7 @@ import OidcProviders from './views/settings/OidcProviders.vue'
 import OidcEdit from './views/settings/OidcEdit.vue'
 import Smtp from './views/settings/Smtp.vue'
 import MailIn from './views/settings/MailIn.vue'
+import OutgoingWebhooks from './views/settings/OutgoingWebhooks.vue'
 import NoteEmail from './views/settings/NoteEmail.vue'
 import TicketSettings from './views/settings/Tickets.vue'
 import Monitors from './views/settings/Monitors.vue'
@@ -73,6 +74,7 @@ const router = createRouter({
         { path: 'oidc/:id', component: OidcEdit, props: true, meta: { admin: true } },
         { path: 'email', component: Smtp, meta: { admin: true } },
         { path: 'email-in', component: MailIn, meta: { admin: true } },
+        { path: 'outgoing-webhooks', component: OutgoingWebhooks, meta: { admin: true } },
         { path: 'note-email', component: NoteEmail, meta: { admin: true } },
         { path: 'tickets', component: TicketSettings, meta: { admin: true } },
         { path: 'ci-kinds', component: CiKinds, meta: { admin: true } },
