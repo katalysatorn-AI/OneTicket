@@ -3,6 +3,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComp
 import { useRoute } from 'vue-router'
 import { api, SETTABLE_STATUSES, statusLabel } from '../api'
 import ContactsPicker from '../components/ContactsPicker.vue'
+import CisPicker from '../components/CisPicker.vue'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
@@ -281,6 +282,11 @@ onUnmounted(stopLive)
           <span>Contacts (affected users / callers)</span>
           <span>{{ ticket.contacts.map((c) => c.email ? `${c.name} <${c.email}>` : c.name).join(', ') || '—' }}</span>
         </div>
+        <div class="field">
+          <span>CIs</span>
+          <span v-if="ticket.cis.length"><template v-for="(c, i) in ticket.cis" :key="c.id">{{ i ? ', ' : '' }}<RouterLink :to="`/cis/${c.id}`" class="mono">{{ c.id }}</RouterLink> {{ c.name }}</template></span>
+          <span v-else>—</span>
+        </div>
       </template>
       <form v-else class="stack" @submit.prevent="saveText" @focusin="textFocused = true" @focusout="onTextFocusOut">
         <label>Short description <input v-model="title" required maxlength="200" /></label>
@@ -301,6 +307,10 @@ onUnmounted(stopLive)
       <div v-if="!closed" class="field">
         <span>Contacts (affected users / callers)</span>
         <ContactsPicker :model-value="ticket.contacts" @update:model-value="patch({ contact_ids: $event.map((c) => c.id) })" />
+      </div>
+      <div v-if="!closed" class="field">
+        <span>CIs (what the ticket is about)</span>
+        <CisPicker :model-value="ticket.cis" @update:model-value="patch({ ci_ids: $event.map((c) => c.id) })" />
       </div>
       <p class="muted small">Opened by {{ ticket.created_by || 'a deleted user' }} · {{ ticket.created_at }} · updated {{ ticket.updated_at }}</p>
     </div>
@@ -398,7 +408,7 @@ onUnmounted(stopLive)
         {{ ticket.id }} is currently under {{ parents[0].id }}. The new ticket goes between them:
         {{ parents[0].id }} › new ticket › {{ ticket.id }}.
       </p>
-      <TicketForm :contacts="ticket.contacts" :error="relatedError"
+      <TicketForm :contacts="ticket.contacts" :cis="ticket.cis.filter((c) => c.status !== 'retired')" :error="relatedError"
                   :submit-label="newRelated === 'parent' ? 'Create parent' : 'Create child'"
                   @submit="createRelated" />
     </Modal>

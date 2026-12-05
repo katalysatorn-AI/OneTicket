@@ -101,6 +101,7 @@ struct TicketCtx {
     assignee_id: Option<i64>,
     assignment_group_id: Option<i64>,
     contact_ids: Vec<i64>,
+    ci_ids: Vec<i64>,
 }
 
 /// How loosely a field may match.
@@ -153,7 +154,9 @@ impl Resolved {
         let ticketish = matches!(kind, Kind::Ticket | Kind::Note);
         match self.key() {
             Key::Type => true,
-            Key::Status | Key::Assigned | Key::Contact | Key::Group | Key::Parent | Key::By => ticketish,
+            Key::Status | Key::Assigned | Key::Contact | Key::Group | Key::Parent | Key::By | Key::Ci | Key::CiKind => {
+                ticketish
+            }
             Key::Is => match self {
                 Resolved::Plain(f) => f.values.iter().all(|v| match v {
                     Value::Is(Is::Public | Is::Internal) => kind == Kind::Note,
@@ -172,6 +175,8 @@ impl Resolved {
                 let found: Vec<i64> = match key {
                     Key::Assigned => c.ticket.as_ref().and_then(|t| t.assignee_id).into_iter().collect(),
                     Key::Contact => c.ticket.as_ref().map(|t| t.contact_ids.clone()).unwrap_or_default(),
+                    // ci: and cikind: both resolve to CI ids.
+                    Key::Ci | Key::CiKind => c.ticket.as_ref().map(|t| t.ci_ids.clone()).unwrap_or_default(),
                     Key::Group => c.ticket.as_ref().and_then(|t| t.assignment_group_id).into_iter().collect(),
                     _ => c.author_id.into_iter().collect(),
                 };
@@ -290,6 +295,7 @@ fn score(c: &Candidate, terms: &[query::Term]) -> Option<u32> {
 const PAGES: &[(&str, &str, &str, bool)] = &[
     ("Tickets", "/tickets", "list all tickets", false),
     ("Contacts", "/contacts", "callers affected users people", false),
+    ("CIs", "/cis", "configuration items assets servers services applications", false),
     ("My profile", "/settings/profile", "settings account name email password", false),
     ("Preferences", "/settings/preferences", "settings theme dark light", false),
     ("Users", "/settings/users", "settings accounts people", true),
@@ -297,7 +303,8 @@ const PAGES: &[(&str, &str, &str, bool)] = &[
     ("OIDC providers", "/settings/oidc", "settings sso single sign-on login pocketid", true),
     ("Email (SMTP)", "/settings/email", "settings mail server", true),
     ("Public note email", "/settings/note-email", "settings greeting signature", true),
-    ("Ticket settings", "/settings/tickets", "settings close closed resolved days auto", true),
+    ("Ticket settings", "/settings/tickets", "settings close closed resolved days auto default group", true),
+    ("CI kinds", "/settings/ci-kinds", "settings configuration item asset types", true),
     ("Health checks", "/settings/health-checks", "settings monitors uptime urls webhooks pangolin", true),
 ];
 
@@ -316,6 +323,14 @@ async fn load(
     let contacts: Vec<(i64, String, Option<String>, String, String)> =
         sqlx::query_as("SELECT id, name, email, created_at, updated_at FROM contacts").fetch_all(&state.db).await?;
     let contact_names: HashMap<i64, &str> = contacts.iter().map(|c| (c.0, c.1.as_str())).collect();
+    type CiRow = (i64, String, Option<String>, String, String, String, String);
+    let cis: Vec<CiRow> = sqlx::query_as(
+        "SELECT c.id, c.name, k.name, c.status, c.description, c.created_at, c.updated_at
+         FROM cis c LEFT JOIN ci_kinds k ON k.id = c.kind_id",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let ci_names: HashMap<i64, &str> = cis.iter().map(|c| (c.0, c.1.as_str())).collect();
 
     if need_tickets {
         let mut ticket_contacts: HashMap<i64, Vec<i64>> = HashMap::new();
@@ -326,6 +341,14 @@ async fn load(
         .await?;
         for (t, c) in links {
             ticket_contacts.entry(t).or_default().push(c);
+        }
+        let mut ticket_cis: HashMap<i64, Vec<i64>> = HashMap::new();
+        let links: Vec<(i64, i64)> =
+            sqlx::query_as("SELECT ticket_id, ci_id FROM ticket_cis ORDER BY ticket_id, position, ci_id")
+                .fetch_all(&state.db)
+                .await?;
+        for (t, c) in links {
+            ticket_cis.entry(t).or_default().push(c);
         }
         type Row = (i64, Option<i64>, String, String, String, Option<i64>, Option<i64>, Option<i64>, String, String);
         let rows: Vec<Row> = sqlx::query_as(
@@ -350,7 +373,10 @@ async fn load(
             let description = plain_text(&description);
             let contact_ids = ticket_contacts.remove(&id).unwrap_or_default();
             let contact_list: Vec<&str> = contact_ids.iter().filter_map(|c| contact_names.get(c).copied()).collect();
-            let ctx = TicketCtx { parent_id, status: status.clone(), assignee_id, assignment_group_id, contact_ids };
+            let ci_ids = ticket_cis.remove(&id).unwrap_or_default();
+            let ci_list: Vec<&str> = ci_ids.iter().filter_map(|c| ci_names.get(c).copied()).collect();
+            let ctx =
+                TicketCtx { parent_id, status: status.clone(), assignee_id, assignment_group_id, contact_ids, ci_ids };
             tickets.insert(id, (ctx.clone(), title.clone()));
             if !kinds.contains(&Kind::Ticket) {
                 continue;
@@ -362,6 +388,7 @@ async fn load(
                 vec![(low(&tid), 5, Field::Id), (low(&title), 3, Field::Short), (low(&description), 1, Field::Long)];
             fields.extend(assignee.iter().map(|a| (low(a), 1, Field::Short)));
             fields.extend(contact_list.iter().map(|c| (low(c), 1, Field::Short)));
+            fields.extend(ci_list.iter().map(|c| (low(c), 1, Field::Short)));
             let subtitle = match (&assignee, &contact) {
                 (Some(a), Some(c)) => format!("Assigned to {a} · contact {c}"),
                 (Some(a), None) => format!("Assigned to {a}"),
@@ -437,6 +464,32 @@ async fn load(
                 sort_time: updated_at.clone(),
                 fields,
                 long_text: None,
+                ticket_number: None,
+                ticket: None,
+                author_id: None,
+                is_public: None,
+            });
+        }
+    }
+
+    if kinds.contains(&Kind::Ci) {
+        for (id, name, kind, status, description, created_at, updated_at) in &cis {
+            let cid = crate::cis::format_id(*id);
+            let description = plain_text(description);
+            let mut fields =
+                vec![(low(&cid), 5, Field::Id), (low(name), 3, Field::Short), (low(&description), 1, Field::Long)];
+            fields.extend(kind.iter().map(|k| (low(k), 1, Field::Short)));
+            out.push(Candidate {
+                kind: Kind::Ci,
+                url: format!("/cis/{cid}"),
+                id: cid,
+                title: name.clone(),
+                subtitle: kind.clone(),
+                status: Some(status.clone()),
+                created_at: Some(created_at.clone()),
+                sort_time: updated_at.clone(),
+                fields,
+                long_text: Some(description),
                 ticket_number: None,
                 ticket: None,
                 author_id: None,
@@ -627,6 +680,8 @@ struct Lookup {
     users_by_id: HashMap<i64, User>,
     contacts: Vec<(i64, String, Option<String>)>,
     groups: Vec<(i64, String)>,
+    /// (id, name, kind name)
+    cis: Vec<(i64, String, Option<String>)>,
 }
 
 impl Lookup {
@@ -636,7 +691,10 @@ impl Lookup {
         let users_by_id = users.iter().map(|u| (u.id, u.clone())).collect();
         let contacts = sqlx::query_as("SELECT id, name, email FROM contacts").fetch_all(&state.db).await?;
         let groups = sqlx::query_as("SELECT id, name FROM groups").fetch_all(&state.db).await?;
-        Ok(Self { users, users_by_id, contacts, groups })
+        let cis = sqlx::query_as("SELECT c.id, c.name, k.name FROM cis c LEFT JOIN ci_kinds k ON k.id = c.kind_id")
+            .fetch_all(&state.db)
+            .await?;
+        Ok(Self { users, users_by_id, contacts, groups, cis })
     }
 }
 
@@ -645,7 +703,7 @@ impl Lookup {
 fn resolve(filters: Vec<query::Filter>, lk: &Lookup, me: &User, warnings: &mut Vec<String>) -> Vec<Resolved> {
     let mut resolved = Vec::new();
     for f in filters {
-        if !matches!(f.key, Key::Assigned | Key::By | Key::Contact | Key::Group) {
+        if !matches!(f.key, Key::Assigned | Key::By | Key::Contact | Key::Group | Key::Ci | Key::CiKind) {
             resolved.push(Resolved::Plain(f));
             continue;
         }
@@ -655,7 +713,40 @@ fn resolve(filters: Vec<query::Filter>, lk: &Lookup, me: &User, warnings: &mut V
             let Value::Name(name) = v else { continue };
             let before = ids.len();
             match (f.key, name.as_str()) {
-                (Key::Assigned | Key::Group, "none" | "nobody" | "unassigned") => none = true,
+                (Key::Assigned | Key::Group | Key::Ci, "none" | "nobody" | "unassigned") => none = true,
+                (Key::Ci, _) => match crate::cis::parse_id(name).filter(|_| name.starts_with("ci")) {
+                    // An ID, or an exact name, wins over names that merely contain it.
+                    Some(id) => {
+                        ids.insert(id);
+                    }
+                    None => match lk.cis.iter().find(|(_, n, _)| n.eq_ignore_ascii_case(name)) {
+                        Some((id, _, _)) => {
+                            ids.insert(*id);
+                        }
+                        None => ids.extend(
+                            lk.cis.iter().filter(|(_, n, _)| name_matches(name, &[n.as_str()])).map(|(id, _, _)| *id),
+                        ),
+                    },
+                },
+                (Key::CiKind, _) => {
+                    // Every CI of the kinds named (exact name, else containing it).
+                    let exact =
+                        lk.cis.iter().any(|(_, _, k)| k.as_deref().is_some_and(|k| k.eq_ignore_ascii_case(name)));
+                    ids.extend(
+                        lk.cis
+                            .iter()
+                            .filter(|(_, _, k)| {
+                                k.as_deref().is_some_and(|k| {
+                                    if exact {
+                                        k.eq_ignore_ascii_case(name)
+                                    } else {
+                                        name_matches(name, &[k])
+                                    }
+                                })
+                            })
+                            .map(|(id, _, _)| *id),
+                    );
+                }
                 (Key::Assigned | Key::By, "me") => {
                     ids.insert(me.id);
                 }
@@ -704,6 +795,8 @@ fn resolve(filters: Vec<query::Filter>, lk: &Lookup, me: &User, warnings: &mut V
                 let what = match f.key {
                     Key::Contact => "contact",
                     Key::Group => "group",
+                    Key::Ci => "CI",
+                    Key::CiKind => "CI of that kind",
                     _ => "user",
                 };
                 warnings.push(format!("No {what} matches '{name}'"));
@@ -868,6 +961,7 @@ mod tests {
                 assignee_id: Some(2),
                 assignment_group_id: None,
                 contact_ids: vec![],
+                ci_ids: vec![],
             }),
             author_id: Some(1),
             is_public: None,
