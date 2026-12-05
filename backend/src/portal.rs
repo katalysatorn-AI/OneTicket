@@ -758,10 +758,7 @@ async fn reply(
         .await?;
     sqlx::query("UPDATE tickets SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(tid).execute(&mut *tx).await?;
     tx.commit().await?;
-    {
-        use crate::notifications::{notify, snippet, Kind, Who};
-        notify(&state, Who::Followers, tid, Kind::Note, &me, snippet(body));
-    }
+    crate::watchers::notify_note(&state, tid, &me, body, vec![]);
     state.live.tickets_changed();
     one(State(state), CurrentUser(me), Path(id)).await
 }
