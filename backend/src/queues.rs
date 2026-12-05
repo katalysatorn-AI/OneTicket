@@ -18,7 +18,7 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     search,
-    tickets::{self, Ticket},
+    tickets,
     users::User,
     AppState,
 };
@@ -149,31 +149,32 @@ async fn get_one(
     Ok(Json(views(&state, &me, vec![row]).await?.remove(0)))
 }
 
-#[derive(Serialize)]
-pub struct QueueTickets {
-    pub tickets: Vec<Ticket>,
-    pub warnings: Vec<String>,
-}
-
-async fn tickets_for(state: &AppState, me: &User, query: &str) -> AppResult<QueueTickets> {
+/// One page of a queue's tickets (or a query's, in the queue editor).
+async fn tickets_for(state: &AppState, me: &User, query: &str, pq: &tickets::PageQuery) -> AppResult<tickets::Page> {
     let (ids, warnings) = search::ticket_queries(state, me, &[query]).await?.remove(0);
-    Ok(QueueTickets { tickets: tickets::by_ids(&state.db, &ids).await?, warnings })
+    let mut page = tickets::page(&state.db, Some(&ids), Vec::new(), Vec::new(), pq, "-updated").await?;
+    page.warnings = warnings;
+    Ok(page)
 }
 
-/// GET /api/queues/{id}/tickets: the queue's tickets, newest change first.
+/// GET /api/queues/{id}/tickets: one page of the queue's tickets, newest
+/// change first unless `sort` says otherwise.
 async fn queue_tickets(
     State(state): State<AppState>,
     CurrentUser(me): CurrentUser,
     Path(id): Path<i64>,
-) -> AppResult<Json<QueueTickets>> {
+    Query(pq): Query<tickets::PageQuery>,
+) -> AppResult<Json<tickets::Page>> {
     let row = visible_row(&state.db, &me, id).await?;
-    Ok(Json(tickets_for(&state, &me, &row.query).await?))
+    Ok(Json(tickets_for(&state, &me, &row.query, &pq).await?))
 }
 
 #[derive(Deserialize)]
 pub struct PreviewParams {
     #[serde(default)]
     q: String,
+    #[serde(flatten)]
+    page: tickets::PageQuery,
 }
 
 /// GET /api/queues/preview?q=: the tickets a query would show, for the
@@ -182,8 +183,8 @@ async fn preview(
     State(state): State<AppState>,
     CurrentUser(me): CurrentUser,
     Query(p): Query<PreviewParams>,
-) -> AppResult<Json<QueueTickets>> {
-    Ok(Json(tickets_for(&state, &me, &p.q).await?))
+) -> AppResult<Json<tickets::Page>> {
+    Ok(Json(tickets_for(&state, &me, &p.q, &p.page).await?))
 }
 
 #[derive(Deserialize)]
