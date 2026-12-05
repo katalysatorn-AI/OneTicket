@@ -284,6 +284,9 @@ async fn record(state: &AppState, id: i64, o: &Outcome) -> AppResult<()> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    if new_state != m.state {
+        state.live.tickets_changed();
+    }
     Ok(())
 }
 

@@ -6,6 +6,7 @@ mod db;
 mod error;
 mod groups;
 mod images;
+mod live;
 mod monitors;
 mod notes;
 mod notify;
@@ -36,6 +37,8 @@ pub struct AppState {
     pub secrets: crypto::SecretBox,
     /// Health checks (runs the URL monitors).
     pub monitors: monitors::Checker,
+    /// Live updates to open browsers (`/api/events`).
+    pub live: live::Live,
 }
 
 #[tokio::main]
@@ -59,7 +62,7 @@ async fn main() -> anyhow::Result<()> {
         .redirect(reqwest::redirect::Policy::limited(3))
         .user_agent(concat!("OneTicket/", env!("CARGO_PKG_VERSION")))
         .build()?;
-    let state = AppState { db, config: Arc::new(config), http, secrets, monitors: monitors::Checker::new()? };
+    let state = AppState { db, config: Arc::new(config), http, secrets, monitors: monitors::Checker::new()?, live: live::Live::new() };
     monitors::spawn(state.clone());
 
     let api = Router::new()
@@ -78,7 +81,9 @@ async fn main() -> anyhow::Result<()> {
         .nest("/note-email", notes::settings_router())
         .nest("/monitors", monitors::router())
         .nest("/webhook-checks", webhooks::router())
-        .nest("/webhooks", webhooks::receiver());
+        .nest("/webhooks", webhooks::receiver())
+        .nest("/events", live::router())
+        .layer(axum::middleware::from_fn_with_state(state.clone(), live::announce_writes));
 
     // Serve the built Vue app; unknown paths fall back to index.html so the
     // client-side router can handle deep links like /tickets/TICK00001.
