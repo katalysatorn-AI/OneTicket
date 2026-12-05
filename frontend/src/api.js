@@ -17,6 +17,25 @@ export async function request(method, path, body) {
   return data
 }
 
+// Uploads any file as the raw request body; returns the attachment.
+async function uploadFile(ticketId, file, noteId) {
+  const q = new URLSearchParams({ name: file.name })
+  if (noteId) q.set('note_id', noteId)
+  const res = await fetch(`/api/tickets/${ticketId}/attachments?${q}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const err = new Error(data?.error || (res.status === 413 ? `${file.name} is too large` : res.statusText))
+    err.status = res.status
+    throw err
+  }
+  return data
+}
+
 // Uploads an image as the raw request body; returns { url }.
 async function uploadImage(ticketId, file) {
   const res = await fetch(`/api/tickets/${ticketId}/images`, {
@@ -167,6 +186,10 @@ export const api = {
   createParent: (id, t) => request('POST', `/tickets/${id}/parent`, t),
   notes: (id) => request('GET', `/tickets/${id}/notes`),
   addNote: (id, note) => request('POST', `/tickets/${id}/notes`, note),
+  // File attachments: the ticket's files; upload one (on a note with noteId); remove one.
+  attachments: (id) => request('GET', `/tickets/${id}/attachments`),
+  uploadAttachment: (id, file, noteId) => uploadFile(id, file, noteId),
+  deleteAttachment: (aid) => request('DELETE', `/attachments/${aid}`),
   noteEmail: () => request('GET', '/note-email'),
   updateNoteEmail: (s) => request('PUT', '/note-email', s),
   monitors: () => request('GET', '/monitors'),
