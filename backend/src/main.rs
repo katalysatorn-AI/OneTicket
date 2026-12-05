@@ -1,5 +1,6 @@
 mod auth;
 mod autoclose;
+mod cis;
 mod config;
 mod contacts;
 mod crypto;
@@ -85,6 +86,8 @@ async fn main() -> anyhow::Result<()> {
         .nest("/images", images::router())
         .nest("/search", search::router())
         .nest("/contacts", contacts::router())
+        .nest("/cis", cis::router())
+        .nest("/ci-kinds", cis::kinds_router())
         .nest("/queues", queues::router())
         .nest("/preferences", preferences::router())
         .nest("/users", users::router())
