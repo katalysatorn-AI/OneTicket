@@ -546,6 +546,8 @@ async fn update(
     // A new URL starts counting failures afresh and is checked straight away.
     // Its state and any open ticket stay, so recovery still resolves it.
     let url_changed = url != cur.url;
+    let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     sqlx::query(
         "UPDATE monitors SET name = ?, url = ?, enabled = ?, interval_secs = ?, timeout_secs = ?,
                 expected_status = ?, failure_threshold = ?, ci_id = ?,
@@ -565,18 +567,24 @@ async fn update(
     .bind(url_changed)
     .bind(url_changed)
     .bind(id)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    crate::audit::clear(&mut tx).await?;
+    tx.commit().await?;
     Ok(Json(fetch(&state.db, id).await?))
 }
 
 /// Deleting a monitor leaves its ticket as it is.
 async fn delete(State(state): State<AppState>, CurrentUser(me): CurrentUser, Path(id): Path<i64>) -> AppResult<()> {
     require_admin(&me)?;
-    let r = sqlx::query("DELETE FROM monitors WHERE id = ?").bind(id).execute(&state.db).await?;
+    let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
+    let r = sqlx::query("DELETE FROM monitors WHERE id = ?").bind(id).execute(&mut *tx).await?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    crate::audit::clear(&mut tx).await?;
+    tx.commit().await?;
     Ok(())
 }
 
