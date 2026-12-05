@@ -8,7 +8,7 @@ const router = useRouter()
 const group = ref(null)
 const users = ref([])
 const providers = ref([])
-const form = ref({ name: '', description: '', grants_admin: false, is_assignment: false })
+const form = ref({ name: '', description: '', grants_admin: false, is_assignment: false, auto_assign: 'off' })
 const toAdd = ref('')
 const mapping = ref({ provider_id: '', oidc_group: '' })
 const msg = ref('')
@@ -16,7 +16,13 @@ const error = ref('')
 
 function show(g) {
   group.value = g
-  form.value = { name: g.name, description: g.description, grants_admin: g.grants_admin, is_assignment: g.is_assignment }
+  form.value = {
+    name: g.name,
+    description: g.description,
+    grants_admin: g.grants_admin,
+    is_assignment: g.is_assignment,
+    auto_assign: g.auto_assign,
+  }
 }
 watch(() => props.id, async () => show(await api.group(props.id)), { immediate: true })
 onMounted(async () => {
@@ -71,6 +77,17 @@ async function destroy() {
           <input type="checkbox" v-model="form.is_assignment" />
           Assignment group
           <span class="hint">(tickets can be assigned to this group, and then to one of its members)</span>
+        </label>
+        <label v-if="form.is_assignment">Auto-assign
+          <select v-model="form.auto_assign">
+            <option value="off">Off: tickets wait in the group</option>
+            <option value="round_robin">Round robin: members take turns</option>
+            <option value="least_busy">Fewest open tickets: whoever has the least on</option>
+          </select>
+          <span class="hint">
+            When a ticket is given this group and no assignee (including tickets from health checks and webhooks), it is
+            assigned to an active member straight away. Choosing “no assignee” on a ticket keeps it unassigned.
+          </span>
         </label>
         <div class="row">
           <button>Save</button>
