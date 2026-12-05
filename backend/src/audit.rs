@@ -84,6 +84,31 @@ pub struct Event {
     pub created_at: String,
 }
 
+/// GET /api/cis/{id}/history: every change to a CI, newest first.
+pub async fn ci_history(
+    State(state): State<AppState>,
+    _u: CurrentUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Vec<Event>>> {
+    let id = crate::cis::parse_id(&id).ok_or(AppError::NotFound)?;
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM cis WHERE id = ?)").bind(id).fetch_one(&state.db).await?;
+    if !exists {
+        return Err(AppError::NotFound);
+    }
+    let events = sqlx::query_as(
+        "SELECT e.id, e.field, e.old_value, e.new_value,
+                CASE WHEN u.is_system THEN NULL ELSE COALESCE(NULLIF(u.display_name, ''), u.username) END AS actor,
+                e.actor_label AS via, e.created_at
+         FROM ci_events e LEFT JOIN users u ON u.id = e.actor_id
+         WHERE e.ci_id = ? ORDER BY e.id DESC",
+    )
+    .bind(id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(events))
+}
+
 /// GET /api/tickets/{id}/history: every change, newest first.
 pub async fn history(
     State(state): State<AppState>,
@@ -256,6 +281,88 @@ mod tests {
                 ("contact_moved".into(), s("Ben"), s("1")),
                 ("note".into(), None, s("public")),
                 ("email_failed".into(), None, s("a@x: timeout")),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn records_ci_changes() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let ann = sqlx::query("INSERT INTO users (username) VALUES ('ann')").execute(&db).await.unwrap().last_insert_rowid();
+        let mut tx = db.begin().await.unwrap();
+        set(&mut tx, Actor::User(ann)).await.unwrap();
+        let up = sqlx::query("INSERT INTO cis (name) VALUES ('Rack')").execute(&mut *tx).await.unwrap().last_insert_rowid();
+        let ci = sqlx::query("INSERT INTO cis (name, parent_id) VALUES ('Plex', ?)")
+            .bind(up)
+            .execute(&mut *tx)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        for sql in [
+            "UPDATE cis SET name = 'Plex server', status = 'retired' WHERE id = ?1",
+            "INSERT INTO ci_attributes (ci_id, key, value, position) VALUES (?1, 'ip', '10.0.0.5', 0)",
+            "UPDATE ci_attributes SET value = '10.0.0.6' WHERE ci_id = ?1",
+            "UPDATE cis SET parent_id = NULL WHERE id = ?1",
+        ] {
+            sqlx::query(sql).bind(ci).execute(&mut *tx).await.unwrap();
+        }
+        let t = sqlx::query("INSERT INTO tickets (title) VALUES ('Down')").execute(&mut *tx).await.unwrap().last_insert_rowid();
+        sqlx::query("INSERT INTO ticket_cis (ticket_id, ci_id, position) VALUES (?, ?, 0)")
+            .bind(t)
+            .bind(ci)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        clear(&mut tx).await.unwrap();
+        tx.commit().await.unwrap();
+        // A system note (the old status log) is not recorded; a note is.
+        sqlx::query("INSERT INTO ci_notes (ci_id, author_id, body, is_system) VALUES (?, ?, 'x', 1), (?, ?, 'y', 0)")
+            .bind(ci)
+            .bind(ann)
+            .bind(ci)
+            .bind(ann)
+            .execute(&db)
+            .await
+            .unwrap();
+
+        let rows = |id: i64| {
+            let db = db.clone();
+            async move {
+                sqlx::query_as::<_, (String, Option<String>, Option<String>, Option<i64>)>(
+                    "SELECT field, old_value, new_value, actor_id FROM ci_events WHERE ci_id = ? ORDER BY id",
+                )
+                .bind(id)
+                .fetch_all(&db)
+                .await
+                .unwrap()
+            }
+        };
+        let s = |v: &str| Some(v.to_string());
+        let a = Some(ann);
+        let plex = format!("CI{ci:05} Plex server");
+        let ticket = format!("TICK{t:05} Down");
+        let rack = format!("CI{up:05} Rack");
+        assert_eq!(
+            rows(ci).await,
+            vec![
+                ("created".into(), None, s("Plex"), a),
+                // One UPDATE: SQLite runs the newest trigger first.
+                ("status".into(), s("active"), s("retired"), a),
+                ("name".into(), s("Plex"), s("Plex server"), a),
+                ("attribute".into(), None, s("ip: 10.0.0.5"), a),
+                ("attribute".into(), s("ip: 10.0.0.5"), s("ip: 10.0.0.6"), a),
+                ("parent".into(), s(&rack), None, a),
+                ("ticket".into(), None, s(&ticket), a),
+                ("note".into(), None, s("internal"), a),
+            ]
+        );
+        assert_eq!(
+            rows(up).await,
+            vec![
+                ("created".into(), None, s("Rack"), a),
+                ("child".into(), None, s(&format!("CI{ci:05} Plex")), a),
+                ("child".into(), s(&plex), None, a),
             ]
         );
     }
