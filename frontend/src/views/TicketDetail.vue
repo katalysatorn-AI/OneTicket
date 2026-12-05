@@ -347,6 +347,22 @@ onUnmounted(stopLive)
         <h2 class="card-title">History</h2>
         <label class="inline small"><input v-model="showChanges" type="checkbox" /> Show changes</label>
       </div>
+      <form v-if="!closed" class="stack" @submit.prevent="addNote">
+        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" placeholder="Add a note…" />
+        <p v-if="othersWriting('note').length" class="hint presence-hint">{{ othersWriting('note').join(', ') }} {{ othersWriting('note').length === 1 ? 'is' : 'are' }} also writing a note.</p>
+        <div class="row between">
+          <label class="inline">
+            <input type="checkbox" v-model="notePublic" /> Public note
+            <span class="hint">
+              <template v-if="!ticket.contacts.length">(no contact on this ticket, so it won't be emailed)</template>
+              <template v-else-if="!emailed.length">(no contact has an email address, so it won't be emailed)</template>
+              <template v-else>(one email to {{ emailed.map((c) => `${c.name} <${c.email}>`).join(', ') }}<template v-if="notEmailed.length">; not {{ notEmailed.map((c) => c.name).join(', ') }}, who {{ notEmailed.length === 1 ? 'has' : 'have' }} no email address</template>)</template>
+            </span>
+          </label>
+          <button :disabled="posting || !noteBody.trim()">{{ notePublic ? 'Add and email' : 'Add note' }}</button>
+        </div>
+        <p v-if="noteError" class="error small">{{ noteError }}</p>
+      </form>
       <ul class="notes">
         <template v-for="r in historyRows" :key="r.key">
         <li v-if="r.kind === 'change'" class="change-row"><HistoryChange :e="r.item" /></li>
@@ -364,22 +380,6 @@ onUnmounted(stopLive)
         </template>
         <li v-if="!historyRows.length" class="muted">No notes yet.</li>
       </ul>
-      <form v-if="!closed" class="stack" @submit.prevent="addNote">
-        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" placeholder="Add a note…" />
-        <p v-if="othersWriting('note').length" class="hint presence-hint">{{ othersWriting('note').join(', ') }} {{ othersWriting('note').length === 1 ? 'is' : 'are' }} also writing a note.</p>
-        <div class="row between">
-          <label class="inline">
-            <input type="checkbox" v-model="notePublic" /> Public note
-            <span class="hint">
-              <template v-if="!ticket.contacts.length">(no contact on this ticket, so it won't be emailed)</template>
-              <template v-else-if="!emailed.length">(no contact has an email address, so it won't be emailed)</template>
-              <template v-else>(one email to {{ emailed.map((c) => `${c.name} <${c.email}>`).join(', ') }}<template v-if="notEmailed.length">; not {{ notEmailed.map((c) => c.name).join(', ') }}, who {{ notEmailed.length === 1 ? 'has' : 'have' }} no email address</template>)</template>
-            </span>
-          </label>
-          <button :disabled="posting || !noteBody.trim()">{{ notePublic ? 'Add and email' : 'Add note' }}</button>
-        </div>
-        <p v-if="noteError" class="error small">{{ noteError }}</p>
-      </form>
     </div>
 
     <div class="card stack related">
