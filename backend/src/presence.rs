@@ -206,6 +206,7 @@ mod tests {
             managed_name: false,
             managed_email: false,
             email_self_set: false,
+            is_service: false,
         }
     }
 

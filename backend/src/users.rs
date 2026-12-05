@@ -39,6 +39,9 @@ pub struct User {
     /// The user set their current email themselves, so SSO won't adopt this
     /// account by it until an admin confirms it.
     pub email_self_set: bool,
+    /// A service account (tokens.rs): can't sign in; only its API tokens
+    /// act as it.
+    pub is_service: bool,
 }
 
 /// Select users as alias `u`; append WHERE / JOIN / ORDER BY as needed.
@@ -52,7 +55,7 @@ pub const USER_SELECT: &str = "SELECT u.id, u.username, u.display_name, u.email,
     (SELECT p.name FROM oidc_providers p WHERE p.id = u.managed_by) AS managed_by,
     (u.managed_by IS NOT NULL AND u.managed_name) AS managed_name,
     (u.managed_by IS NOT NULL AND u.managed_email) AS managed_email,
-    u.email_self_set
+    u.email_self_set, u.is_service
     FROM (SELECT * FROM users WHERE is_system = 0) u";
 
 /// SQL for the id of the built-in system user (migration 0025): the author
@@ -81,7 +84,7 @@ pub async fn ensure_admin_remains(tx: &mut Transaction<'_, Sqlite>) -> AppResult
     let n: i64 = sqlx::query_scalar(
         "SELECT COUNT(DISTINCT u.id) FROM users u
          JOIN group_members m ON m.user_id = u.id JOIN groups g ON g.id = m.group_id
-         WHERE g.grants_admin = 1 AND u.is_active = 1",
+         WHERE g.grants_admin = 1 AND u.is_active = 1 AND NOT u.is_service",
     )
     .fetch_one(&mut **tx)
     .await?;
@@ -496,7 +499,7 @@ async fn set_password(
     Json(req): Json<ChangePassword>,
 ) -> AppResult<StatusCode> {
     let phc: Option<Option<String>> =
-        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ? AND is_system = 0")
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ? AND is_system = 0 AND is_service = 0")
             .bind(id)
             .fetch_optional(&state.db)
             .await?;
