@@ -8,6 +8,7 @@ import { session } from '../../session'
     <nav class="side">
       <RouterLink to="/settings/profile">My profile</RouterLink>
       <RouterLink to="/settings/preferences">Preferences</RouterLink>
+      <RouterLink to="/settings/canned-responses">Canned responses</RouterLink>
       <template v-if="session.user?.is_admin">
         <!-- Admin-only pages, set apart from your own settings. -->
         <div class="side-section" role="separator">Administration</div>

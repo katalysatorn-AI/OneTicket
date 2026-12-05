@@ -3,6 +3,8 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComp
 import { useRoute } from 'vue-router'
 import { readTicketNotifications } from '../notifications'
 import { api, SETTABLE_STATUSES, statusLabel } from '../api'
+import { session } from '../session'
+import { fill, insert } from '../canned'
 import ContactsPicker from '../components/ContactsPicker.vue'
 import CisPicker from '../components/CisPicker.vue'
 import CiTaskCard from '../components/CiTaskCard.vue'
@@ -193,6 +195,17 @@ async function scrollToNote() {
 }
 watch(() => route.hash, scrollToNote)
 onUnmounted(() => clearTimeout(pollTimer))
+
+// --- Canned responses, inserted into the note with placeholders filled ---
+const canned = ref(null) // loaded the first time the menu opens
+async function loadCanned() {
+  if (!canned.value) canned.value = await api.cannedResponses().catch(() => [])
+}
+function useCanned(e) {
+  const c = canned.value?.find((x) => String(x.id) === e.target.value)
+  e.target.value = ''
+  if (c) noteBody.value = insert(noteBody.value, fill(c.body, ticket.value, session.user))
+}
 
 async function addNote() {
   noteError.value = ''
@@ -421,6 +434,13 @@ onUnmounted(stopLive)
           </label>
           <button :disabled="posting || !noteBody.trim()">{{ notePublic ? 'Add and email' : 'Add note' }}</button>
         </div>
+        <label class="inline small">Insert response
+          <select class="canned-select" @focus="loadCanned" @pointerdown="loadCanned" @change="useCanned">
+            <option value="">Choose…</option>
+            <option v-for="c in canned ?? []" :key="c.id" :value="c.id">{{ c.name }}{{ c.shared ? '' : ' (mine)' }}</option>
+            <option v-if="canned && !canned.length" disabled>None yet: add them in Settings</option>
+          </select>
+        </label>
         <p v-if="noteError" class="error small">{{ noteError }}</p>
       </form>
       <ul class="notes">
