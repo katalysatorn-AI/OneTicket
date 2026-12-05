@@ -71,6 +71,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/contacts", contacts::router())
         .nest("/preferences", preferences::router())
         .nest("/users", users::router())
+        .nest("/account-settings", users::settings_router())
         .nest("/groups", groups::router())
         .nest("/oidc-providers", auth::oidc::admin_router())
         .nest("/smtp", smtp::router())

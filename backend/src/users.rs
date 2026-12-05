@@ -30,6 +30,15 @@ pub struct User {
     pub is_admin: bool,
     pub is_active: bool,
     pub created_at: String,
+    /// Name of the identity provider that manages this user's profile, if any.
+    pub managed_by: Option<String>,
+    /// The provider sets `display_name`; it can't be edited in OneTicket.
+    pub managed_name: bool,
+    /// The provider sets `email`; it can't be edited in OneTicket.
+    pub managed_email: bool,
+    /// The user set their current email themselves, so SSO won't adopt this
+    /// account by it until an admin confirms it.
+    pub email_self_set: bool,
 }
 
 /// Select users as alias `u`; append WHERE / JOIN / ORDER BY as needed.
@@ -37,7 +46,11 @@ pub const USER_SELECT: &str = "SELECT u.id, u.username, u.display_name, u.email,
     u.department, u.phone, (u.password_hash IS NOT NULL) AS has_password,
     EXISTS (SELECT 1 FROM group_members am JOIN groups ag ON ag.id = am.group_id
             WHERE am.user_id = u.id AND ag.grants_admin = 1) AS is_admin,
-    u.is_active, u.created_at
+    u.is_active, u.created_at,
+    (SELECT p.name FROM oidc_providers p WHERE p.id = u.managed_by) AS managed_by,
+    (u.managed_by IS NOT NULL AND u.managed_name) AS managed_name,
+    (u.managed_by IS NOT NULL AND u.managed_email) AS managed_email,
+    u.email_self_set
     FROM users u";
 
 impl User {
@@ -91,6 +104,32 @@ pub fn clean(v: Option<String>) -> Option<String> {
     v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// Fails with Conflict if another user already has this email (emails are
+/// unique, case-insensitive). `except` is the user being edited.
+pub async fn ensure_email_free<'e, E: sqlx::SqliteExecutor<'e>>(
+    db: E,
+    email: Option<&str>,
+    except: Option<i64>,
+) -> AppResult<()> {
+    let Some(email) = email else { return Ok(()) };
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND id IS NOT ?)",
+    )
+    .bind(email)
+    .bind(except)
+    .fetch_one(db)
+    .await?;
+    if taken {
+        return Err(AppError::Conflict(format!("another user already has the email '{email}'")));
+    }
+    Ok(())
+}
+
+/// Whether users may change their own email (Settings → Users).
+pub async fn users_can_change_email<'e, E: sqlx::SqliteExecutor<'e>>(db: E) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT users_can_change_email FROM account_settings WHERE id = 1").fetch_one(db).await
+}
+
 async fn hash_password(p: &str) -> AppResult<String> {
     if p.len() < password::MIN_LENGTH {
         return Err(AppError::BadRequest(format!(
@@ -116,6 +155,8 @@ pub async fn insert_user(
     if username.is_empty() || username.contains(char::is_whitespace) {
         return Err(AppError::BadRequest("username is required and cannot contain spaces".into()));
     }
+    let email = clean(profile.email);
+    ensure_email_free(db, email.as_deref(), None).await?;
     let phc = match password_plain {
         Some(p) => Some(hash_password(p).await?),
         None => None,
@@ -129,7 +170,7 @@ pub async fn insert_user(
     .bind(phc)
     .bind(origin)
     .bind(clean(profile.display_name))
-    .bind(clean(profile.email))
+    .bind(email)
     .bind(clean(profile.job_title))
     .bind(clean(profile.department))
     .bind(clean(profile.phone))
@@ -137,10 +178,17 @@ pub async fn insert_user(
     .await;
     match res {
         Ok(r) => Ok(r.last_insert_rowid()),
-        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
-            Err(AppError::Conflict(format!("username '{username}' is taken")))
-        }
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Err(unique_conflict(e.message(), username)),
         Err(e) => Err(e.into()),
+    }
+}
+
+/// Turn a unique-constraint failure on users into a readable Conflict.
+fn unique_conflict(message: &str, username: &str) -> AppError {
+    if message.contains("users.email") {
+        AppError::Conflict("another user already has that email".into())
+    } else {
+        AppError::Conflict(format!("username '{username}' is taken"))
     }
 }
 
@@ -263,17 +311,25 @@ pub struct UpdateUser {
     pub profile: Profile,
     /// Admin only.
     pub is_active: Option<bool>,
+    /// Admin only: trust the user's current email for SSO adoption.
+    #[serde(default)]
+    pub confirm_email: bool,
 }
 
 /// Users can edit their own profile; admins can edit anyone's and
 /// enable/disable accounts. Admin rights are managed through groups.
+///
+/// Email is admin-only unless the "users can change their email" setting is
+/// on; an email a user sets themselves is marked `email_self_set` and never
+/// used for SSO adoption. Fields managed by an identity provider can't be
+/// changed by anyone.
 async fn update(
     State(state): State<AppState>,
     CurrentUser(me): CurrentUser,
     Path(id): Path<i64>,
     Json(req): Json<UpdateUser>,
 ) -> AppResult<Json<UserDetail>> {
-    if me.id != id || req.is_active.is_some() {
+    if me.id != id || req.is_active.is_some() || req.confirm_email {
         require_admin(&me)?;
     }
     if me.id == id && req.is_active == Some(false) {
@@ -282,21 +338,53 @@ async fn update(
     let current = User::by_id(&state.db, id).await?.ok_or(AppError::NotFound)?;
     let p = req.profile;
     // Absent fields keep their value; empty strings clear them.
-    let pick = |new: Option<String>, old: Option<String>| if new.is_some() { clean(new) } else { old };
+    let pick = |new: Option<String>, old: &Option<String>| if new.is_some() { clean(new) } else { old.clone() };
+    let display_name = pick(p.display_name, &current.display_name);
+    let email = pick(p.email, &current.email);
+    let provider = current.managed_by.as_deref().unwrap_or("the identity provider");
+    if current.managed_name && display_name != current.display_name {
+        return Err(AppError::BadRequest(format!("the name is managed by {provider} and can't be changed here")));
+    }
+    let email_changed = email.as_deref().map(str::to_lowercase) != current.email.as_deref().map(str::to_lowercase);
+    // Who set the email decides whether SSO may adopt this account by it.
+    let mut email_self_set = None;
+    if email_changed {
+        if current.managed_email {
+            return Err(AppError::BadRequest(format!("the email is managed by {provider} and can't be changed here")));
+        }
+        if me.is_admin {
+            email_self_set = Some(false);
+        } else if users_can_change_email(&state.db).await? {
+            email_self_set = Some(true);
+        } else {
+            return Err(AppError::BadRequest("only an administrator can change your email".into()));
+        }
+        ensure_email_free(&state.db, email.as_deref(), Some(id)).await?;
+    } else if req.confirm_email {
+        email_self_set = Some(false);
+    }
     let mut tx = state.db.begin().await?;
-    sqlx::query(
-        "UPDATE users SET display_name = ?, email = ?, job_title = ?, department = ?, phone = ?, is_active = ?
+    let res = sqlx::query(
+        "UPDATE users SET display_name = ?, email = ?, email_self_set = COALESCE(?, email_self_set),
+                          job_title = ?, department = ?, phone = ?, is_active = ?
          WHERE id = ?",
     )
-    .bind(pick(p.display_name, current.display_name))
-    .bind(pick(p.email, current.email))
-    .bind(pick(p.job_title, current.job_title))
-    .bind(pick(p.department, current.department))
-    .bind(pick(p.phone, current.phone))
+    .bind(display_name)
+    .bind(email)
+    .bind(email_self_set)
+    .bind(pick(p.job_title, &current.job_title))
+    .bind(pick(p.department, &current.department))
+    .bind(pick(p.phone, &current.phone))
     .bind(req.is_active.unwrap_or(current.is_active))
     .bind(id)
     .execute(&mut *tx)
-    .await?;
+    .await;
+    if let Err(sqlx::Error::Database(e)) = &res {
+        if e.is_unique_violation() {
+            return Err(unique_conflict(e.message(), &current.username));
+        }
+    }
+    res?;
     if req.is_active == Some(false) {
         ensure_admin_remains(&mut tx).await?;
         sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&mut *tx).await?;
@@ -397,12 +485,54 @@ async fn unlink_identity(
     Path((id, identity_id)): Path<(i64, i64)>,
 ) -> AppResult<Json<UserDetail>> {
     require_admin(&me)?;
+    let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM user_identities WHERE id = ? AND user_id = ?")
         .bind(identity_id)
         .bind(id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    // A provider the user is no longer linked to stops managing their profile.
+    sqlx::query(
+        "UPDATE users SET managed_by = NULL, managed_name = 0, managed_email = 0
+         WHERE id = ? AND managed_by IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = users.id AND i.provider_id = users.managed_by)",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(Json(detail(&state.db, id).await?))
+}
+
+#[derive(Serialize, Deserialize, sqlx::FromRow)]
+pub struct AccountSettings {
+    pub users_can_change_email: bool,
+}
+
+/// Any signed-in user can read the account settings (the profile page needs
+/// them); only admins can change them.
+async fn get_account_settings(State(state): State<AppState>, _u: CurrentUser) -> AppResult<Json<AccountSettings>> {
+    Ok(Json(AccountSettings { users_can_change_email: users_can_change_email(&state.db).await? }))
+}
+
+async fn put_account_settings(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(req): Json<AccountSettings>,
+) -> AppResult<Json<AccountSettings>> {
+    require_admin(&me)?;
+    sqlx::query(
+        "UPDATE account_settings SET users_can_change_email = ?,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = 1",
+    )
+    .bind(req.users_can_change_email)
+    .execute(&state.db)
+    .await?;
+    Ok(Json(req))
+}
+
+pub fn settings_router() -> Router<AppState> {
+    Router::new().route("/", get(get_account_settings).put(put_account_settings))
 }
 
 pub fn router() -> Router<AppState> {

@@ -9,12 +9,25 @@ const error = ref('')
 const showNew = ref(false)
 const blank = () => ({ username: '', password: '', group_ids: [], display_name: '', email: '', job_title: '', department: '', phone: '' })
 const form = ref(blank())
+const settings = ref(null)
+const settingsMsg = ref('')
 
 const load = async () => (users.value = await api.users())
 onMounted(async () => {
   load()
   groups.value = await api.groups()
+  settings.value = await api.accountSettings()
 })
+
+async function saveSettings() {
+  settingsMsg.value = ''
+  try {
+    settings.value = await api.updateAccountSettings(settings.value)
+    settingsMsg.value = 'Saved.'
+  } catch (e) {
+    settingsMsg.value = e.message
+  }
+}
 
 async function create() {
   error.value = ''
@@ -33,6 +46,15 @@ async function create() {
   <div class="row between">
     <h2>Users</h2>
     <button @click="showNew = !showNew">{{ showNew ? 'Cancel' : 'Add user' }}</button>
+  </div>
+
+  <div v-if="settings" class="card stack">
+    <label class="inline">
+      <input type="checkbox" v-model="settings.users_can_change_email" @change="saveSettings" />
+      Let users change their own email
+      <span v-if="settingsMsg" class="muted small">{{ settingsMsg }}</span>
+    </label>
+    <p class="muted small">Off by default. SSO never links a sign-in to an account by an email the user set themselves; an administrator must save that email on the user before SSO can link it. Name and email that come from an identity provider can't be changed by anyone.</p>
   </div>
 
   <form v-if="showNew" class="card stack" @submit.prevent="create">

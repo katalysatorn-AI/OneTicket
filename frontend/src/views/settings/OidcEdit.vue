@@ -105,6 +105,7 @@ async function destroy() {
       <label class="inline"><input type="checkbox" v-model="form.enabled" /> Enabled (show on the login page)</label>
       <label class="inline"><input type="checkbox" v-model="form.auto_create_users" /> Create a OneTicket account on first sign-in</label>
       <label class="inline"><input type="checkbox" v-model="form.allow_email_adoption" /> Link to an existing account with the same email</label>
+      <p class="muted small">Only when the provider says the email is verified, and only to an account whose email an administrator or a provider set. The provider then manages that account's name and email.</p>
       <p class="muted small" style="margin:0 0 0 24px">
         Only when the provider marks the email as verified. Anyone who controls that email at the provider gets that account,
         so only turn this on for providers you trust.

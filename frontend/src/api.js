@@ -50,6 +50,8 @@ export const api = {
   setPassword: (id, body) => request('PUT', `/users/${id}/password`, body),
   clearPassword: (id) => request('DELETE', `/users/${id}/password`),
   unlinkIdentity: (id, identityId) => request('DELETE', `/users/${id}/identities/${identityId}`),
+  accountSettings: () => request('GET', '/account-settings'),
+  updateAccountSettings: (s) => request('PUT', '/account-settings', s),
   groups: () => request('GET', '/groups'),
   group: (id) => request('GET', `/groups/${id}`),
   createGroup: (g) => request('POST', '/groups', g),
@@ -106,6 +108,14 @@ export const PROFILE_FIELDS = [
   { key: 'department', label: 'Department' },
   { key: 'phone', label: 'Phone', type: 'tel' },
 ]
+// Profile fields that can't be edited, as { key: reason }. Fields an identity
+// provider manages are locked for everyone, admins included.
+export const managedFields = (u) => {
+  const out = {}
+  if (u?.managed_name) out.display_name = `Managed by ${u.managed_by}`
+  if (u?.managed_email) out.email = `Managed by ${u.managed_by}`
+  return out
+}
 export const displayName = (u) => u?.display_name || u?.username
 export const sourceLabel = (src, providers = []) => {
   if (!src || src === 'manual') return 'manual'
