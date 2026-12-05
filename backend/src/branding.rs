@@ -42,11 +42,44 @@ pub struct Branding {
     /// The uploaded logo's URL, or None for the default (the domain's
     /// initial). The URL changes with every upload.
     pub logo: Option<String>,
+    /// Colours of History entries; null means the default.
+    pub history_colours: HistoryColours,
+}
+
+/// History entry colours (Settings > Personalisation), as `#rrggbb` or
+/// null for the default: public notes (the accent colour), internal notes
+/// (amber) and changes (violet).
+#[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
+pub struct HistoryColours {
+    pub public: Option<String>,
+    pub internal: Option<String>,
+    pub change: Option<String>,
+}
+
+/// A colour as stored: `#rrggbb` in lower case (also accepts `#rgb` and no
+/// `#`), or None for empty.
+fn clean_colour(c: Option<&str>) -> AppResult<Option<String>> {
+    let Some(c) = c.map(str::trim).filter(|c| !c.is_empty()) else { return Ok(None) };
+    let hex = c.strip_prefix('#').unwrap_or(c).to_ascii_lowercase();
+    if !hex.chars().all(|ch| ch.is_ascii_hexdigit()) || !matches!(hex.len(), 3 | 6) {
+        return Err(AppError::BadRequest(format!("{c:?} is not a colour: use a hex code such as #d4a017")));
+    }
+    let hex = if hex.len() == 3 { hex.chars().flat_map(|ch| [ch, ch]).collect() } else { hex };
+    Ok(Some(format!("#{hex}")))
 }
 
 async fn load(state: &AppState) -> AppResult<Branding> {
-    let (saved, logo_updated_at): (Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT title, CASE WHEN logo IS NULL THEN NULL ELSE logo_updated_at END FROM branding WHERE id = 1",
+    #[allow(clippy::type_complexity)]
+    let (saved, logo_updated_at, public, internal, change): (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT title, CASE WHEN logo IS NULL THEN NULL ELSE logo_updated_at END,
+                colour_public, colour_internal, colour_change
+         FROM branding WHERE id = 1",
     )
     .fetch_one(&state.db)
     .await?;
@@ -57,6 +90,7 @@ async fn load(state: &AppState) -> AppResult<Branding> {
         default_title: DEFAULT_TITLE,
         locked: env.is_some(),
         logo: logo_updated_at.map(|v| format!("/api/branding/logo?v={}", v.replace([' ', ':'], ""))),
+        history_colours: HistoryColours { public, internal, change },
     })
 }
 
@@ -92,6 +126,23 @@ async fn put_branding(
     }
     sqlx::query("UPDATE branding SET title = ? WHERE id = 1")
         .bind(clean_title(req.title.as_deref())?)
+        .execute(&state.db)
+        .await?;
+    Ok(Json(load(&state).await?))
+}
+
+/// PUT /api/branding/history-colours (admin): `{public, internal, change}`,
+/// each a hex code or null / empty for the default.
+async fn put_history_colours(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(req): Json<HistoryColours>,
+) -> AppResult<Json<Branding>> {
+    require_admin(&me)?;
+    sqlx::query("UPDATE branding SET colour_public = ?, colour_internal = ?, colour_change = ? WHERE id = 1")
+        .bind(clean_colour(req.public.as_deref())?)
+        .bind(clean_colour(req.internal.as_deref())?)
+        .bind(clean_colour(req.change.as_deref())?)
         .execute(&state.db)
         .await?;
     Ok(Json(load(&state).await?))
@@ -149,12 +200,24 @@ async fn delete_logo(State(state): State<AppState>, CurrentUser(me): CurrentUser
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(get_branding).put(put_branding))
+        .route("/history-colours", axum::routing::put(put_history_colours))
         .route("/logo", get(get_logo).put(put_logo).delete(delete_logo).layer(DefaultBodyLimit::max(MAX_LOGO_BYTES)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cleans_colours() {
+        assert_eq!(clean_colour(Some(" #D4A017 ")).unwrap().as_deref(), Some("#d4a017"));
+        assert_eq!(clean_colour(Some("abc")).unwrap().as_deref(), Some("#aabbcc"));
+        assert_eq!(clean_colour(Some("")).unwrap(), None);
+        assert_eq!(clean_colour(None).unwrap(), None);
+        for bad in ["red", "#12345", "#ggg", "#1234567", "url(x)"] {
+            assert!(clean_colour(Some(bad)).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn cleans_titles() {
