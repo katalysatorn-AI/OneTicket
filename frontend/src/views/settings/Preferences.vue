@@ -30,6 +30,14 @@ async function save(key, value) {
         {{ t.label }}
       </label>
     </fieldset>
+    <fieldset class="stack plain">
+      <legend>Email</legend>
+      <label class="inline">
+        <input type="checkbox" :checked="getPref('email.assigned')" @change="save('email.assigned', $event.target.checked)" />
+        Email me when a ticket is assigned to me
+        <span class="hint">(not when I assign it to myself; needs an email address on my profile)</span>
+      </label>
+    </fieldset>
     <p v-if="error" class="error">{{ error }}</p>
   </div>
 </template>
