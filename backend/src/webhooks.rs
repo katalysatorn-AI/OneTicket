@@ -417,6 +417,10 @@ async fn receive(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    // POSTs are announced by the API middleware; GET calls change tickets too.
+    if result.state.is_some() {
+        state.live.tickets_changed();
+    }
 
     tracing::info!(webhook = %hook.name, "webhook call: {}", result.outcome);
     Ok((status, Json(result)))

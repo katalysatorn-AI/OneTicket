@@ -1,8 +1,9 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, STATUSES, statusLabel } from '../api'
 import { getPref, setPref } from '../prefs'
+import { onTicketsChanged } from '../live'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 
@@ -23,11 +24,17 @@ async function load() {
   if (topLevelOnly.value) params.parent = 'none'
   try {
     tickets.value = await api.tickets(params)
+    error.value = ''
   } catch (e) {
     error.value = e.message
   }
 }
 watch([status, topLevelOnly], load, { immediate: true })
+
+// Reload when tickets change anywhere (another user, a webhook, a health check).
+let stopLive = null
+onMounted(() => (stopLive = onTicketsChanged(load)))
+onUnmounted(() => stopLive?.())
 watch([status, topLevelOnly], () => {
   setPref(FILTERS_KEY, { status: status.value, topLevelOnly: topLevelOnly.value }).catch(() => {})
 })
