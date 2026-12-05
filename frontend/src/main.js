@@ -7,6 +7,9 @@ import TicketDetail from './views/TicketDetail.vue'
 import Contacts from './views/Contacts.vue'
 import Cis from './views/Cis.vue'
 import Reports from './views/Reports.vue'
+import KnowledgeBase from './views/kb/KnowledgeBase.vue'
+import KbArticle from './views/kb/KbArticle.vue'
+import KbFolder from './views/kb/KbFolder.vue'
 import CiDetail from './views/CiDetail.vue'
 import Search from './views/Search.vue'
 import Settings from './views/settings/Settings.vue'
@@ -55,6 +58,14 @@ const router = createRouter({
     { path: '/contacts', component: Contacts },
     { path: '/cis', component: Cis },
     { path: '/reports', component: Reports },
+    {
+      path: '/kb',
+      component: KnowledgeBase,
+      children: [
+        { path: '', component: KbFolder },
+        { path: ':id', component: KbArticle, props: true },
+      ],
+    },
     { path: '/cis/:id', component: CiDetail, props: true },
     { path: '/search', component: Search },
     {

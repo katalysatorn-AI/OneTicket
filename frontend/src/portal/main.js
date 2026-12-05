@@ -16,6 +16,7 @@ const router = createRouter({
     { path: '/request/:id', component: () => import('./RequestForm.vue'), props: true },
     { path: '/tickets', component: () => import('./MyTickets.vue') },
     { path: '/tickets/:id', component: () => import('./PortalTicket.vue'), props: true },
+    { path: '/kb/:id?', component: () => import('./KbHelp.vue'), props: true },
     { path: '/:rest(.*)*', redirect: '/' },
   ],
 })

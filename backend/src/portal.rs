@@ -872,6 +872,8 @@ pub fn router() -> Router<AppState> {
         .route("/tickets/{id}/files/{file}", get(download))
         .route("/users", get(users))
         .route("/cis", get(find_cis))
+        // Published, public knowledge base articles (kb.rs).
+        .nest("/kb", crate::kb::portal_router())
         // Contacts with an emailed link; no sign-in (contact_access.rs).
         .nest("/contact", crate::contact_access::portal_router())
 }
