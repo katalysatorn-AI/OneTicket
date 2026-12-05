@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { api } from '../../api'
 import { grid, fromGrid, PRIORITIES, priorityLabel } from '../../priority'
+import { splitMinutes, joinMinutes } from '../../sla'
 
 // When resolved tickets close by themselves. Nobody closes tickets by hand,
 // and closed tickets are read-only.
@@ -17,6 +18,37 @@ const prioMsg = ref('')
 const prioError = ref('')
 const toPrio = (s) => ({ mode: s.mode, rows: grid(s.matrix) })
 
+// SLA targets, each as { value, unit } for the form.
+const sla = ref(null)
+const slaMsg = ref('')
+const slaError = ref('')
+const toSla = (s) => ({
+  warn_percent: s.warn_percent,
+  targets: s.targets.map((t) => ({
+    priority: t.priority,
+    response: splitMinutes(t.response_minutes),
+    resolve: splitMinutes(t.resolve_minutes),
+  })),
+})
+async function saveSla() {
+  slaMsg.value = slaError.value = ''
+  try {
+    sla.value = toSla(
+      await api.saveSla({
+        warn_percent: Number(sla.value.warn_percent),
+        targets: sla.value.targets.map((t) => ({
+          priority: t.priority,
+          response_minutes: joinMinutes(t.response),
+          resolve_minutes: joinMinutes(t.resolve),
+        })),
+      }),
+    )
+    slaMsg.value = 'Saved.'
+  } catch (e) {
+    slaError.value = e.message
+  }
+}
+
 async function savePrio() {
   prioMsg.value = prioError.value = ''
   try {
@@ -29,6 +61,7 @@ async function savePrio() {
 
 onMounted(async () => {
   api.priority().then((s) => (prio.value = toPrio(s)))
+  api.sla().then((s) => (sla.value = toSla(s)))
   const [settings, all] = await Promise.all([api.ticketSettings(), api.groups()])
   groups.value = all.filter((g) => g.is_assignment)
   form.value = { ...settings, default_assignment_group_id: settings.default_assignment_group_id ?? '' }
@@ -112,6 +145,41 @@ async function save() {
       <button>Save</button>
       <span v-if="prioMsg" class="ok">{{ prioMsg }}</span>
       <span v-if="prioError" class="error">{{ prioError }}</span>
+    </div>
+  </form>
+
+  <h2>SLAs</h2>
+  <p class="muted small">
+    Targets per priority, counted from when a ticket is opened (calendar time). The <strong>response</strong> is the first
+    note or the first move out of <em>open</em>; <strong>resolve</strong> sets the ticket's due date. Leave a target empty
+    for none. Changing the priority moves the dates; a due date set by hand on a ticket stays. The assignee (or else the
+    group) is notified when a ticket is due soon and when it is overdue.
+  </p>
+  <form v-if="sla" class="card stack" @submit.prevent="saveSla">
+    <table class="sla-targets">
+      <thead><tr><th>Priority</th><th>Respond within</th><th>Resolve within</th></tr></thead>
+      <tbody>
+        <tr v-for="t in sla.targets" :key="t.priority">
+          <th><span :class="['badge', 'prio', `p${t.priority}`]">{{ priorityLabel(t.priority) }}</span></th>
+          <td v-for="k in ['response', 'resolve']" :key="k">
+            <span class="row">
+              <input v-model="t[k].value" type="number" min="0.1" step="any" style="width:6em" :aria-label="`${priorityLabel(t.priority)} ${k}`" placeholder="none" />
+              <select v-model="t[k].unit" :aria-label="`${priorityLabel(t.priority)} ${k} unit`">
+                <option value="minutes">minutes</option><option value="hours">hours</option><option value="days">days</option>
+              </select>
+            </span>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <label>Warn when this much of the time to the due date has passed
+      <span class="row"><input v-model="sla.warn_percent" type="number" min="1" max="99" required style="width:6em" /> %</span>
+    </label>
+    <p class="muted small">Saving moves the dates of every ticket that isn't done, except due dates set by hand.</p>
+    <div class="row">
+      <button>Save</button>
+      <span v-if="slaMsg" class="ok">{{ slaMsg }}</span>
+      <span v-if="slaError" class="error">{{ slaError }}</span>
     </div>
   </form>
 </template>

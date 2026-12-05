@@ -60,6 +60,12 @@ struct TicketRow {
     priority: i64,
     created_by: Option<String>,
     updated_by: Option<String>,
+    respond_by: Option<String>,
+    responded_at: Option<String>,
+    due_at: Option<String>,
+    due_by_hand: bool,
+    sla: Option<String>,
+    response_sla: Option<String>,
     assignee: Option<String>,
     assignee_id: Option<i64>,
     assignment_group_id: Option<i64>,
@@ -116,6 +122,18 @@ pub struct Ticket {
     /// Who last changed the ticket or added a note: a username, or what
     /// acted on its own (e.g. "Health check"), as in History.
     pub updated_by: Option<String>,
+    /// SLA (sla.rs): respond by this time (from the priority's target),
+    /// and when the first response (note, or move out of open) came.
+    pub respond_by: Option<String>,
+    pub responded_at: Option<String>,
+    /// When it should be resolved: the priority's target, or set by hand.
+    pub due_at: Option<String>,
+    pub due_by_hand: bool,
+    /// `on_track`, `due_soon`, `overdue`, or once done `met` / `missed`;
+    /// null without a due date.
+    pub sla: Option<String>,
+    /// `pending`, `overdue`, `met` or `missed`; null without a target.
+    pub response_sla: Option<String>,
     /// When it was last resolved (kept once closed).
     pub resolved_at: Option<String>,
     /// When it was closed; a closed ticket can't be changed.
@@ -148,6 +166,12 @@ impl From<TicketRow> for Ticket {
             created_at: r.created_at,
             updated_at: r.updated_at,
             updated_by: r.updated_by,
+            respond_by: r.respond_by,
+            responded_at: r.responded_at,
+            due_at: r.due_at,
+            due_by_hand: r.due_by_hand,
+            sla: r.sla,
+            response_sla: r.response_sla,
             resolved_at: r.resolved_at,
             closed_at: r.closed_at,
             closes_at: r.closes_at,
@@ -156,13 +180,20 @@ impl From<TicketRow> for Ticket {
     }
 }
 
-const SELECT: &str = "
+const SELECT: &str = concat!(
+    "
     SELECT t.id, t.parent_id, t.title, t.description, t.status, t.impact, t.degradation, t.priority,
            CASE WHEN c.is_system THEN c.display_name ELSE c.username END AS created_by, a.username AS assignee, t.assignee_id,
            t.assignment_group_id, ag.name AS assignment_group,
            t.resolve_children, t.resolve_when_children_done,
            t.created_at, t.updated_at, t.resolved_at, t.closed_at,
            CASE WHEN ub.id IS NULL OR ub.is_system THEN COALESCE(t.updated_by_label, ub.display_name) ELSE ub.username END AS updated_by,
+           t.respond_by, t.responded_at, t.due_at, t.due_by_hand,
+           ",
+    crate::sla::sla_state_sql!(),
+    " AS sla, ",
+    crate::sla::sla_response_state_sql!(),
+    " AS response_sla,
            CASE WHEN t.status = 'resolved' THEN strftime('%Y-%m-%dT%H:%M:%SZ', t.resolved_at,
                 '+' || (SELECT close_after_days FROM ticket_settings WHERE id = 1) || ' days') END AS closes_at,
            (SELECT COUNT(*) FROM tickets k WHERE k.parent_id = t.id) AS child_count
@@ -170,7 +201,8 @@ const SELECT: &str = "
     LEFT JOIN users c ON c.id = t.created_by
     LEFT JOIN users a ON a.id = t.assignee_id
     LEFT JOIN groups ag ON ag.id = t.assignment_group_id
-    LEFT JOIN users ub ON ub.id = t.updated_by_id";
+    LEFT JOIN users ub ON ub.id = t.updated_by_id"
+);
 
 #[derive(Serialize)]
 pub struct TicketCi {
@@ -330,7 +362,17 @@ fn order_by(sort: &str) -> AppResult<String> {
              WHEN 'resolved' THEN 3 ELSE 4 END"
         }
         "title" => "t.title COLLATE NOCASE",
-        _ => return Err(AppError::BadRequest("sort must be id, updated, priority, status or title, optionally with -".into())),
+        // Tickets without a due date (or done) last, either way round.
+        "due" => {
+            return Ok(format!(
+                "(t.due_at IS NULL OR t.status IN ('resolved', 'closed')), t.due_at {dir}, t.id {dir}"
+            ))
+        }
+        _ => {
+            return Err(AppError::BadRequest(
+                "sort must be id, updated, priority, status, title or due, optionally with -".into(),
+            ))
+        }
     };
     Ok(format!("{col} {dir}, t.id {dir}"))
 }
@@ -882,6 +924,10 @@ pub struct UpdateTicket {
     pub ci_ids: Option<Vec<String>>,
     pub resolve_children: Option<bool>,
     pub resolve_when_children_done: Option<bool>,
+    /// A due date set by hand (RFC 3339); `null` goes back to the one from
+    /// the priority's SLA target.
+    #[serde(default, deserialize_with = "double_option")]
+    pub due_at: Option<Option<String>>,
 }
 
 /// Distinguishes "field absent" (None) from "field: null" (Some(None)).
@@ -1008,6 +1054,25 @@ async fn update(
     }
     if let Some(ids) = &cis {
         set_cis(&mut tx, id, ids).await?;
+    }
+    match &req.due_at {
+        None => {}
+        Some(Some(due)) => {
+            sqlx::query("UPDATE tickets SET due_by_hand = 1, due_at = ? WHERE id = ?")
+                .bind(crate::sla::parse_due(due)?)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        Some(None) => {
+            sqlx::query(&format!(
+                "UPDATE tickets AS t SET due_by_hand = 0, due_at = {} WHERE t.id = ?",
+                crate::sla::TARGET_DUE_SQL
+            ))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     apply_resolve_rules(&mut tx, work).await?;
     // A new group with no assignee: the group may pick one. (Not when the

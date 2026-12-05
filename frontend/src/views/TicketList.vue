@@ -9,6 +9,7 @@ import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 import QueueEditor from '../components/QueueEditor.vue'
 import { PAGE_SIZES, pageInfo, offsetOf, toggleSort, sortMark } from '../paging'
+import { SLA_LABELS, relative } from '../sla'
 import { ago } from '../home'
 
 const router = useRouter()
@@ -222,6 +223,9 @@ async function create(fields) {
         <th :aria-sort="sortMark(sortKey, 'updated') === '▲' ? 'ascending' : sortMark(sortKey, 'updated') ? 'descending' : 'none'">
           <button type="button" class="link sort" @click="sortBy('updated')">Last updated by {{ sortMark(sortKey, 'updated') }}</button>
         </th>
+        <th :aria-sort="sortMark(sortKey, 'due') === '▲' ? 'ascending' : sortMark(sortKey, 'due') ? 'descending' : 'none'">
+          <button type="button" class="link sort" @click="sortBy('due')">Due {{ sortMark(sortKey, 'due') }}</button>
+        </th>
         <th>Children</th>
       </tr>
     </thead>
@@ -235,9 +239,17 @@ async function create(fields) {
         <td>{{ t.assignment_group || '—' }}</td>
         <td>{{ t.assignee || '—' }}</td>
         <td :title="t.updated_at">{{ t.updated_by || '—' }} <span class="muted small">{{ ago(t.updated_at) }}</span></td>
+        <td class="nowrap" :title="t.due_at ? new Date(t.due_at).toLocaleString() : ''">
+          <template v-if="t.due_at && ['on_track', 'due_soon', 'overdue'].includes(t.sla)">
+            <span :class="['badge', `sla-${t.sla}`]">{{ SLA_LABELS[t.sla] }}</span>
+            <span class="muted small"> {{ relative(t.due_at) }}</span>
+          </template>
+          <span v-else-if="t.sla" :class="['muted', 'small', `sla-${t.sla}`]">{{ SLA_LABELS[t.sla] }}</span>
+          <span v-else class="muted">—</span>
+        </td>
         <td>{{ t.child_count || '' }}</td>
       </tr>
-      <tr v-if="!tickets.length"><td colspan="9" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
+      <tr v-if="!tickets.length"><td colspan="10" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
     </tbody>
   </table>
   </div>

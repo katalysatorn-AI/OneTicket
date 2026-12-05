@@ -17,6 +17,7 @@ export const FIELD_LABELS = {
   impact: 'Users affected',
   degradation: 'Degradation',
   priority: 'Priority',
+  due_at: 'Due date',
   resolve_children: 'Resolve children with this ticket',
   resolve_when_children_done: 'Resolve when all children are done',
 }

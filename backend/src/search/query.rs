@@ -125,6 +125,10 @@ pub enum Is {
     Mine,
     Public,
     Internal,
+    /// Past its due date (SLA), not done.
+    Overdue,
+    /// Close to its due date, or past it; not done.
+    DueSoon,
 }
 
 /// A parsed filter value, checked where it can be without the database.
@@ -223,6 +227,8 @@ fn is_value(v: &str) -> Option<Is> {
         "mine" | "me" | "assigned" => Is::Mine,
         "public" => Is::Public,
         "internal" | "private" => Is::Internal,
+        "overdue" | "late" | "breached" => Is::Overdue,
+        "due_soon" | "duesoon" | "due-soon" | "due" => Is::DueSoon,
         _ => return None,
     })
 }
@@ -273,7 +279,7 @@ fn parse_value(key: Key, v: &str) -> Result<Value, String> {
             lower.strip_prefix('p').unwrap_or(&lower).parse::<i64>().ok().filter(|p| (1..=4).contains(p)).map(Value::Priority),
             "a priority (1 to 4, or P1 to P4)",
         ),
-        Key::Is => need(is_value(&lower).map(Value::Is), "one of open, done, unassigned, mine, public, internal"),
+        Key::Is => need(is_value(&lower).map(Value::Is), "one of open, done, unassigned, mine, overdue, due_soon, public, internal"),
         Key::Parent => match lower.as_str() {
             "none" | "top" => Ok(Value::NoParent),
             _ => need(parse_id(v).map(Value::Ticket), "a ticket id or none"),

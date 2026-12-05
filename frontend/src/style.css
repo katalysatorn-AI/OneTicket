@@ -347,3 +347,16 @@ table.tickets th { background: var(--tint); }
 
 .nowrap { white-space: nowrap; }
 .create-ci { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--tint); }
+
+/* SLA states (sla.js) */
+.sla-on_track { background: color-mix(in srgb, #2e9e5b 18%, transparent); color: inherit; }
+.sla-due_soon { background: color-mix(in srgb, #d4a017 30%, transparent); color: inherit; }
+.sla-overdue { background: #c0392b; color: #fff; }
+.muted.sla-missed { color: #c0392b; }
+.sla-row { flex-wrap: wrap; gap: 6px; }
+.sla-pending { background: color-mix(in srgb, #2e9e5b 18%, transparent); color: inherit; }
+.badge.sla-met { background: color-mix(in srgb, #2e9e5b 30%, transparent); color: inherit; }
+.badge.sla-missed { background: color-mix(in srgb, #c0392b 25%, transparent); color: inherit; }
+.sla-table th, .sla-table td { padding: 10px 14px; vertical-align: middle; }
+.sla-table .badge { padding: 3px 10px; }
+.sla-row { padding: 6px 0; }

@@ -3,6 +3,7 @@ mod audit;
 mod autoclose;
 mod priority;
 mod security;
+mod sla;
 mod branding;
 mod cis;
 mod config;
@@ -100,6 +101,7 @@ async fn main() -> anyhow::Result<()> {
     monitors::spawn(state.clone());
     presence::spawn_sweeper(state.clone());
     autoclose::spawn(state.clone());
+    sla::spawn(state.clone());
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -121,6 +123,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/note-email", notes::settings_router())
         .nest("/ticket-settings", autoclose::settings_router())
         .nest("/priority", priority::router())
+        .nest("/sla", sla::router())
         .nest("/encryption", encryption::router())
         .nest("/monitors", monitors::router())
         .nest("/webhook-checks", webhooks::router())
