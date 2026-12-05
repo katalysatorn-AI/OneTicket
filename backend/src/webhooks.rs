@@ -32,7 +32,7 @@ use std::collections::HashMap;
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
-    tickets::{self, format_id},
+    tickets::{self, format_id, Outage},
     users::require_admin,
     AppState,
 };
@@ -262,11 +262,13 @@ async fn apply(
     };
     let detail = ev.detail.as_deref().map(|d| format!("\n\n{d}")).unwrap_or_default();
 
+    // Down: keep a ticket that's still being worked on, reopen a resolved
+    // one, and open a new one if it was closed (or there is none).
     let (state, outcome, ticket_id) = match signal {
-        Signal::Down => match ticket_open(tx, ticket).await? {
+        Signal::Down => match tickets::outage_ticket(tx, ticket).await? {
             // Still down. Say so on the ticket only if the status changed
             // (degraded -> unhealthy), so repeats don't flood it.
-            Some(tid) if was == Some("down") => {
+            Outage::Active(tid) if was == Some("down") => {
                 if last_status.as_deref() != Some(ev.status.as_str()) {
                     add_note(tx, tid, &format!("{} is now {}.{detail}", ev.name, ev.status)).await?;
                     ("down", format!("still down, now {}; noted on {}", ev.status, format_id(tid)), Some(tid))
@@ -274,14 +276,23 @@ async fn apply(
                     ("down", format!("already down; {} is open", format_id(tid)), Some(tid))
                 }
             }
-            _ if was == Some("down") => {
-                // Someone resolved or closed the ticket while it was still down:
-                // don't reopen until it has come back and gone down again.
-                ("down", "already down; its ticket was resolved or closed by hand, so no new one".into(), ticket)
+            Outage::Active(tid) => {
+                add_note(tx, tid, &format!("{} is {} again.{detail}", ev.name, ev.status)).await?;
+                ("down", format!("down again; noted on {}, which is still open", format_id(tid)), Some(tid))
             }
-            _ => {
+            Outage::Reopened(tid) => {
+                add_note(
+                    tx,
+                    tid,
+                    &format!("{} is {} again. Reopened by the webhook \"{}\".{detail}", ev.name, ev.status, hook.name),
+                )
+                .await?;
+                ("down", format!("down; reopened {}, which was resolved", format_id(tid)), Some(tid))
+            }
+            Outage::New => {
                 let tid = open_ticket(tx, hook, ev).await?;
-                ("down", format!("down; opened {}", format_id(tid)), Some(tid))
+                let why = if ticket.is_some() { ", as the last one was closed" } else { "" };
+                ("down", format!("down; opened {}{why}", format_id(tid)), Some(tid))
             }
         },
         Signal::Up => match ticket_open(tx, ticket).await? {
@@ -297,10 +308,12 @@ async fn apply(
                     )
                     .await?;
                 }
-                ("up", format!("back up; resolved {}", format_id(tid)), None)
+                // Keep the link: if it goes down again, the resolved ticket
+                // is reopened rather than a new one opened.
+                ("up", format!("back up; resolved {}", format_id(tid)), Some(tid))
             }
-            None if was == Some("down") => ("up", "back up; its ticket was already resolved or closed".into(), None),
-            None => ("up", "up; nothing to do".into(), None),
+            None if was == Some("down") => ("up", "back up; its ticket was already resolved or closed".into(), ticket),
+            None => ("up", "up; nothing to do".into(), ticket),
         },
     };
 
