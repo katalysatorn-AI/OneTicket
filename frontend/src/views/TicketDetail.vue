@@ -133,9 +133,10 @@ async function saveText() {
 // --- Notes ---
 const notes = ref([])
 
-// --- History: the notes, plus every other change when "Show changes" is
-// ticked (remembered in this browser). ---
-const showChanges = ref(localStorage.getItem('oneticket.showChanges') === '1')
+// --- History: the notes and every other change to the ticket. "Show
+// changes" (on unless unticked, remembered in this browser) can hide all
+// but the notes. ---
+const showChanges = ref(localStorage.getItem('oneticket.showChanges') !== '0')
 const changes = ref(null)
 async function loadChanges() {
   if (!showChanges.value || !ticket.value) return
@@ -147,6 +148,8 @@ watch(showChanges, (on) => {
 })
 // Any change to the ticket (here or elsewhere) moves updated_at.
 watch(() => [ticket.value?.id, ticket.value?.updated_at], loadChanges)
+// A public note's email being sent or failing doesn't, but its note's status does.
+watch(() => notes.value.map((n) => n.email_status).join(), loadChanges)
 const historyRows = computed(() => timeline(notes.value, showChanges.value ? changes.value : null))
 const noteBody = ref('')
 const notePublic = ref(false)

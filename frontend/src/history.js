@@ -22,7 +22,8 @@ export function who(e) {
 // Notes (oldest first) and change events (newest first, as the API sends
 // them) as one list, oldest first: [{ kind: 'note' | 'change', key, at, item }].
 // Note events are left out, since the notes themselves are shown. At the same
-// second, changes come before notes, so "opened the ticket" is always first.
+// second, changes come before notes, so "opened the ticket" is always first,
+// except a note's email, which comes after the note.
 export function timeline(notes, events) {
   const rows = [
     ...(events || [])
@@ -30,8 +31,6 @@ export function timeline(notes, events) {
       .map((e) => ({ kind: 'change', key: `change-${e.id}`, at: e.created_at, id: e.id, item: e })),
     ...(notes || []).map((n) => ({ kind: 'note', key: `note-${n.id}`, at: n.created_at, id: n.id, item: n })),
   ]
-  const order = { change: 0, note: 1 }
-  return rows.sort((a, b) =>
-    a.at < b.at ? -1 : a.at > b.at ? 1 : order[a.kind] - order[b.kind] || a.id - b.id,
-  )
+  const rank = (r) => (r.kind === 'note' ? 1 : r.item.field.startsWith('email_') ? 2 : 0)
+  return rows.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : rank(a) - rank(b) || a.id - b.id))
 }

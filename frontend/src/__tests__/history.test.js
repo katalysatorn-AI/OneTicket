@@ -19,6 +19,11 @@ describe('timeline (notes and changes in one list)', () => {
     const rows = timeline([note(2, at)], [ev(6, at), ev(5, at, 'created')])
     expect(rows.map((r) => r.key)).toEqual(['change-5', 'change-6', 'note-2'])
   })
+  it('puts a note\'s email after the note at the same second', () => {
+    const at = '2026-12-05T10:00:00Z'
+    const rows = timeline([note(2, at)], [ev(9, at, 'email_sent'), ev(8, at)])
+    expect(rows.map((r) => r.key)).toEqual(['change-8', 'note-2', 'change-9'])
+  })
   it('works with only notes, or nothing loaded yet', () => {
     expect(timeline([note(1, 'x')], null).map((r) => r.key)).toEqual(['note-1'])
     expect(timeline(null, null)).toEqual([])

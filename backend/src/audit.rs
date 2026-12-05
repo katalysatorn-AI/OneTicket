@@ -193,4 +193,70 @@ mod tests {
             ]
         );
     }
+
+    #[tokio::test]
+    async fn records_children_moves_and_emails() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let ins = |sql: &'static str| {
+            let db = db.clone();
+            async move { sqlx::query(sql).execute(&db).await.unwrap().last_insert_rowid() }
+        };
+        let p1 = ins("INSERT INTO tickets (title) VALUES ('Parent one')").await;
+        let p2 = ins("INSERT INTO tickets (title) VALUES ('Parent two')").await;
+        let child = sqlx::query("INSERT INTO tickets (title, parent_id) VALUES ('Kid', ?)")
+            .bind(p1)
+            .execute(&db)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        sqlx::query("UPDATE tickets SET parent_id = ? WHERE id = ?").bind(p2).bind(child).execute(&db).await.unwrap();
+
+        let a = ins("INSERT INTO contacts (name) VALUES ('Ann')").await;
+        let b = ins("INSERT INTO contacts (name) VALUES ('Ben')").await;
+        for (c, pos) in [(a, 0), (b, 1)] {
+            sqlx::query("INSERT INTO ticket_contacts (ticket_id, contact_id, position) VALUES (?, ?, ?)")
+                .bind(p1)
+                .bind(c)
+                .bind(pos)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        // Saving the same order again records nothing; swapping records both.
+        sqlx::query("UPDATE ticket_contacts SET position = position WHERE ticket_id = ?").bind(p1).execute(&db).await.unwrap();
+        sqlx::query("UPDATE ticket_contacts SET position = 1 - position WHERE ticket_id = ?").bind(p1).execute(&db).await.unwrap();
+
+        let note = sqlx::query("INSERT INTO ticket_notes (ticket_id, body, is_public, email_status, email_to) VALUES (?, 'hi', 1, 'pending', 'a@x')")
+            .bind(p1)
+            .execute(&db)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        sqlx::query("UPDATE ticket_notes SET email_status = 'failed', email_error = 'timeout' WHERE id = ?")
+            .bind(note)
+            .execute(&db)
+            .await
+            .unwrap();
+
+        let fields = |evs: Vec<(String, Option<String>, Option<String>, Option<i64>, Option<String>)>| {
+            evs.into_iter().filter(|e| e.0 != "created").map(|e| (e.0, e.1, e.2)).collect::<Vec<_>>()
+        };
+        let s = |v: &str| Some(v.to_string());
+        let kid = format!("TICK{child:05} Kid");
+        assert_eq!(fields(events(&db, p2).await), vec![("child".into(), None, s(&kid))]);
+        assert_eq!(
+            fields(events(&db, p1).await),
+            vec![
+                ("child".into(), None, s(&kid)),
+                ("child".into(), s(&kid), None),
+                ("contact".into(), None, s("Ann")),
+                ("contact".into(), None, s("Ben")),
+                ("contact_moved".into(), s("Ann"), s("2")),
+                ("contact_moved".into(), s("Ben"), s("1")),
+                ("note".into(), None, s("public")),
+                ("email_failed".into(), None, s("a@x: timeout")),
+            ]
+        );
+    }
 }
