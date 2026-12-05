@@ -200,6 +200,17 @@ Attach any file (logs, PDFs, …) to a ticket in its **Attachments** card (*Add 
 - The uploader or an admin can remove a file, except on a closed ticket. Adding and removing files show in the history as *Attachment* changes.
 - Public note emails don't carry a note's files, and the service portal doesn't show them.
 
+## Canned responses
+
+Saved note texts, kept in *Settings → Canned responses*. Everyone can keep **personal** responses, only for themselves; **shared** responses are for everyone, and only admins make, change or delete them.
+
+**Insert response** in a ticket's note form fills in the placeholders and adds the text after what's already written, so it can still be edited before posting:
+
+- `{contact}` and `{contacts}` (falling back to "there"), `{ticket}`, `{title}`, `{status}`, `{assignee}`, `{group}` and `{me}`;
+- unknown placeholders are left as typed.
+
+Placeholders are filled in the browser; the API stores plain text.
+
 ## Notifications
 
 The **bell** in the top bar shows how many unread notifications you have, and opens the latest 30. You are notified when someone else:
