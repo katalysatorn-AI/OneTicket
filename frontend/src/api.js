@@ -167,6 +167,8 @@ export const api = {
   createParent: (id, t) => request('POST', `/tickets/${id}/parent`, t),
   notes: (id) => request('GET', `/tickets/${id}/notes`),
   addNote: (id, note) => request('POST', `/tickets/${id}/notes`, note),
+  // Bulk edit: the same change (status, priority, assignment_group_id, assignee_id) to many tickets; [{ id, error }].
+  bulkEditTickets: (ids, changes) => request('POST', '/tickets/bulk', { ids, changes }),
   noteEmail: () => request('GET', '/note-email'),
   updateNoteEmail: (s) => request('PUT', '/note-email', s),
   monitors: () => request('GET', '/monitors'),

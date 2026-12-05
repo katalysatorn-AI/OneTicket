@@ -380,3 +380,8 @@ table.tickets th { background: var(--tint); }
 .row.wrap { flex-wrap: wrap; }
 .chip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; }
 .badge.maintenance { background: color-mix(in srgb, #d4a017 30%, transparent); color: inherit; }
+
+.bulk-bar { flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 2; }
+.bulk-bar select { width: auto; }
+.select-col { width: 2em; }
+tr.selected td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
