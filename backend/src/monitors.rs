@@ -332,16 +332,16 @@ async fn new_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, error: &str, f
          This ticket is resolved automatically when {url} responds normally again.",
         url = m.url,
     );
-    let created_by: Option<i64> =
-        sqlx::query_scalar("SELECT created_by FROM monitors WHERE id = ?").bind(m.id).fetch_one(&mut *tx).await?;
+    // Opened by the hidden system user, not the admin who added the check
+    // (whose account may be gone).
     let id = sqlx::query(&format!(
         "INSERT INTO tickets (title, description, created_by, assignment_group_id)
-         VALUES (?, ?, ?, {})",
+         VALUES (?, ?, ({}), {})",
+        crate::users::SYSTEM_USER_SQL,
         crate::tickets::DEFAULT_GROUP_SQL
     ))
     .bind(title)
     .bind(description)
-    .bind(created_by)
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
