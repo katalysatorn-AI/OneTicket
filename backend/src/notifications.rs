@@ -105,7 +105,7 @@ async fn write(
     for user in users {
         let done = sqlx::query(
             "INSERT INTO notifications (user_id, ticket_id, kind, actor_id, detail)
-             SELECT id, ?, ?, ?, ? FROM users WHERE id = ? AND is_active",
+             SELECT id, ?, ?, ?, ? FROM users WHERE id = ? AND is_active AND NOT is_system",
         )
         .bind(ticket_id)
         .bind(kind.as_str())

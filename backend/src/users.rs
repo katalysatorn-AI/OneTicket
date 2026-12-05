@@ -42,6 +42,8 @@ pub struct User {
 }
 
 /// Select users as alias `u`; append WHERE / JOIN / ORDER BY as needed.
+/// The system user (see `system_user_id`) is never included, so it can't be
+/// listed, looked up, edited, picked or added to groups through the API.
 pub const USER_SELECT: &str = "SELECT u.id, u.username, u.display_name, u.email, u.job_title,
     u.department, u.phone, (u.password_hash IS NOT NULL) AS has_password,
     EXISTS (SELECT 1 FROM group_members am JOIN groups ag ON ag.id = am.group_id
@@ -51,7 +53,12 @@ pub const USER_SELECT: &str = "SELECT u.id, u.username, u.display_name, u.email,
     (u.managed_by IS NOT NULL AND u.managed_name) AS managed_name,
     (u.managed_by IS NOT NULL AND u.managed_email) AS managed_email,
     u.email_self_set
-    FROM users u";
+    FROM (SELECT * FROM users WHERE is_system = 0) u";
+
+/// SQL for the id of the built-in system user (migration 0025): the author
+/// of tickets that OneTicket opens by itself, e.g. from webhooks and URL
+/// checks. Hidden everywhere and can't sign in.
+pub const SYSTEM_USER_SQL: &str = "SELECT id FROM users WHERE is_system = 1 ORDER BY id LIMIT 1";
 
 impl User {
     pub async fn by_id<'e, E: sqlx::SqliteExecutor<'e>>(db: E, id: i64) -> sqlx::Result<Option<User>> {
@@ -189,7 +196,7 @@ fn unique_conflict(message: &str, username: &str) -> AppError {
 /// On first start with an empty users table, create an admin from
 /// ADMIN_USERNAME / ADMIN_PASSWORD and put them in Administrators.
 pub async fn bootstrap_admin(db: &SqlitePool, config: &Config) -> anyhow::Result<()> {
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(db).await?;
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_system = 0").fetch_one(db).await?;
     if count > 0 {
         return Ok(());
     }
@@ -394,7 +401,7 @@ async fn delete(
         return Err(AppError::BadRequest("you can't delete your own account".into()));
     }
     let mut tx = state.db.begin().await?;
-    let r = sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&mut *tx).await?;
+    let r = sqlx::query("DELETE FROM users WHERE id = ? AND is_system = 0").bind(id).execute(&mut *tx).await?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
@@ -421,7 +428,10 @@ async fn set_password(
     Json(req): Json<ChangePassword>,
 ) -> AppResult<StatusCode> {
     let phc: Option<Option<String>> =
-        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ? AND is_system = 0")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?;
     let phc = phc.ok_or(AppError::NotFound)?;
     if me.id == id {
         if let Some(phc) = phc {
@@ -525,4 +535,36 @@ pub fn router() -> Router<AppState> {
         .route("/{id}", get(get_one).patch(update).delete(delete))
         .route("/{id}/password", put(set_password).delete(clear_password))
         .route("/{id}/identities/{identity_id}", axum::routing::delete(unlink_identity))
+}
+
+#[cfg(test)]
+mod system_user_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_system_user_is_hidden_and_doesnt_count() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let system: i64 = sqlx::query_scalar(SYSTEM_USER_SQL).fetch_one(&db).await.unwrap();
+        // Not listed, and can't be looked up.
+        let all: Vec<User> = sqlx::query_as(USER_SELECT).fetch_all(&db).await.unwrap();
+        assert!(all.is_empty());
+        assert!(User::by_id(&db, system).await.unwrap().is_none());
+        // A fresh install still creates its first admin.
+        let config = Config {
+            port: 0,
+            db_path: String::new(),
+            static_dir: String::new(),
+            cookie_secure: false,
+            session_days: 1,
+            public_url: None,
+            admin_username: Some("admin".into()),
+            admin_password: Some("a-long-enough-password".into()),
+            secret_key: None,
+            title: None,
+        };
+        bootstrap_admin(&db, &config).await.unwrap();
+        let all: Vec<User> = sqlx::query_as(USER_SELECT).fetch_all(&db).await.unwrap();
+        assert_eq!(all.iter().map(|u| (u.username.as_str(), u.is_admin)).collect::<Vec<_>>(), vec![("admin", true)]);
+    }
 }

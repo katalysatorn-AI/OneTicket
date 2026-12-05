@@ -141,7 +141,7 @@ impl From<TicketRow> for Ticket {
 
 const SELECT: &str = "
     SELECT t.id, t.parent_id, t.title, t.description, t.status,
-           c.username AS created_by, a.username AS assignee, t.assignee_id,
+           CASE WHEN c.is_system THEN c.display_name ELSE c.username END AS created_by, a.username AS assignee, t.assignee_id,
            t.assignment_group_id, ag.name AS assignment_group,
            t.resolve_children, t.resolve_when_children_done,
            t.created_at, t.updated_at, t.resolved_at, t.closed_at,
@@ -396,7 +396,10 @@ pub async fn check_assignment(
     };
     if let Some(a) = assignee {
         let user: Option<(String, bool)> =
-            sqlx::query_as("SELECT username, is_active FROM users WHERE id = ?").bind(a).fetch_optional(db).await?;
+            sqlx::query_as("SELECT username, is_active FROM users WHERE id = ? AND is_system = 0")
+                .bind(a)
+                .fetch_optional(db)
+                .await?;
         let Some((username, active)) = user else { return Err(AppError::BadRequest("unknown assignee".into())) };
         if !active {
             return Err(AppError::BadRequest(format!("{username} is disabled and can't be assigned tickets")));

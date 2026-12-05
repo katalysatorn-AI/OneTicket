@@ -393,16 +393,15 @@ async fn open_ticket(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event) -
         status = ev.status,
         detail = ev.detail.as_deref().map(|d| format!("\n\n{d}")).unwrap_or_default(),
     );
-    // In the name of the admin who added the webhook; if their account is
-    // gone, the first user (tickets need a creator).
+    // Opened by the hidden system user, not the admin who added the webhook.
     let id = sqlx::query(&format!(
         "INSERT INTO tickets (title, description, created_by, assignment_group_id)
-         VALUES (?, ?, COALESCE(?, (SELECT MIN(id) FROM users)), {})",
+         VALUES (?, ?, ({}), {})",
+        crate::users::SYSTEM_USER_SQL,
         crate::tickets::DEFAULT_GROUP_SQL
     ))
     .bind(title)
     .bind(description)
-    .bind(hook.created_by)
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
@@ -414,7 +413,6 @@ struct Hook {
     id: i64,
     name: String,
     enabled: bool,
-    created_by: Option<i64>,
 }
 
 fn clip(body: &[u8]) -> Option<String> {
@@ -436,7 +434,7 @@ async fn receive(
     Query(query): Query<HashMap<String, String>>,
     body: Bytes,
 ) -> AppResult<impl IntoResponse> {
-    let hook: Hook = sqlx::query_as("SELECT id, name, enabled, created_by FROM webhooks WHERE token = ?")
+    let hook: Hook = sqlx::query_as("SELECT id, name, enabled FROM webhooks WHERE token = ?")
         .bind(&token)
         .fetch_optional(&state.db)
         .await?
@@ -907,7 +905,7 @@ mod tests {
         for name in ["Plex", "Jellyfin", "jellyfin"] {
             sqlx::query("INSERT INTO cis (name) VALUES (?)").bind(name).execute(&db).await.unwrap();
         }
-        let hook = Hook { id: 1, name: "Pangolin".into(), enabled: true, created_by: Some(1) };
+        let hook = Hook { id: 1, name: "Pangolin".into(), enabled: true };
         let down = |name: &str| {
             let body =
                 format!(r#"{{"event":"resource_unhealthy","status":"unhealthy","data":{{"resourceName":"{name}"}}}}"#);
@@ -916,6 +914,14 @@ mod tests {
         let mut tx = db.begin().await.unwrap();
         let (_, outcome, tid) = apply(&mut tx, &hook, &down("plex")).await.unwrap();
         assert!(outcome.ends_with("; linked CI00001"), "{outcome}");
+        // Opened by the system user, not the admin who added the webhook.
+        let by_system: bool =
+            sqlx::query_scalar("SELECT u.is_system FROM tickets t JOIN users u ON u.id = t.created_by WHERE t.id = ?")
+                .bind(tid)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert!(by_system);
         let cis: Vec<i64> = sqlx::query_scalar("SELECT ci_id FROM ticket_cis WHERE ticket_id = ?")
             .bind(tid)
             .fetch_all(&mut *tx)

@@ -67,7 +67,7 @@ async fn detail(db: &SqlitePool, id: i64) -> AppResult<GroupDetail> {
         .fetch_optional(db)
         .await?
         .ok_or(AppError::NotFound)?;
-    let user_select = USER_SELECT.replace("FROM users u", ", gm.source FROM users u");
+    let user_select = USER_SELECT.replace("FROM (SELECT", ", gm.source FROM (SELECT");
     let members = sqlx::query_as(&format!(
         "{user_select} JOIN group_members gm ON gm.user_id = u.id WHERE gm.group_id = ? ORDER BY u.username"
     ))
