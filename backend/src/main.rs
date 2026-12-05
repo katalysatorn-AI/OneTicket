@@ -8,6 +8,7 @@ mod groups;
 mod images;
 mod monitors;
 mod notes;
+mod notify;
 mod preferences;
 mod search;
 mod smtp;

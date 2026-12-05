@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
-    images, notes, AppState,
+    images, notes, notify, AppState,
 };
 
 pub const PREFIX: &str = "TICK";
@@ -283,7 +283,11 @@ async fn create(
     .bind(req.contact_id)
     .execute(&state.db)
     .await?;
-    Ok(Json(fetch(&state, res.last_insert_rowid()).await?))
+    let id = res.last_insert_rowid();
+    if let Some(a) = req.assignee_id {
+        notify::assigned(&state, id, a, &me);
+    }
+    Ok(Json(fetch(&state, id).await?))
 }
 
 #[derive(Deserialize)]
@@ -338,6 +342,9 @@ async fn create_parent(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    if let Some(a) = req.assignee_id {
+        notify::assigned(&state, new_id, a, &me);
+    }
     Ok(Json(fetch(&state, new_id).await?))
 }
 
@@ -367,7 +374,7 @@ where
 
 async fn update(
     State(state): State<AppState>,
-    _u: CurrentUser,
+    CurrentUser(me): CurrentUser,
     Path(id): Path<String>,
     Json(req): Json<UpdateTicket>,
 ) -> AppResult<Json<Ticket>> {
@@ -427,6 +434,10 @@ async fn update(
     .await?;
     apply_resolve_rules(&mut tx, work).await?;
     tx.commit().await?;
+    // Tell a new assignee (not someone unassigned, or re-saved unchanged).
+    if let Some(a) = assignee.filter(|a| Some(*a) != current.assignee_id) {
+        notify::assigned(&state, id, a, &me);
+    }
     Ok(Json(fetch(&state, id).await?))
 }
 
