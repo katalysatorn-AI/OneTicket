@@ -1,7 +1,12 @@
+# Runs the published image from GHCR. ONETICKET_TAG picks the version:
+# latest (newest release, the default), a release like 0.3 or 0.3.0, or edge
+# (main). Optional extras, chosen with COMPOSE_FILE in .env:
+#   compose.build.yml       build from this checkout instead (development)
+#   compose.autoupdate.yml  pull new images and redeploy by itself
 services:
   oneticket:
-    build: .
-    image: oneticket:latest
+    image: ghcr.io/katalysatorn/oneticket:${ONETICKET_TAG:-latest}
+    pull_policy: always
     container_name: oneticket
     restart: unless-stopped
     env_file: .env
