@@ -20,15 +20,28 @@ pub const STATUSES: &[&str] = &["open", "in_progress", "blocked", "resolved", "c
 /// 42 -> "TICK00042". At least five digits, and always at least one leading
 /// zero: 12345 -> "TICK012345", 123456 -> "TICK0123456".
 pub fn format_id(id: i64) -> String {
-    let width = (id.to_string().len() + 1).max(5);
-    format!("{PREFIX}{id:0width$}")
+    format_prefixed(PREFIX, id)
 }
 
 /// Accepts "TICK00042", "tick42" or "42".
 pub fn parse_id(s: &str) -> Option<i64> {
+    parse_prefixed(PREFIX, s)
+}
+
+/// The ID format shared by tickets and CIs: `prefix` plus at least five
+/// digits, always with at least one leading zero.
+pub fn format_prefixed(prefix: &str, id: i64) -> String {
+    let width = (id.to_string().len() + 1).max(5);
+    format!("{prefix}{id:0width$}")
+}
+
+/// Parses an ID made by `format_prefixed`; the prefix is optional and any case.
+pub fn parse_prefixed(prefix: &str, s: &str) -> Option<i64> {
     let s = s.trim();
-    let digits =
-        if s.len() >= PREFIX.len() && s[..PREFIX.len()].eq_ignore_ascii_case(PREFIX) { &s[PREFIX.len()..] } else { s };
+    let digits = match s.get(..prefix.len()) {
+        Some(p) if p.eq_ignore_ascii_case(prefix) => &s[prefix.len()..],
+        _ => s,
+    };
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -310,7 +323,8 @@ pub struct CreateTicket {
 
 /// The default assignment group, as a SQL expression for INSERTs: the group
 /// set in Settings > Tickets, if it is still an assignment group.
-pub const DEFAULT_GROUP_SQL: &str = "(SELECT g.id FROM ticket_settings s JOIN groups g ON g.id = s.default_assignment_group_id
+pub const DEFAULT_GROUP_SQL: &str =
+    "(SELECT g.id FROM ticket_settings s JOIN groups g ON g.id = s.default_assignment_group_id
      WHERE s.id = 1 AND g.is_assignment = 1)";
 
 /// The assignment group for a new ticket: the one asked for, or, when the
@@ -322,7 +336,9 @@ pub async fn group_for_new(
 ) -> AppResult<Option<i64>> {
     match requested {
         Some(group) => Ok(group),
-        None if assignee.is_none() => Ok(sqlx::query_scalar(&format!("SELECT {DEFAULT_GROUP_SQL}")).fetch_one(db).await?),
+        None if assignee.is_none() => {
+            Ok(sqlx::query_scalar(&format!("SELECT {DEFAULT_GROUP_SQL}")).fetch_one(db).await?)
+        }
         None => Ok(None),
     }
 }

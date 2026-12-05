@@ -12,6 +12,7 @@ import { session } from '../../session'
         <!-- Admin-only pages, set apart from your own settings. -->
         <div class="side-section" role="separator">Administration</div>
         <RouterLink to="/settings/tickets">Tickets</RouterLink>
+        <RouterLink to="/settings/ci-kinds">CI kinds</RouterLink>
         <RouterLink to="/settings/users">Users</RouterLink>
         <RouterLink to="/settings/groups">Groups</RouterLink>
         <RouterLink to="/settings/oidc">OIDC providers</RouterLink>
