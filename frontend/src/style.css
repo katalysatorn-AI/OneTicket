@@ -291,12 +291,17 @@ th button.link.sort { color: inherit; font-weight: inherit; white-space: nowrap;
 /* History: notes are boxed (public ones tinted with the accent), changes are
    lighter lines between them. Each entry's who/when sits on its own line. */
 .notes { display: flex; flex-direction: column; gap: 10px; }
-.notes > li { margin-bottom: 0; padding: 10px 14px; border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 6px; background: var(--card); }
-.notes > li.public { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, var(--card)); }
+/* Internal notes are amber, like a sticky note; public notes (sent to the
+   contact) take the accent colour. Clearly different in both themes. */
+:root { --internal: #d4a017; }
+.notes > li { margin-bottom: 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--internal) 45%, var(--border)); border-left: 5px solid var(--internal); border-radius: 6px; background: color-mix(in srgb, var(--internal) 12%, var(--card)); }
+.notes > li.public { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--card)); }
+.badge.internal { background: color-mix(in srgb, var(--internal) 30%, var(--card)); color: var(--fg); }
+.badge.public { background: var(--accent); color: var(--on-accent); }
 .notes > li.change-row { border: 0; border-left: 2px dashed var(--border); border-radius: 0; background: none; padding: 2px 0 2px 14px; margin-left: 1px; color: var(--muted); font-size: 14px; }
 .notes > li.change-row .change { color: var(--fg); }
 .entry-head { gap: 8px; }
-.notes > li:not(.change-row) .entry-head { padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.notes > li:not(.change-row) .entry-head { padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
 .notes > li.target { box-shadow: 0 0 0 2px var(--accent); }
 
 /* Facts (ticket and CI fields): a faint rule between rows. */
