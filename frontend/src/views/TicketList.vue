@@ -1,7 +1,8 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { api, STATUSES, statusLabel } from '../api'
+import { api, STATUSES, SETTABLE_STATUSES, statusLabel } from '../api'
+import { bulkChanges, bulkSummary } from '../bulk'
 import { priorityLabel } from '../priority'
 import { getPref, setPref } from '../prefs'
 import { onTicketsChanged } from '../live'
@@ -48,6 +49,57 @@ async function loadQueues() {
 
 // The server pages, sorts and filters: only the page shown is loaded.
 let seq = 0
+// --- Bulk edit: select tickets on this page and change them at once ---
+const selected = ref([])
+const allSelected = computed(() => tickets.value.length > 0 && tickets.value.every((t) => selected.value.includes(t.id)))
+function toggleAll() {
+  selected.value = allSelected.value ? [] : tickets.value.map((t) => t.id)
+}
+const bulk = ref({ status: '', priority: '', group: '', assignee: '' })
+const bulkGroups = ref([])
+const bulkUsers = ref([])
+const bulkMembers = ref(null) // ids in the chosen group
+const bulkBusy = ref(false)
+const bulkResult = ref('')
+watch(
+  () => selected.value.length > 0,
+  async (on) => {
+    if (on && !bulkGroups.value.length) {
+      ;[bulkGroups.value, bulkUsers.value] = await Promise.all([api.groups().catch(() => []), api.users().catch(() => [])])
+    }
+  },
+)
+watch(
+  () => bulk.value.group,
+  async (g) => {
+    bulkMembers.value = null
+    if (g && g !== 'none') {
+      const grp = await api.group(Number(g)).catch(() => null)
+      if (bulk.value.group === g) bulkMembers.value = grp ? grp.members.map((m) => m.id) : null
+    }
+    if (bulk.value.assignee && bulk.value.assignee !== 'none' && bulkMembers.value && !bulkMembers.value.includes(Number(bulk.value.assignee))) bulk.value.assignee = ''
+  },
+)
+const bulkAssignees = computed(() => bulkUsers.value.filter((u) => u.is_active && !u.is_service && (!bulkMembers.value || bulkMembers.value.includes(u.id))))
+const bulkReady = computed(() => Object.keys(bulkChanges(bulk.value)).length > 0)
+async function applyBulk() {
+  const changes = bulkChanges(bulk.value)
+  if (!confirm(`Change ${selected.value.length} ticket${selected.value.length === 1 ? '' : 's'}?`)) return
+  bulkBusy.value = true
+  bulkResult.value = ''
+  try {
+    const out = await api.bulkEditTickets(selected.value, changes)
+    bulkResult.value = bulkSummary(out)
+    selected.value = out.filter((o) => o.error).map((o) => o.id)
+    bulk.value = { status: '', priority: '', group: '', assignee: '' }
+  } catch (e) {
+    bulkResult.value = e.message
+  } finally {
+    bulkBusy.value = false
+    load()
+  }
+}
+
 async function load() {
   const mine = ++seq
   const paging = { sort: queueId.value ? queueSort.value : sort.value, limit: limit.value, offset: offset.value }
@@ -66,6 +118,7 @@ async function load() {
     if (mine !== seq) return // a newer load started meanwhile
     tickets.value = r.tickets
     total.value = r.total
+    selected.value = selected.value.filter((id) => r.tickets.some((t) => t.id === id))
     warnings.value = r.warnings
     error.value = ''
     // The list shrank under us (e.g. tickets resolved): show the last page.
@@ -211,10 +264,35 @@ async function create(fields) {
   </div>
 
   <p v-if="error" class="error">{{ error }}</p>
+  <div v-if="selected.length" class="card row bulk-bar">
+    <strong>{{ selected.length }} selected</strong>
+    <select v-model="bulk.status" aria-label="Status">
+      <option value="">Status: unchanged</option>
+      <option v-for="s in SETTABLE_STATUSES" :key="s" :value="s">{{ statusLabel(s) }}</option>
+    </select>
+    <select v-model="bulk.priority" aria-label="Priority">
+      <option value="">Priority: unchanged</option>
+      <option v-for="p in 4" :key="p" :value="String(p)">P{{ p }}</option>
+    </select>
+    <select v-model="bulk.group" aria-label="Assignment group">
+      <option value="">Group: unchanged</option>
+      <option value="none">No group</option>
+      <option v-for="g in bulkGroups.filter((g) => g.is_assignment)" :key="g.id" :value="String(g.id)">{{ g.name }}</option>
+    </select>
+    <select v-model="bulk.assignee" aria-label="Assignee">
+      <option value="">Assignee: unchanged</option>
+      <option value="none">Unassigned</option>
+      <option v-for="u in bulkAssignees" :key="u.id" :value="String(u.id)">{{ u.display_name || u.username }}</option>
+    </select>
+    <button :disabled="!bulkReady || bulkBusy" @click="applyBulk">{{ bulkBusy ? 'Changing…' : 'Apply' }}</button>
+    <button type="button" class="link" @click="selected = []">Clear selection</button>
+  </div>
+  <p v-if="bulkResult" class="small bulk-result" role="status">{{ bulkResult }} <button type="button" class="link small" @click="bulkResult = ''">Dismiss</button></p>
   <div class="table-wrap">
   <table class="tickets">
     <thead>
       <tr>
+        <th class="select-col"><input type="checkbox" :checked="allSelected" :disabled="!tickets.length" aria-label="Select all on this page" @change="toggleAll" /></th>
         <th v-for="c in [['id', 'ID'], ['title', 'Short description'], ['priority', 'Priority'], ['status', 'Status']]" :key="c[0]"
             :aria-sort="sortMark(sortKey, c[0]) === '▲' ? 'ascending' : sortMark(sortKey, c[0]) ? 'descending' : 'none'">
           <button type="button" class="link sort" @click="sortBy(c[0])">{{ c[1] }} {{ sortMark(sortKey, c[0]) }}</button>
@@ -230,7 +308,8 @@ async function create(fields) {
       </tr>
     </thead>
     <tbody>
-      <tr v-for="t in tickets" :key="t.id">
+      <tr v-for="t in tickets" :key="t.id" :class="{ selected: selected.includes(t.id) }">
+        <td class="select-col"><input v-model="selected" type="checkbox" :value="t.id" :aria-label="`Select ${t.id}`" /></td>
         <td><RouterLink :to="`/tickets/${t.id}`" class="mono">{{ t.id }}</RouterLink></td>
         <td>{{ t.title }}</td>
         <td><span :class="['badge', 'prio', `p${t.priority}`]">{{ priorityLabel(t.priority) }}</span></td>
@@ -249,7 +328,7 @@ async function create(fields) {
         </td>
         <td>{{ t.child_count || '' }}</td>
       </tr>
-      <tr v-if="!tickets.length"><td colspan="10" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
+      <tr v-if="!tickets.length"><td colspan="11" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
     </tbody>
   </table>
   </div>
