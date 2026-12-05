@@ -184,7 +184,7 @@ const every = (secs) => (secs % 60 === 0 ? `${secs / 60} min` : `${secs} s`)
       </div>
       <div class="field">
         <span>Configuration Item <span class="hint">what this URL is; its outage tickets get this Configuration Item</span></span>
-        <CiPicker v-model="editing.ciPick" hide-retired />
+        <CiPicker v-model="editing.ciPick" hide-retired allow-create :create-name="editing.name" />
       </div>
       <label class="inline"><input type="checkbox" v-model="editing.enabled" /> Check this URL</label>
       <div class="row between">

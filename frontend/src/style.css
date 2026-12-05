@@ -344,3 +344,6 @@ table.tickets th { background: var(--tint); }
 
 .colour-row { align-items: center; gap: 12px; }
 .colour-row input[type=color] { width: 44px; height: 36px; padding: 2px; flex: none; }
+
+.nowrap { white-space: nowrap; }
+.create-ci { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--tint); }

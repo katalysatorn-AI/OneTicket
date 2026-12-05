@@ -178,7 +178,7 @@ function ago(iso) {
           <td class="small"><span :title="s.state_changed_at">{{ ago(s.state_changed_at) }}</span></td>
           <td class="small">
             <template v-if="linking === s.id">
-              <CiPicker v-model="picked" hide-retired @update:model-value="(c) => c && linkCi(h, s, { ci_id: c.id })" />
+              <CiPicker v-model="picked" hide-retired allow-create :create-name="s.name" @update:model-value="(c) => c && linkCi(h, s, { ci_id: c.id })" />
               <button class="link small" @click="linking = null">Cancel</button>
             </template>
             <template v-else>
