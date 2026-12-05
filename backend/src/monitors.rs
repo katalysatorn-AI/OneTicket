@@ -230,6 +230,7 @@ async fn record(state: &AppState, id: i64, o: &Outcome) -> AppResult<()> {
     else {
         return Ok(());
     };
+    crate::audit::set(&mut tx, crate::audit::Actor::System(&format!("URL check \"{}\"", m.name))).await?;
 
     let failures = if o.ok { 0 } else { m.consecutive_failures + 1 };
     let new_state = if o.ok {
@@ -284,6 +285,7 @@ async fn record(state: &AppState, id: i64, o: &Outcome) -> AppResult<()> {
     .bind(id)
     .execute(&mut *tx)
     .await?;
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     if new_state != m.state {
         state.live.tickets_changed();
