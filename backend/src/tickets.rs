@@ -260,43 +260,187 @@ where
     Ok(())
 }
 
-#[derive(Deserialize)]
-pub struct ListQuery {
-    pub status: Option<String>,
-    /// A ticket ID to list its children, or "none" for top-level tickets only.
-    pub parent: Option<String>,
+/// Paging and sorting, for every list of tickets (`GET /api/tickets`,
+/// queues).
+#[derive(Deserialize, Default)]
+pub struct PageQuery {
+    /// `id` (newest ticket first by default as `-id`), `updated`,
+    /// `priority`, `status` or `title`; `-` in front sorts descending.
+    pub sort: Option<String>,
+    /// Tickets per page, 1 to `MAX_LIMIT` (default `DEFAULT_LIMIT`).
+    #[serde(default, deserialize_with = "number")]
+    pub limit: Option<i64>,
+    /// How many tickets to skip.
+    #[serde(default, deserialize_with = "number")]
+    pub offset: Option<i64>,
 }
 
-async fn list(
-    State(state): State<AppState>,
-    _u: CurrentUser,
-    Query(q): Query<ListQuery>,
-) -> AppResult<Json<Vec<Ticket>>> {
-    let mut sql = format!("{SELECT} WHERE 1=1");
-    let mut parent_id = None;
-    match q.parent.as_deref() {
-        None | Some("") => {}
-        Some("none") => sql.push_str(" AND t.parent_id IS NULL"),
-        Some(p) => {
-            parent_id = Some(parse_id(p).ok_or_else(|| AppError::BadRequest("bad parent id".into()))?);
-            sql.push_str(" AND t.parent_id = ?");
+/// A number from a query string. (Flattened into another struct, serde
+/// hands query values over as strings, so plain `Option<i64>` fails.)
+fn number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum N {
+        Int(i64),
+        Text(String),
+    }
+    match Option::<N>::deserialize(d)? {
+        None => Ok(None),
+        Some(N::Int(i)) => Ok(Some(i)),
+        Some(N::Text(s)) if s.trim().is_empty() => Ok(None),
+        Some(N::Text(s)) => s.trim().parse().map(Some).map_err(|_| serde::de::Error::custom("must be a whole number")),
+    }
+}
+
+pub const DEFAULT_LIMIT: i64 = 50;
+pub const MAX_LIMIT: i64 = 500;
+
+/// One page of tickets.
+#[derive(Serialize)]
+pub struct Page {
+    pub tickets: Vec<Ticket>,
+    /// How many tickets match, on all pages.
+    pub total: i64,
+    pub limit: i64,
+    pub offset: i64,
+    pub sort: String,
+    /// Problems with the `q` query, e.g. an unknown group.
+    pub warnings: Vec<String>,
+}
+
+/// The ORDER BY for a `sort` value; ties go by ticket ID the same way.
+fn order_by(sort: &str) -> AppResult<String> {
+    let (key, dir) = match sort.strip_prefix('-') {
+        Some(k) => (k, "DESC"),
+        None => (sort, "ASC"),
+    };
+    let col = match key {
+        "id" => "t.id",
+        "updated" => "t.updated_at",
+        "priority" => "t.priority",
+        "status" => {
+            "CASE t.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'blocked' THEN 2 \
+             WHEN 'resolved' THEN 3 ELSE 4 END"
+        }
+        "title" => "t.title COLLATE NOCASE",
+        _ => return Err(AppError::BadRequest("sort must be id, updated, priority, status or title, optionally with -".into())),
+    };
+    Ok(format!("{col} {dir}, t.id {dir}"))
+}
+
+/// A value bound into the WHERE clause.
+pub enum Arg {
+    Int(i64),
+    Text(String),
+}
+
+/// One page of the tickets matching `conds` (SQL on `tickets t`, with `?`
+/// for `args`) and, if given, among `ids`.
+pub async fn page(
+    db: &sqlx::SqlitePool,
+    ids: Option<&[i64]>,
+    mut conds: Vec<String>,
+    mut args: Vec<Arg>,
+    pq: &PageQuery,
+    default_sort: &str,
+) -> AppResult<Page> {
+    let limit = pq.limit.unwrap_or(DEFAULT_LIMIT);
+    if !(1..=MAX_LIMIT).contains(&limit) {
+        return Err(AppError::BadRequest(format!("limit must be 1 to {MAX_LIMIT}")));
+    }
+    let offset = pq.offset.unwrap_or(0);
+    if offset < 0 {
+        return Err(AppError::BadRequest("offset can't be negative".into()));
+    }
+    let sort = pq.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or(default_sort).to_string();
+    let order = order_by(&sort)?;
+    if let Some(ids) = ids {
+        conds.push("t.id IN (SELECT value FROM json_each(?))".into());
+        args.push(Arg::Text(serde_json::to_string(ids).unwrap_or_default()));
+    }
+    let wh = if conds.is_empty() { "1=1".to_string() } else { conds.join(" AND ") };
+    let count_sql = format!("SELECT COUNT(*) FROM tickets t WHERE {wh}");
+    let ids_sql = format!("SELECT t.id FROM tickets t WHERE {wh} ORDER BY {order} LIMIT ? OFFSET ?");
+    let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
+    let mut page_ids = sqlx::query_scalar::<_, i64>(&ids_sql);
+    for a in &args {
+        match a {
+            Arg::Int(v) => {
+                count = count.bind(*v);
+                page_ids = page_ids.bind(*v);
+            }
+            Arg::Text(v) => {
+                count = count.bind(v.clone());
+                page_ids = page_ids.bind(v.clone());
+            }
         }
     }
-    if let Some(s) = q.status.as_deref().filter(|s| !s.is_empty()) {
-        check_status(s)?;
-        sql.push_str(" AND t.status = ?");
-    }
-    sql.push_str(" ORDER BY t.id DESC");
+    let total = count.fetch_one(db).await?;
+    let ids = page_ids.bind(limit).bind(offset).fetch_all(db).await?;
+    Ok(Page { tickets: by_ids(db, &ids).await?, total, limit, offset, sort, warnings: Vec::new() })
+}
 
-    let mut query = sqlx::query_as::<_, TicketRow>(&sql);
-    if let Some(p) = parent_id {
-        query = query.bind(p);
+#[derive(Deserialize)]
+pub struct ListQuery {
+    /// One status, or several separated by commas.
+    pub status: Option<String>,
+    /// Priorities 1 to 4, separated by commas.
+    pub priority: Option<String>,
+    /// A ticket ID to list its children, or "none" for top-level tickets only.
+    pub parent: Option<String>,
+    /// Search syntax: filters such as `group:"Service Desk" assigned:me` and
+    /// words, as in global search and queues.
+    pub q: Option<String>,
+    #[serde(flatten)]
+    pub page: PageQuery,
+}
+
+/// GET /api/tickets: one page of tickets, filtered and sorted.
+async fn list(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Query(q): Query<ListQuery>,
+) -> AppResult<Json<Page>> {
+    let mut conds = Vec::new();
+    let mut args = Vec::new();
+    match q.parent.as_deref() {
+        None | Some("") => {}
+        Some("none") => conds.push("t.parent_id IS NULL".into()),
+        Some(p) => {
+            conds.push("t.parent_id = ?".into());
+            args.push(Arg::Int(parse_id(p).ok_or_else(|| AppError::BadRequest("bad parent id".into()))?));
+        }
     }
-    if let Some(s) = q.status.as_deref().filter(|s| !s.is_empty()) {
-        query = query.bind(s);
+    let list = |v: &Option<String>| -> Vec<String> {
+        v.as_deref().unwrap_or("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+    };
+    let statuses = list(&q.status);
+    if !statuses.is_empty() {
+        for s in &statuses {
+            check_status(s)?;
+        }
+        conds.push("t.status IN (SELECT value FROM json_each(?))".into());
+        args.push(Arg::Text(serde_json::to_string(&statuses).unwrap_or_default()));
     }
-    let rows = query.fetch_all(&state.db).await?;
-    Ok(Json(with_contacts(&state.db, rows).await?))
+    let priorities = list(&q.priority)
+        .iter()
+        .map(|p| p.trim_start_matches(['p', 'P']).parse::<i64>().ok().filter(|p| (1..=4).contains(p)))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| AppError::BadRequest("priority must be 1 to 4, separated by commas".into()))?;
+    if !priorities.is_empty() {
+        conds.push("t.priority IN (SELECT value FROM json_each(?))".into());
+        args.push(Arg::Text(serde_json::to_string(&priorities).unwrap_or_default()));
+    }
+    let text = q.q.as_deref().map(str::trim).unwrap_or("");
+    let (ids, warnings) = if text.is_empty() {
+        (None, Vec::new())
+    } else {
+        let (ids, w) = crate::search::ticket_queries(&state, &me, &[text]).await?.remove(0);
+        (Some(ids), w)
+    };
+    let mut page = page(&state.db, ids.as_deref(), conds, args, &q.page, "-id").await?;
+    page.warnings = warnings;
+    Ok(Json(page))
 }
 
 #[derive(Serialize)]
@@ -1255,5 +1399,86 @@ mod ci_link_tests {
         assert_eq!(check_cis(&db, &ids(&["CI00001", "CI00002"]), &[2]).await.unwrap(), vec![1, 2]);
         assert!(check_cis(&db, &ids(&["CI00009"]), &[]).await.is_err());
         assert!(check_cis(&db, &ids(&["TICK00001"]), &[]).await.is_err());
+    }
+}
+
+#[cfg(test)]
+mod paging_tests {
+    use super::*;
+
+    async fn db() -> sqlx::SqlitePool {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        // 7 tickets: titles g..a, priorities cycling 1..4, every other one open.
+        for (i, title) in ["g", "f", "e", "d", "c", "b", "a"].iter().enumerate() {
+            sqlx::query("INSERT INTO tickets (title, priority, status) VALUES (?, ?, ?)")
+                .bind(title)
+                .bind(i as i64 % 4 + 1)
+                .bind(if i % 2 == 0 { "open" } else { "resolved" })
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        db
+    }
+
+    fn pq(sort: &str, limit: i64, offset: i64) -> PageQuery {
+        PageQuery { sort: Some(sort.into()), limit: Some(limit), offset: Some(offset) }
+    }
+
+    fn ids(p: &Page) -> Vec<String> {
+        p.tickets.iter().map(|t| t.id.clone()).collect()
+    }
+
+    #[tokio::test]
+    async fn pages_sort_and_count() {
+        let db = db().await;
+        let p = page(&db, None, vec![], vec![], &pq("-id", 3, 0), "-id").await.unwrap();
+        assert_eq!((p.total, ids(&p)), (7, vec!["TICK00007".into(), "TICK00006".into(), "TICK00005".into()]));
+        let p = page(&db, None, vec![], vec![], &pq("-id", 3, 6), "-id").await.unwrap();
+        assert_eq!(ids(&p), vec!["TICK00001".to_string()]);
+        let p = page(&db, None, vec![], vec![], &pq("title", 2, 0), "-id").await.unwrap();
+        assert_eq!(p.tickets.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        // Priority, ties by ID.
+        let p = page(&db, None, vec![], vec![], &pq("priority", 7, 0), "-id").await.unwrap();
+        assert_eq!(p.tickets.iter().map(|t| t.priority).collect::<Vec<_>>(), [1, 1, 2, 2, 3, 3, 4]);
+        assert_eq!(ids(&p)[..2], ["TICK00001".to_string(), "TICK00005".to_string()]);
+        // Past the end: an empty page, the total still right.
+        let p = page(&db, None, vec![], vec![], &pq("id", 10, 50), "-id").await.unwrap();
+        assert_eq!((p.total, p.tickets.len()), (7, 0));
+    }
+
+    #[tokio::test]
+    async fn filters_by_conditions_and_ids() {
+        let db = db().await;
+        let p = page(&db, Some(&[1, 2, 3, 4]), vec!["t.status = ?".into()], vec![Arg::Text("open".into())], &PageQuery::default(), "id")
+            .await
+            .unwrap();
+        assert_eq!((p.total, ids(&p)), (2, vec!["TICK00001".into(), "TICK00003".into()]));
+        assert_eq!((p.limit, p.offset, p.sort.as_str()), (DEFAULT_LIMIT, 0, "id"));
+    }
+
+    #[tokio::test]
+    async fn rejects_bad_paging() {
+        let db = db().await;
+        for q in [pq("id", 0, 0), pq("id", MAX_LIMIT + 1, 0), pq("id", 10, -1), pq("colour", 10, 0)] {
+            assert!(page(&db, None, vec![], vec![], &q, "-id").await.is_err());
+        }
+    }
+
+    #[test]
+    fn page_query_from_a_query_string() {
+        #[derive(Deserialize)]
+        struct Q {
+            status: Option<String>,
+            #[serde(flatten)]
+            page: PageQuery,
+        }
+        let parse = |qs: &str| Query::<Q>::try_from_uri(&format!("http://x/?{qs}").parse().unwrap()).map(|q| q.0);
+        let q = parse("status=open&limit=25&offset=50&sort=-priority").unwrap();
+        assert_eq!((q.status.as_deref(), q.page.limit, q.page.offset, q.page.sort.as_deref()), (Some("open"), Some(25), Some(50), Some("-priority")));
+        let q = parse("limit=").unwrap();
+        assert_eq!(q.page.limit, None);
+        assert!(parse("limit=ten").is_err());
     }
 }

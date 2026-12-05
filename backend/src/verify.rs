@@ -8,7 +8,7 @@
 //! password, OIDC provider settings) open with SECRET_KEY / secret.key. It
 //! prints how many rows the main tables hold, to compare with the source.
 
-use anyhow::{bail, Context};
+use anyhow::bail;
 
 use crate::{config::Config, crypto::SecretBox};
 

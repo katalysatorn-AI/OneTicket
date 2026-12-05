@@ -270,3 +270,10 @@ td.forget { text-align: right; }
 .priority-matrix th, .priority-matrix td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); }
 .priority-matrix thead th { font-size: 13px; color: var(--muted); font-weight: 500; }
 .ticket-priority { gap: 12px; flex-wrap: wrap; }
+/* Ticket list: paging and sortable headers. */
+.grow { flex: 1; }
+.pager { gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.pager button { padding: 4px 10px; background: var(--card); color: var(--fg); border: 1px solid var(--border); }
+.pager button:disabled { opacity: .45; cursor: default; }
+.pager select { padding: 4px 8px; }
+th button.link.sort { color: inherit; font-weight: inherit; white-space: nowrap; }
