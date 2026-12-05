@@ -45,6 +45,7 @@ Releases are git tags `vX.Y.Z`; pushing one publishes `X.Y.Z`, `X.Y` and `latest
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | – | Initial admin, first start only |
 | `COOKIE_SECURE` | `true` | Keep `true` behind HTTPS; `false` only for plain-HTTP local testing, otherwise the browser won't send the session cookie |
 | `SESSION_DAYS` | `30` | Login session lifetime |
+| `ONETICKET_TITLE` | – | This instance's title, shown in the browser tab and the top-left, e.g. `OneTicket (non-prod)`. Overrides the title in *Settings › Personalisation* and locks it there, so an environment keeps its own title even if its database is copied from another |
 | `SECRET_KEY` | generated | Base64 of 32 random bytes (`openssl rand -base64 32`) that encrypts stored secrets such as the SMTP password. If unset, one is generated into `secret.key` in the data dir |
 | `RUST_LOG` | `info` | Log level |
 | `ONETICKET_TAG` | `latest` | Image tag to run, see [Image tags](#image-tags) |
