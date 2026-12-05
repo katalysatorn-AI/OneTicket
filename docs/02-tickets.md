@@ -51,6 +51,12 @@ When other people have the same ticket open, a line above the ticket shows each 
 
 This is kept in memory only, never in the database. After a restart it fills back in within 15 seconds.
 
+## Bulk edit
+
+Tick tickets in the ticket list or a queue (or the whole page) to open the **bulk bar**. It sets any of status, priority, assignment group (or none) and assignee (or unassigned); the assignee list follows the chosen group. **Apply** asks first.
+
+Each ticket changes on its own, exactly as a single edit would, with the same checks, history, cascades, notifications and SLA triggers. A ticket that can't change (closed, assignee not in its group, priority set by the matrix) doesn't stop the others: the result says how many changed and why the rest didn't, and those stay selected. Global search results have no checkboxes; search in the ticket list's filter box instead.
+
 ## Queues
 
 A **queue** is a saved filter: a name and a ticket query. Queues are listed beside the ticket list, under *All tickets*, each with how many tickets it holds now. Picking one shows its tickets, and they update live.
