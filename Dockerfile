@@ -26,7 +26,8 @@ WORKDIR /app
 COPY --from=backend /app/target/release/oneticket /app/oneticket
 COPY --from=frontend /app/dist /app/static
 USER oneticket
-ENV PORT=8470 DB_PATH=/data/oneticket.db STATIC_DIR=/app/static
-EXPOSE 8470
+ENV PORT=8470 PORTAL_PORT=8480 DB_PATH=/data/oneticket.db STATIC_DIR=/app/static
+# 8470: the app; 8480: the service portal.
+EXPOSE 8470 8480
 HEALTHCHECK --interval=30s --timeout=3s CMD curl -fsS http://localhost:${PORT}/api/health || exit 1
 CMD ["/app/oneticket"]

@@ -12,10 +12,14 @@ services:
     env_file: .env
     environment:
       PORT: 8470
+      # The service portal, on its own port. PORTAL_PORT=off in .env turns it off.
+      PORTAL_PORT: ${PORTAL_PORT:-8480}
       DB_PATH: /data/oneticket.db
     ports:
-      # Host port is configurable; point the reverse proxy at it.
+      # Host ports are configurable; point the reverse proxy at them.
       - "${ONETICKET_PORT:-8470}:8470"
+      # The service portal (its own site in the reverse proxy).
+      - "${ONETICKET_PORTAL_PORT:-8480}:8480"
     volumes:
       # Where the SQLite database lives on the host. Set ONETICKET_DATA_DIR in .env.
       - "${ONETICKET_DATA_DIR:-./data}:/data"

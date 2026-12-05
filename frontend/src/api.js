@@ -1,6 +1,6 @@
 // Thin wrapper over fetch for the OneTicket API. The session lives in an
 // HttpOnly cookie, so there's no token handling here.
-async function request(method, path, body) {
+export async function request(method, path, body) {
   const res = await fetch(`/api${path}`, {
     method,
     credentials: 'same-origin',
@@ -76,6 +76,14 @@ export const api = {
   savePriority: (settings) => request('PUT', '/priority', settings),
   // { warn_percent, targets: [{ priority, response_minutes, resolve_minutes }] }
   sla: () => request('GET', '/sla'),
+  // Service portal forms (admin). A form: { name, description, category, title_template,
+  // description_template, note_template, assignment_group_id, impact, degradation, enabled,
+  // position, group_ids, ci_ids, variables: [{ key, label, kind, required, options, help }] }
+  portalForms: () => request('GET', '/portal-forms'),
+  portalInfo: () => request('GET', '/portal-forms/info'),
+  createPortalForm: (f) => request('POST', '/portal-forms', f),
+  updatePortalForm: (id, f) => request('PUT', `/portal-forms/${id}`, f),
+  deletePortalForm: (id) => request('DELETE', `/portal-forms/${id}`),
   saveSla: (settings) => request('PUT', '/sla', settings),
   updateTicketSettings: (s) => request('PUT', '/ticket-settings', s),
   // Queues: saved ticket queries, shared with users and groups.
