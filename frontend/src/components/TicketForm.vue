@@ -20,7 +20,13 @@ const description = ref('')
 const contacts = ref([...props.contacts])
 const group = ref('')
 const groups = ref([])
-onMounted(async () => (groups.value = (await api.groups().catch(() => [])).filter((g) => g.is_assignment)))
+onMounted(async () => {
+  const [all, settings] = await Promise.all([api.groups().catch(() => []), api.ticketSettings().catch(() => ({}))])
+  groups.value = all.filter((g) => g.is_assignment)
+  // Start with the default assignment group selected (Settings > Tickets).
+  const d = settings.default_assignment_group_id
+  if (!group.value && groups.value.some((g) => g.id === d)) group.value = d
+})
 
 function submit() {
   emit('submit', {
