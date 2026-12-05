@@ -154,6 +154,20 @@ cd frontend && npm run build                  # production build into dist/
 If `cargo` is not available, a full `docker compose build` is the check that
 the backend and frontend compile. `GET /api/health` returns `ok`.
 
+### Tests
+
+- `scripts/check.sh` runs everything quietly: backend `cargo test`, frontend
+  `npm test` (vitest, `frontend/src/__tests__/`) and the frontend build. It
+  prints one line per step and only the details of failures, and uses Docker
+  when cargo or npm can't build here. Run it before every commit and PR.
+- The pre-push hook in `.githooks/` runs it on every push that changes more
+  than docs. Turn it on once per clone: `git config core.hooksPath .githooks`.
+- `.github/workflows/tests.yml` runs the same steps on every pull request and
+  on `main`.
+- New behaviour gets tests in the same PR: Rust unit tests next to the code
+  (`#[cfg(test)]`, with an in-memory migrated database where SQL is
+  involved), frontend tests for logic in `src/*.js`.
+
 The production container (`oneticket`, port **8470**) serves the real
 database. Treat that data as live:
 
