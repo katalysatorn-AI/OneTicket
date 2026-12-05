@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { portalApi } from './api'
 import { STATUS_LABELS } from './forms'
 import { renderMarkdown } from '../markdown'
+import { fileSize } from '../attachments'
 
 // A contact's view of their ticket, through a single-use emailed link
 // (backend contact_access.rs). No sign-in: the link is swapped for a short
@@ -76,6 +77,12 @@ async function leave() {
             <span class="muted">{{ new Date(n.created_at).toLocaleString() }}</span>
           </div>
           <div class="markdown note-body" v-html="renderMarkdown(n.body)" />
+          <ul v-if="n.files?.length" class="attachments">
+            <li v-for="f in n.files" :key="f.id">
+              <a :href="portalApi.contactFileUrl(f.id)" download>📎 {{ f.filename }}</a>
+              <span class="muted small">{{ fileSize(f.size) }}</span>
+            </li>
+          </ul>
         </li>
         <li v-if="!ticket.notes.length" class="muted">No updates yet.</li>
       </ul>

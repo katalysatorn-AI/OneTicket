@@ -1,7 +1,9 @@
 //! Notes on a ticket. Internal notes are for resolvers only. Public notes are
-//! also emailed to the ticket's contacts (the affected users / callers), in
-//! one email to all of them, wrapped in the greeting and signature admins set
-//! in Settings.
+//! also emailed to the ticket's contacts (the affected users / callers),
+//! wrapped in the greeting and signature admins set in Settings. With
+//! `PORTAL_PUBLIC_URL` set, each contact gets their own email with a
+//! single-use access link (contact_access.rs) to see the ticket and reply;
+//! otherwise one email goes to all of them. The note's files are attached.
 //!
 //! Note bodies are markdown. Emails carry the markdown as the plain-text part
 //! and a rendered, sanitised copy as the HTML part, with any pasted images
@@ -81,15 +83,24 @@ pub struct NewNote {
     pub body: String,
     #[serde(default)]
     pub is_public: bool,
+    /// Files the author uploaded to the ticket without a note, to put on
+    /// this note (and its email).
+    #[serde(default)]
+    pub attachment_ids: Vec<i64>,
 }
 
-/// Who a public note on this ticket goes to (one email, everyone in To),
-/// and its subject line. Err holds the reason it can't be sent, which is
+/// The most file data one email carries; files past it are left out and
+/// named on the note.
+const EMAIL_FILES_MAX: usize = 20 * 1024 * 1024;
+
+/// Who a public note on this ticket goes to, and its subject line. Err holds the reason it can't be sent, which is
 /// recorded on the note.
 struct Recipients {
     /// For `{name}` in the greeting: "Ann", "Ann and Bob", "Ann, Bob and Cy".
     names: String,
     mailboxes: Vec<Mailbox>,
+    /// Each contact emailed: (contact id, name, mailbox).
+    contacts: Vec<(i64, String, Mailbox)>,
     subject: String,
     /// Contacts left out (no or a bad address), recorded on the note.
     left_out: Option<String>,
@@ -114,8 +125,8 @@ pub fn join_names(names: &[String]) -> String {
 async fn recipients(state: &AppState, ticket_id: i64) -> AppResult<Result<Recipients, (Option<String>, String)>> {
     let title: String =
         sqlx::query_scalar("SELECT title FROM tickets WHERE id = ?").bind(ticket_id).fetch_one(&state.db).await?;
-    let contacts: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT c.name, c.email FROM ticket_contacts tc JOIN contacts c ON c.id = tc.contact_id
+    let contacts: Vec<(i64, String, Option<String>)> = sqlx::query_as(
+        "SELECT c.id, c.name, c.email FROM ticket_contacts tc JOIN contacts c ON c.id = tc.contact_id
          WHERE tc.ticket_id = ? ORDER BY tc.position, c.id",
     )
     .bind(ticket_id)
@@ -124,13 +135,15 @@ async fn recipients(state: &AppState, ticket_id: i64) -> AppResult<Result<Recipi
     if contacts.is_empty() {
         return Ok(Err((None, "the ticket has no contact".into())));
     }
-    let (mut names, mut mailboxes, mut problems) = (Vec::new(), Vec::new(), Vec::new());
-    for (name, email) in contacts {
+    let (mut names, mut mailboxes, mut problems, mut each) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (cid, name, email) in contacts {
         match email.as_deref().map(|e| (e, e.parse::<lettre::Address>())) {
             None => problems.push(format!("{name} has no email address")),
             Some((e, Err(_))) => problems.push(format!("'{e}' is not a valid email address")),
             Some((_, Ok(addr))) => {
-                mailboxes.push(Mailbox::new(Some(name.clone()), addr));
+                let mailbox = Mailbox::new(Some(name.clone()), addr);
+                each.push((cid, name.clone(), mailbox.clone()));
+                mailboxes.push(mailbox);
                 names.push(name);
             }
         }
@@ -142,6 +155,7 @@ async fn recipients(state: &AppState, ticket_id: i64) -> AppResult<Result<Recipi
     let r = Recipients {
         names: join_names(&names),
         mailboxes,
+        contacts: each,
         subject: format!("Update on {}: {}", format_id(ticket_id), title),
         left_out,
     };
@@ -193,6 +207,7 @@ pub async fn create(
         .bind(tid)
         .execute(&mut *tx)
         .await?;
+    crate::attachments::claim(&mut tx, tid, note_id, me.id, &req.attachment_ids).await?;
     tx.commit().await?;
     let mentions = crate::watchers::mentioned_users(&state.db, body).await?;
     crate::watchers::notify_note(&state, tid, &me, body, mentions);
@@ -208,25 +223,72 @@ pub async fn create(
 /// Sends a public note and records the outcome on it.
 async fn deliver(state: AppState, note_id: i64, ticket_id: i64, r: Recipients, body: String) {
     // Kept on the note after a successful send, so the UI shows who missed out.
-    let left_out = r.left_out.clone();
+    let mut remarks: Vec<String> = r.left_out.iter().cloned().collect();
     let outcome = async {
         let s = load_settings(&state.db).await.map_err(|e| anyhow::anyhow!("{e}"))?;
-        let greeting = s.greeting.replace("{name}", &r.names);
         let (html_body, tokens) = markdown_html(&body);
-        let inline = inline_images(&state.db, tokens).await?;
-        let email = smtp::Email {
-            to: r.mailboxes,
-            subject: r.subject,
-            body: plain_email(&greeting, &body, &s.signature, ticket_id),
-            html: Some(html_email(&greeting, &html_body, &s.signature, ticket_id)),
-            inline,
+        let (files, too_big) = crate::attachments::for_email(&state.db, note_id, EMAIL_FILES_MAX)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        if !too_big.is_empty() {
+            remarks.push(format!("too large to attach: {}", too_big.join(", ")));
+        }
+        let email = |to: Vec<Mailbox>, names: &str, link: Option<&str>| -> anyhow::Result<smtp::Email> {
+            let greeting = s.greeting.replace("{name}", names);
+            Ok(smtp::Email {
+                to,
+                subject: r.subject.clone(),
+                body: plain_email(&greeting, &body, &s.signature, ticket_id, link),
+                html: Some(html_email(&greeting, &html_body, &s.signature, ticket_id, link)),
+                inline: Vec::new(),
+                files: Vec::new(),
+            })
         };
-        smtp::send(&state, email).await
+        let Some(portal) = state.config.portal_public_url.clone() else {
+            // No service portal to link to: one email, everyone in To.
+            let mut e = email(r.mailboxes.clone(), &r.names, None)?;
+            e.inline = inline_images(&state.db, tokens).await?;
+            e.files = files;
+            return smtp::send(&state, e).await;
+        };
+        // One email per contact, each with its own access link.
+        let mut failed = Vec::new();
+        for (cid, name, mailbox) in &r.contacts {
+            let sent = async {
+                let (token, _) = crate::contact_access::create_link(&state.db, ticket_id, *cid, None)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+                let mut e = email(vec![mailbox.clone()], name, Some(&crate::contact_access::link(&portal, &token)))?;
+                e.inline = inline_images(&state.db, tokens.clone()).await?;
+                e.files = files.iter().map(|f| smtp::FileAttachment { filename: f.filename.clone(), content_type: f.content_type.clone(), data: f.data.clone() }).collect();
+                let res = smtp::send(&state, e).await;
+                if res.is_err() {
+                    // An unsent link is no use to anyone.
+                    let _ = sqlx::query("DELETE FROM contact_links WHERE token_hash = ?")
+                        .bind(crate::auth::session::token_hash(&token))
+                        .execute(&state.db)
+                        .await;
+                }
+                res
+            }
+            .await;
+            if let Err(e) = sent {
+                failed.push(format!("{}: {}", mailbox.email, smtp::error_chain(&e)));
+            }
+        }
+        match failed.len() {
+            0 => Ok(()),
+            n if n == r.contacts.len() => Err(anyhow::anyhow!(failed.join("; "))),
+            _ => {
+                remarks.push(format!("not sent to {}", failed.join("; ")));
+                Ok(())
+            }
+        }
     }
     .await;
 
     let (status, error) = match outcome {
-        Ok(()) => ("sent", left_out),
+        Ok(()) => ("sent", (!remarks.is_empty()).then(|| remarks.join("; "))),
         Err(e) => {
             let reason = smtp::error_chain(&e);
             tracing::warn!(note_id, "public note email failed: {reason}");
@@ -276,8 +338,17 @@ pub(crate) async fn inline_images(
     Ok(inline)
 }
 
-fn plain_email(greeting: &str, body: &str, signature: &str, ticket_id: i64) -> String {
-    format!("{greeting}\n\n{body}\n\n{signature}\n\n--\nReference: {}\n", format_id(ticket_id))
+/// What the email says about the access link, if it has one.
+fn link_text(link: &str) -> String {
+    format!(
+        "To see this ticket and reply, open {link} (it works once, within {} days).",
+        crate::contact_access::LINK_DAYS
+    )
+}
+
+fn plain_email(greeting: &str, body: &str, signature: &str, ticket_id: i64, link: Option<&str>) -> String {
+    let link = link.map(|l| format!("{}\n\n", link_text(l))).unwrap_or_default();
+    format!("{greeting}\n\n{body}\n\n{link}{signature}\n\n--\nReference: {}\n", format_id(ticket_id))
 }
 
 /// Escapes text for HTML element content and attribute values.
@@ -342,13 +413,23 @@ pub(crate) fn markdown_html(markdown: &str) -> (String, Vec<String>) {
 }
 
 /// `body` is HTML, already sanitised by `markdown_html`.
-fn html_email(greeting: &str, body: &str, signature: &str, ticket_id: i64) -> String {
+fn html_email(greeting: &str, body: &str, signature: &str, ticket_id: i64, link: Option<&str>) -> String {
+    let link = link
+        .map(|l| {
+            format!(
+                r#"<p style="margin-top:20px"><a href="{href}" style="display:inline-block;padding:8px 14px;background:#2563eb;color:#ffffff;border-radius:6px;text-decoration:none">See this ticket and reply</a><br><span style="font-size:13px;color:#6b7280">The link works once, within {days} days.</span></p>"#,
+                href = escape_html(l),
+                days = crate::contact_access::LINK_DAYS,
+            )
+        })
+        .unwrap_or_default();
     format!(
         r#"<!doctype html>
 <html><head><style>img{{max-width:100%;height:auto}} pre{{white-space:pre-wrap}} table{{border-collapse:collapse}} th,td{{border:1px solid #e3e6eb;padding:4px 8px}}</style></head><body style="margin:0;padding:24px;background:#f6f7f9;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:15px;line-height:1.5;color:#1d2330">
 <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e3e6eb;border-radius:8px;padding:28px">
 {greeting}
 {body}
+{link}
 <div style="margin-top:24px;color:#4b5563">{signature}</div>
 </div>
 <p style="max-width:600px;margin:12px auto 0;font-size:12px;color:#6b7280;text-align:center">Reference: {id}</p>
@@ -356,6 +437,7 @@ fn html_email(greeting: &str, body: &str, signature: &str, ticket_id: i64) -> St
 "#,
         greeting = paragraphs(greeting),
         body = body,
+        link = link,
         signature = escape_html(signature.trim()).replace('\n', "<br>\n"),
         id = format_id(ticket_id),
     )
@@ -424,7 +506,7 @@ mod tests {
     #[test]
     fn html_email_wraps_greeting_body_and_signature() {
         let (body, _) = markdown_html("Fixed.");
-        let html = html_email("Hello <Ann>,", &body, "Bye", 7);
+        let html = html_email("Hello <Ann>,", &body, "Bye", 7, None);
         assert!(html.contains("Hello &lt;Ann&gt;,"));
         assert!(html.contains("<p>Fixed.</p>"));
         assert!(html.contains("Reference: TICK00007"));
@@ -463,8 +545,19 @@ mod tests {
     #[test]
     fn plain_email_has_greeting_body_and_signature() {
         assert_eq!(
-            plain_email("Hi Ann,", "Fixed.", "Cheers", 3),
+            plain_email("Hi Ann,", "Fixed.", "Cheers", 3, None),
             "Hi Ann,\n\nFixed.\n\nCheers\n\n--\nReference: TICK00003\n"
         );
+    }
+
+    #[test]
+    fn access_link_is_in_both_parts() {
+        let link = "https://portal.example/c/abc";
+        let plain = plain_email("Hi Ann,", "Fixed.", "Cheers", 3, Some(link));
+        assert!(plain.contains("open https://portal.example/c/abc (it works once, within 7 days)."));
+        assert!(plain.find(link).unwrap() < plain.find("Cheers").unwrap());
+        let html = html_email("Hi Ann,", "<p>Fixed.</p>", "Cheers", 3, Some("https://p/c/a\"x"));
+        assert!(html.contains(r#"href="https://p/c/a&quot;x""#));
+        assert!(!html_email("Hi", "b", "s", 3, None).contains("See this ticket"));
     }
 }

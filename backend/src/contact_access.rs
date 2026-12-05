@@ -124,6 +124,7 @@ async fn send_link(
         body,
         html: Some(html),
         inline: vec![],
+        files: Vec::new(),
     };
     if let Err(e) = crate::smtp::send(&state, email).await {
         // The unsent link is useless; don't leave it redeemable.
@@ -219,10 +220,13 @@ async fn redeem_handler(State(state): State<AppState>, jar: CookieJar, Json(req)
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct PublicNote {
+    pub id: i64,
     pub author: Option<String>,
     pub body: String,
     pub from_contact: bool,
     pub created_at: String,
+    #[sqlx(skip)]
+    pub files: Vec<crate::attachments::FileRef>,
 }
 
 #[derive(Serialize)]
@@ -238,8 +242,8 @@ pub struct ContactTicket {
 async fn load_ticket(state: &AppState, ticket: i64, contact: String) -> AppResult<ContactTicket> {
     let (title, status, created_at): (String, String, String) =
         sqlx::query_as("SELECT title, status, created_at FROM tickets WHERE id = ?").bind(ticket).fetch_one(&state.db).await?;
-    let notes = sqlx::query_as(
-        "SELECT COALESCE(NULLIF(u.display_name, ''), u.username, n.author_label) AS author, n.body,
+    let mut notes: Vec<PublicNote> = sqlx::query_as(
+        "SELECT n.id, COALESCE(NULLIF(u.display_name, ''), u.username, n.author_label) AS author, n.body,
                 n.contact_id IS NOT NULL AS from_contact, n.created_at
          FROM ticket_notes n LEFT JOIN users u ON u.id = n.author_id
          WHERE n.ticket_id = ? AND n.is_public ORDER BY n.id",
@@ -247,6 +251,10 @@ async fn load_ticket(state: &AppState, ticket: i64, contact: String) -> AppResul
     .bind(ticket)
     .fetch_all(&state.db)
     .await?;
+    let mut files = crate::attachments::public_by_note(&state.db, ticket).await?;
+    for n in &mut notes {
+        n.files = files.remove(&n.id).unwrap_or_default();
+    }
     Ok(ContactTicket { id: tickets::format_id(ticket), title, status, created_at, contact, notes })
 }
 
@@ -277,6 +285,13 @@ pub async fn add_reply(db: &sqlx::SqlitePool, ticket: i64, contact: i64, name: &
     sqlx::query("UPDATE tickets SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(ticket).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// GET /api/portal/contact/files/{file}: a file on a public note of the
+/// session's ticket.
+async fn download(State(state): State<AppState>, jar: CookieJar, Path(file): Path<i64>) -> AppResult<axum::response::Response> {
+    let (ticket, _, _) = current(&state, &jar).await?;
+    crate::attachments::public_download(&state.db, ticket, file).await
 }
 
 /// POST /api/portal/contact/notes {body}
@@ -314,6 +329,7 @@ pub fn portal_router() -> Router<AppState> {
         .route("/ticket", get(ticket))
         .route("/notes", post(reply))
         .route("/logout", post(logout))
+        .route("/files/{file}", get(download))
 }
 
 #[cfg(test)]

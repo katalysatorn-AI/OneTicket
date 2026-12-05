@@ -14,7 +14,9 @@
 use std::collections::HashMap;
 
 use axum::{
-    extract::{Path, Query, State},
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{header, HeaderMap},
     routing::{get, post},
     Json, Router,
 };
@@ -382,9 +384,9 @@ pub struct Info {
     pub port: Option<u16>,
 }
 
-/// GET /api/portal-forms/info (admin): where the portal is, for a link.
-async fn info(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> AppResult<Json<Info>> {
-    require_admin(&me)?;
+/// GET /api/portal-forms/info: where the portal is, for a link (admins) and
+/// to say whether public note emails carry access links (any staff user).
+async fn info(State(state): State<AppState>, _u: CurrentUser) -> AppResult<Json<Info>> {
     Ok(Json(Info { url: state.config.portal_public_url.clone(), port: state.config.portal_port }))
 }
 
@@ -656,11 +658,13 @@ async fn mine(
 
 #[derive(Serialize)]
 pub struct PortalNote {
+    pub id: i64,
     pub author: Option<String>,
     pub body: String,
     pub created_at: String,
     /// Written by this user.
     pub mine: bool,
+    pub files: Vec<crate::attachments::FileRef>,
 }
 
 #[derive(Serialize)]
@@ -704,8 +708,8 @@ async fn one(State(state): State<AppState>, CurrentUser(me): CurrentUser, Path(i
     .bind(id)
     .fetch_one(&state.db)
     .await?;
-    let notes: Vec<(Option<String>, String, String, bool)> = sqlx::query_as(
-        "SELECT COALESCE(NULLIF(u.display_name, ''), u.username, n.author_label), n.body, n.created_at, n.author_id IS ?
+    let notes: Vec<(i64, Option<String>, String, String, bool)> = sqlx::query_as(
+        "SELECT n.id, COALESCE(NULLIF(u.display_name, ''), u.username, n.author_label), n.body, n.created_at, n.author_id IS ?
          FROM ticket_notes n LEFT JOIN users u ON u.id = n.author_id
          WHERE n.ticket_id = ? AND n.is_public ORDER BY n.id",
     )
@@ -713,6 +717,7 @@ async fn one(State(state): State<AppState>, CurrentUser(me): CurrentUser, Path(i
     .bind(id)
     .fetch_all(&state.db)
     .await?;
+    let mut files = crate::attachments::public_by_note(&state.db, id).await?;
     Ok(Json(PortalTicket {
         id: format_id(id),
         title,
@@ -723,17 +728,31 @@ async fn one(State(state): State<AppState>, CurrentUser(me): CurrentUser, Path(i
         updated_at,
         resolved_at,
         due_at,
-        notes: notes.into_iter().map(|(author, body, created_at, mine)| PortalNote { author, body, created_at, mine }).collect(),
+        notes: notes
+            .into_iter()
+            .map(|(nid, author, body, created_at, mine)| PortalNote {
+                id: nid,
+                author,
+                body,
+                created_at,
+                mine,
+                files: files.remove(&nid).unwrap_or_default(),
+            })
+            .collect(),
     }))
 }
 
 #[derive(Deserialize)]
 pub struct Reply {
     pub body: String,
+    /// Files this user uploaded to the ticket for the reply.
+    #[serde(default)]
+    pub attachment_ids: Vec<i64>,
 }
 
 /// POST /api/portal/tickets/{id}/notes: a reply from the requester. It is a
-/// public note (staff and the portal see it), not emailed.
+/// public note (staff and the portal see it), not emailed. Its files are
+/// uploaded first (`upload`) and named in `attachment_ids`.
 async fn reply(
     State(state): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -750,17 +769,54 @@ async fn reply(
         return Err(AppError::BadRequest("the reply is too long".into()));
     }
     let mut tx = state.db.begin().await?;
-    sqlx::query("INSERT INTO ticket_notes (ticket_id, author_id, body, is_public, email_status, email_error) VALUES (?, ?, ?, 1, 'skipped', 'written on the service portal')")
+    let note = sqlx::query("INSERT INTO ticket_notes (ticket_id, author_id, body, is_public, email_status, email_error) VALUES (?, ?, ?, 1, 'skipped', 'written on the service portal')")
         .bind(tid)
         .bind(me.id)
         .bind(body)
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .last_insert_rowid();
+    crate::attachments::claim(&mut tx, tid, note, me.id, &req.attachment_ids).await?;
     sqlx::query("UPDATE tickets SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(tid).execute(&mut *tx).await?;
     tx.commit().await?;
     crate::watchers::notify_note(&state, tid, &me, body, vec![]);
     state.live.tickets_changed();
     one(State(state), CurrentUser(me), Path(id)).await
+}
+
+#[derive(Deserialize)]
+pub struct UploadQuery {
+    pub name: String,
+}
+
+/// POST /api/portal/tickets/{id}/files?name=…, raw body: a file for the
+/// reply about to be sent. Until the reply claims it, only staff see it.
+async fn upload(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<String>,
+    Query(q): Query<UploadQuery>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> AppResult<Json<crate::attachments::FileRef>> {
+    let tid = my_ticket_id(&state, &me, &id).await?;
+    tickets::ensure_not_closed(&state.db, tid).await?;
+    crate::attachments::check_size(&state.db, body.len()).await?;
+    let ct = crate::attachments::clean_type(headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()));
+    let aid = crate::attachments::store(&state.db, tid, None, &q.name, &ct, &body, me.id).await?;
+    let a = crate::attachments::one(&state.db, aid).await?;
+    Ok(Json(crate::attachments::FileRef { id: a.id, filename: a.filename, size: a.size }))
+}
+
+/// GET /api/portal/tickets/{id}/files/{file}: a file on one of the
+/// ticket's public notes.
+async fn download(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, file)): Path<(String, i64)>,
+) -> AppResult<axum::response::Response> {
+    let tid = my_ticket_id(&state, &me, &id).await?;
+    crate::attachments::public_download(&state.db, tid, file).await
 }
 
 #[derive(Deserialize)]
@@ -809,6 +865,11 @@ pub fn router() -> Router<AppState> {
         .route("/tickets", get(mine).post(raise))
         .route("/tickets/{id}", get(one))
         .route("/tickets/{id}/notes", post(reply))
+        .route(
+            "/tickets/{id}/files",
+            post(upload).layer(DefaultBodyLimit::max((crate::attachments::HARD_MAX_MB * 1024 * 1024) as usize)),
+        )
+        .route("/tickets/{id}/files/{file}", get(download))
         .route("/users", get(users))
         .route("/cis", get(find_cis))
         // Contacts with an emailed link; no sign-in (contact_access.rs).
