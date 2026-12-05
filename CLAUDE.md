@@ -21,6 +21,10 @@ until the user says "stop caveman" or "normal mode". It shortens chat
 replies only. Code, comments, commits, PRs, README and memory files stay in
 normal prose, as the skill's "When to break the rules" says.
 
+When you finish a piece of work, end your reply with the next open item from
+`TODO.md` as its last line (e.g. `Next TODO: Notifications`), or say the
+list is empty.
+
 ## Product
 
 OneTicket is a simple ticketing system built around **cascading tickets**.
