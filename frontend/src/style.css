@@ -65,6 +65,13 @@ table.tickets { width: 100%; border-collapse: collapse; background: var(--card);
 .badge.blocked { background: #fde0dc; color: #9b2c1f; }
 .badge.resolved { background: #d9f5e3; color: #17663a; }
 .badge.closed { background: #e5e7eb; color: #4b5563; }
+.badge.ci-active { background: #d9f5e3; color: #17663a; }
+.badge.ci-maintenance { background: #fff1cc; color: #8a5a00; }
+.badge.ci-retired { background: #e5e7eb; color: #4b5563; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+dl.facts dt { color: var(--muted); }
+dl.facts dd { margin: 0; }
+input.attr-key { max-width: 14em; }
 .who a { color: var(--fg); }
 .who a.router-link-active { color: var(--accent); }
 .settings { display: grid; grid-template-columns: 180px 1fr; gap: 24px; align-items: start; }

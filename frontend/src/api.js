@@ -67,6 +67,19 @@ export const api = {
   unlinkIdentity: (id, identityId) => request('DELETE', `/users/${id}/identities/${identityId}`),
   accountSettings: () => request('GET', '/account-settings'),
   updateAccountSettings: (s) => request('PUT', '/account-settings', s),
+  // Configuration items (CIs). params: { q, kind_id, status, owner_group_id, parent }
+  cis: (params = {}) => {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString()
+    return request('GET', `/cis${qs ? `?${qs}` : ''}`)
+  },
+  ci: (id) => request('GET', `/cis/${id}`),
+  createCi: (c) => request('POST', '/cis', c),
+  updateCi: (id, c) => request('PUT', `/cis/${id}`, c),
+  deleteCi: (id) => request('DELETE', `/cis/${id}`),
+  ciKinds: () => request('GET', '/ci-kinds'),
+  createCiKind: (name) => request('POST', '/ci-kinds', { name }),
+  renameCiKind: (id, name) => request('PUT', `/ci-kinds/${id}`, { name }),
+  deleteCiKind: (id) => request('DELETE', `/ci-kinds/${id}`),
   groups: () => request('GET', '/groups'),
   group: (id) => request('GET', `/groups/${id}`),
   createGroup: (g) => request('POST', '/groups', g),

@@ -5,6 +5,8 @@ import Login from './views/Login.vue'
 import TicketList from './views/TicketList.vue'
 import TicketDetail from './views/TicketDetail.vue'
 import Contacts from './views/Contacts.vue'
+import Cis from './views/Cis.vue'
+import CiDetail from './views/CiDetail.vue'
 import Search from './views/Search.vue'
 import Settings from './views/settings/Settings.vue'
 import Profile from './views/settings/Profile.vue'
@@ -19,6 +21,7 @@ import Smtp from './views/settings/Smtp.vue'
 import NoteEmail from './views/settings/NoteEmail.vue'
 import TicketSettings from './views/settings/Tickets.vue'
 import Monitors from './views/settings/Monitors.vue'
+import CiKinds from './views/settings/CiKinds.vue'
 import { session, loadSession } from './session'
 import { startTheme } from './theme'
 import './style.css'
@@ -31,6 +34,8 @@ const router = createRouter({
     { path: '/tickets', component: TicketList },
     { path: '/tickets/:id', component: TicketDetail, props: true },
     { path: '/contacts', component: Contacts },
+    { path: '/cis', component: Cis },
+    { path: '/cis/:id', component: CiDetail, props: true },
     { path: '/search', component: Search },
     {
       path: '/settings',
@@ -48,6 +53,7 @@ const router = createRouter({
         { path: 'email', component: Smtp, meta: { admin: true } },
         { path: 'note-email', component: NoteEmail, meta: { admin: true } },
         { path: 'tickets', component: TicketSettings, meta: { admin: true } },
+        { path: 'ci-kinds', component: CiKinds, meta: { admin: true } },
         { path: 'health-checks', component: Monitors, meta: { admin: true } },
       ],
     },

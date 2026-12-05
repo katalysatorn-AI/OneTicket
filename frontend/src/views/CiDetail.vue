@@ -1,0 +1,206 @@
+<script setup>
+import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api } from '../api'
+import { session } from '../session'
+import { renderMarkdown } from '../markdown'
+import CiPicker from '../components/CiPicker.vue'
+import ContactPicker from '../components/ContactPicker.vue'
+// CodeMirror is large, so the editor loads only when the form shows.
+const MarkdownEditor = defineAsyncComponent(() => import('../components/MarkdownEditor.vue'))
+
+// One CI: view, edit, or create (id "new", optionally ?parent=CI00001).
+const props = defineProps({ id: String })
+const route = useRoute()
+const router = useRouter()
+
+const STATUSES = ['active', 'maintenance', 'retired']
+const ci = ref(null)
+const kinds = ref([])
+const groups = ref([])
+const editing = ref(false)
+const form = ref(null)
+const error = ref('')
+
+const isNew = computed(() => props.id === 'new')
+
+onMounted(async () => {
+  ;[kinds.value, groups.value] = await Promise.all([api.ciKinds().catch(() => []), api.groups().catch(() => [])])
+})
+
+function formFrom(c) {
+  return {
+    name: c?.name ?? '',
+    kind_id: c?.kind_id ?? '',
+    status: c?.status ?? 'active',
+    parent: c?.parent ?? null,
+    owner_group_id: c?.owner_group_id ?? '',
+    contact: c?.contact ?? null,
+    description: c?.description ?? '',
+    attributes: (c?.attributes ?? []).map((a) => ({ ...a })),
+  }
+}
+
+async function load() {
+  error.value = ''
+  editing.value = false
+  if (isNew.value) {
+    ci.value = null
+    let parent = null
+    if (route.query.parent) {
+      const p = await api.ci(route.query.parent).catch(() => null)
+      if (p) parent = { id: p.id, name: p.name }
+    }
+    form.value = formFrom({ parent })
+    if (!form.value.attributes.length) form.value.attributes.push({ key: '', value: '' })
+    editing.value = true
+    return
+  }
+  try {
+    ci.value = await api.ci(props.id)
+  } catch (e) {
+    error.value = e.status === 404 ? `${props.id} doesn't exist.` : e.message
+  }
+}
+watch(() => [props.id, route.query.parent], load, { immediate: true })
+
+function startEdit() {
+  const parent = ci.value.ancestors.at(-1)
+  form.value = formFrom({ ...ci.value, parent: parent ? { id: parent.id, name: parent.name } : null })
+  form.value.attributes.push({ key: '', value: '' })
+  editing.value = true
+}
+
+function cancel() {
+  if (isNew.value) router.push('/cis')
+  else editing.value = false
+}
+
+async function save() {
+  error.value = ''
+  const f = form.value
+  const body = {
+    name: f.name,
+    kind_id: f.kind_id || null,
+    status: f.status,
+    parent_id: f.parent?.id || null,
+    owner_group_id: f.owner_group_id || null,
+    contact_id: f.contact?.id || null,
+    description: f.description,
+    attributes: f.attributes,
+  }
+  try {
+    const saved = isNew.value ? await api.createCi(body) : await api.updateCi(props.id, body)
+    if (isNew.value) router.push(`/cis/${saved.id}`)
+    else {
+      ci.value = saved
+      editing.value = false
+    }
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+async function remove() {
+  const kids = ci.value.children.length
+  const moved = kids ? ` Its ${kids} child CI(s) will move up to ${ci.value.parent_id || 'the top level'}.` : ''
+  if (!confirm(`Delete ${ci.value.id} ${ci.value.name}?${moved}`)) return
+  try {
+    await api.deleteCi(ci.value.id)
+    router.push('/cis')
+  } catch (e) {
+    error.value = e.message
+  }
+}
+</script>
+
+<template>
+  <nav class="crumbs">
+    <RouterLink to="/cis">CIs</RouterLink>
+    <template v-for="a in ci?.ancestors ?? []" :key="a.id">
+      › <RouterLink :to="`/cis/${a.id}`">{{ a.id }}</RouterLink>
+    </template>
+    › <span class="mono">{{ isNew ? 'New CI' : props.id }}</span>
+  </nav>
+  <p v-if="error && !editing" class="error">{{ error }}</p>
+
+  <form v-if="editing && form" class="card stack" @submit.prevent="save">
+    <h2>{{ isNew ? 'New CI' : `Edit ${props.id}` }}</h2>
+    <label>Name <input v-model="form.name" required maxlength="200" /></label>
+    <div class="grid2">
+      <label>Kind
+        <select v-model="form.kind_id">
+          <option value="">None</option>
+          <option v-for="k in kinds" :key="k.id" :value="k.id">{{ k.name }}</option>
+        </select>
+      </label>
+      <label>Status
+        <select v-model="form.status">
+          <option v-for="s in STATUSES" :key="s" :value="s">{{ s }}</option>
+        </select>
+      </label>
+      <label>Owner group
+        <select v-model="form.owner_group_id">
+          <option value="">None</option>
+          <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+        </select>
+        <span class="hint">Its members can edit this CI.<template v-if="!session.user?.is_admin"> Pick a group you are in.</template></span>
+      </label>
+      <div class="field"><span>Contact</span><ContactPicker v-model="form.contact" /></div>
+    </div>
+    <div class="field"><span>Parent CI</span><CiPicker v-model="form.parent" :exclude="isNew ? '' : props.id" /></div>
+    <div class="field"><span>Description</span><MarkdownEditor v-model="form.description" :rows="4" /></div>
+    <div class="field">
+      <span>Details <span class="hint">e.g. IP address, serial number, location</span></span>
+      <div v-for="(a, i) in form.attributes" :key="i" class="row">
+        <input v-model="a.key" placeholder="Name" maxlength="64" class="attr-key" />
+        <input v-model="a.value" placeholder="Value" maxlength="1000" />
+        <button type="button" class="link danger-text" @click="form.attributes.splice(i, 1)">Remove</button>
+      </div>
+      <div><button type="button" class="link" @click="form.attributes.push({ key: '', value: '' })">+ Add detail</button></div>
+    </div>
+    <p v-if="error" class="error small">{{ error }}</p>
+    <div class="row">
+      <button>{{ isNew ? 'Create' : 'Save' }}</button>
+      <button type="button" class="link" @click="cancel">Cancel</button>
+    </div>
+  </form>
+
+  <template v-else-if="ci">
+    <div class="card stack">
+      <div class="section-title">
+        <h1><span class="mono">{{ ci.id }}</span> {{ ci.name }}</h1>
+        <div class="row">
+          <button v-if="ci.can_edit" @click="startEdit">Edit</button>
+          <button v-if="session.user?.is_admin" class="danger" @click="remove">Delete</button>
+        </div>
+      </div>
+      <dl class="facts">
+        <dt>Kind</dt><dd>{{ ci.kind || '—' }}</dd>
+        <dt>Status</dt><dd><span class="badge" :class="`ci-${ci.status}`">{{ ci.status }}</span></dd>
+        <dt>Owner group</dt><dd>{{ ci.owner_group || '—' }}</dd>
+        <dt>Contact</dt>
+        <dd>{{ ci.contact ? ci.contact.name : '—' }}<span v-if="ci.contact?.email" class="muted"> &lt;{{ ci.contact.email }}&gt;</span></dd>
+        <template v-for="a in ci.attributes" :key="a.key"><dt>{{ a.key }}</dt><dd>{{ a.value || '—' }}</dd></template>
+      </dl>
+      <div v-if="ci.description.trim()" class="markdown" v-html="renderMarkdown(ci.description)" />
+      <p v-if="!ci.can_edit" class="muted small">Only members of the owner group and admins can edit this CI.</p>
+    </div>
+
+    <div class="card stack">
+      <div class="section-title">
+        <h2>Children</h2>
+        <RouterLink v-if="ci.can_edit" :to="{ path: '/cis/new', query: { parent: ci.id } }" class="button">Add child CI</RouterLink>
+      </div>
+      <ul v-if="ci.children.length" class="children">
+        <li v-for="c in ci.children" :key="c.id">
+          <RouterLink :to="`/cis/${c.id}`" class="mono">{{ c.id }}</RouterLink>
+          <span>{{ c.name }}</span>
+          <span class="muted small">{{ c.kind }}</span>
+          <span class="badge" :class="`ci-${c.status}`">{{ c.status }}</span>
+        </li>
+      </ul>
+      <p v-else class="muted">No child CIs.</p>
+    </div>
+  </template>
+</template>
