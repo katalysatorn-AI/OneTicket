@@ -410,3 +410,5 @@ button.small { padding: 4px 10px; font-size: 13px; }
 .bulk-bar select { width: auto; }
 .select-col { width: 2em; }
 tr.selected td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+.contact-links { flex-wrap: wrap; gap: 8px; margin-top: 4px; }

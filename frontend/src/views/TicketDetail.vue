@@ -256,6 +256,27 @@ function useCanned(e) {
   if (c) noteBody.value = insert(noteBody.value, fill(c.body, ticket.value, session.user))
 }
 
+// --- Contact access: email a contact a single-use link to the ticket ---
+const linkBusy = ref(false)
+const linkMessage = ref('')
+const linkFailed = ref(false)
+async function sendLink(c) {
+  if (!confirm(`Email ${c.name} <${c.email}> a link to see this ticket and reply?`)) return
+  linkBusy.value = true
+  linkMessage.value = ''
+  try {
+    const r = await api.sendContactLink(props.id, c.id)
+    linkFailed.value = false
+    linkMessage.value = `Sent to ${r.to}.`
+    loadNotes()
+  } catch (e) {
+    linkFailed.value = true
+    linkMessage.value = e.message
+  } finally {
+    linkBusy.value = false
+  }
+}
+
 async function addNote() {
   noteError.value = ''
   posting.value = true
@@ -459,6 +480,12 @@ onUnmounted(stopLive)
       <div v-if="!closed" class="field">
         <span>Contacts (affected users / callers)</span>
         <ContactsPicker :model-value="ticket.contacts" @update:model-value="patch({ contact_ids: $event.map((c) => c.id) })" />
+        <div v-if="ticket.contacts.some((c) => c.email)" class="row small contact-links">
+          <span class="muted">Send an access link (to see the ticket and reply, once, for 7 days):</span>
+          <button v-for="c in ticket.contacts.filter((c) => c.email)" :key="c.id" type="button" class="link small"
+                  :disabled="linkBusy" @click="sendLink(c)">{{ c.name }}</button>
+        </div>
+        <p v-if="linkMessage" class="small" :class="{ error: linkFailed }" role="status">{{ linkMessage }}</p>
       </div>
       <div v-if="!closed" class="field">
         <span>Configuration Items (what the ticket is about)</span>

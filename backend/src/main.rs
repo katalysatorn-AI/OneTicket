@@ -13,6 +13,7 @@ mod watchers;
 mod branding;
 mod cis;
 mod config;
+mod contact_access;
 mod contacts;
 mod crypto;
 mod db;

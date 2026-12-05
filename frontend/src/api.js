@@ -210,6 +210,8 @@ export const api = {
   report: (from, to) => request('GET', `/reports?${new URLSearchParams({ from, to })}`),
   // Bulk edit: the same change (status, priority, assignment_group_id, assignee_id) to many tickets; [{ id, error }].
   bulkEditTickets: (ids, changes) => request('POST', '/tickets/bulk', { ids, changes }),
+  // Emails a contact on the ticket a single-use link to see it and reply; { to, expires_at }.
+  sendContactLink: (id, contactId) => request('POST', `/tickets/${id}/contact-access`, { contact_id: contactId }),
   noteEmail: () => request('GET', '/note-email'),
   updateNoteEmail: (s) => request('PUT', '/note-email', s),
   monitors: () => request('GET', '/monitors'),

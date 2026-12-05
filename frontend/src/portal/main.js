@@ -10,6 +10,8 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', component: () => import('./PortalLogin.vue'), meta: { public: true } },
+    // A contact's emailed link (contact_access.rs): no sign-in.
+    { path: '/c/:token?', component: () => import('./ContactTicket.vue'), props: true, meta: { public: true, contact: true } },
     { path: '/', component: () => import('./Catalogue.vue') },
     { path: '/request/:id', component: () => import('./RequestForm.vue'), props: true },
     { path: '/tickets', component: () => import('./MyTickets.vue') },
@@ -19,6 +21,7 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
+  if (to.meta.contact) return
   await loadMe()
   if (!to.meta.public && !me.user) return { path: '/login', query: { next: to.fullPath } }
 })

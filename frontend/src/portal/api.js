@@ -17,4 +17,9 @@ export const portalApi = {
   reply: (id, body) => request('POST', `/portal/tickets/${id}/notes`, { body }),
   users: (q) => request('GET', `/portal/users?q=${encodeURIComponent(q)}`),
   cis: (q) => request('GET', `/portal/cis?q=${encodeURIComponent(q)}`),
+  // Contacts with an emailed link (no sign-in).
+  redeemContactLink: (token) => request('POST', '/portal/contact/redeem', { token }),
+  contactTicket: () => request('GET', '/portal/contact/ticket'),
+  contactReply: (body) => request('POST', '/portal/contact/notes', { body }),
+  contactLogout: () => request('POST', '/portal/contact/logout'),
 }
