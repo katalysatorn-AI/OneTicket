@@ -305,7 +305,7 @@ fn score(c: &Candidate, terms: &[query::Term]) -> Option<u32> {
 const PAGES: &[(&str, &str, &str, bool)] = &[
     ("Tickets", "/tickets", "list all tickets", false),
     ("Contacts", "/contacts", "callers affected users people", false),
-    ("CIs", "/cis", "configuration items assets servers services applications", false),
+    ("Configuration Items", "/cis", "configuration items assets servers services applications", false),
     ("My profile", "/settings/profile", "settings account name email password", false),
     ("Preferences", "/settings/preferences", "settings theme dark light", false),
     ("Users", "/settings/users", "settings accounts people", true),
@@ -315,7 +315,7 @@ const PAGES: &[(&str, &str, &str, bool)] = &[
     ("Public note email", "/settings/note-email", "settings greeting signature", true),
     ("Personalisation", "/settings/personalisation", "settings title name branding environment", true),
     ("Ticket settings", "/settings/tickets", "settings close closed resolved days auto default group", true),
-    ("CI kinds", "/settings/ci-kinds", "settings configuration item asset types", true),
+    ("Configuration Item kinds", "/settings/ci-kinds", "settings configuration item asset types", true),
     ("Health checks", "/settings/health-checks", "settings monitors uptime urls webhooks pangolin", true),
 ];
 
@@ -816,8 +816,8 @@ fn resolve(filters: Vec<query::Filter>, lk: &Lookup, me: &User, warnings: &mut V
                 let what = match f.key {
                     Key::Contact => "contact",
                     Key::Group => "group",
-                    Key::Ci => "CI",
-                    Key::CiKind => "CI of that kind",
+                    Key::Ci => "Configuration Item",
+                    Key::CiKind => "Configuration Item of that kind",
                     _ => "user",
                 };
                 warnings.push(format!("No {what} matches '{name}'"));

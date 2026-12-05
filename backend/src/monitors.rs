@@ -531,7 +531,7 @@ async fn update(
         Some(None) => None,
         Some(Some(raw)) if raw.trim().is_empty() => None,
         Some(Some(raw)) => {
-            let ci = crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a CI ID")))?;
+            let ci = crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a Configuration Item ID")))?;
             let status: Option<String> =
                 sqlx::query_scalar("SELECT status FROM cis WHERE id = ?").bind(ci).fetch_optional(&state.db).await?;
             match status.as_deref() {
