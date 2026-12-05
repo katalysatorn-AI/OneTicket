@@ -227,6 +227,49 @@ Admins paste one or more URLs (one per line) under **Settings → Health checks*
 
 When a URL goes down, a ticket *"{name} is down"* is opened with the error, in the name of the admin who added the check. The first good check after that resolves it (applying the usual resolve rules) and adds an internal note from *Health check*. A check never has more than one open ticket: if someone resolves or closes it while the URL is still down, no new one is opened until the URL has come back and gone down again. Pausing or deleting a check leaves its ticket as it is. *Check now* runs a check straight away; it counts like a scheduled one.
 
+### Webhooks (Pangolin and others)
+
+A **webhook** check lets another system tell OneTicket when a service goes
+down or comes back, instead of OneTicket polling it. Add one under
+**Settings → Health checks → Webhooks** and give the caller its secret URL,
+`https://<PUBLIC_URL>/api/webhooks/<token>`. Anyone with the URL can open
+and resolve tickets for it, so keep it secret; *New URL* replaces it.
+
+The caller can't know ticket numbers, so OneTicket tracks each **service**
+the webhook reports on by name. When a service is reported down, a ticket
+*"{service} is {status}"* (e.g. *"Plex is unhealthy"*) is opened in the
+name of the admin who added the webhook, unless that service already has
+one open. When it's reported up again, the ticket is resolved with an
+internal note. A status change while it's down (*degraded* → *unhealthy*)
+is noted on the ticket; repeats are not. As with URL checks, if someone
+resolves or closes the ticket while the service is still down, no new
+ticket is opened until it has come back and gone down again. The last 50
+calls per webhook are listed with what OneTicket did, and with the body
+that was sent.
+
+**Pangolin:** in Pangolin, open **Alerting → Create Rule**. Choose the
+source (resources, sites or health checks) and the *… status changes*
+trigger, so one rule reports both down and up. Add a **Webhook** action
+with method POST and the OneTicket URL, and leave the body template off.
+Pangolin's *send test alert* shows up in the webhook's recent calls without
+opening a ticket. Pangolin refuses `localhost` URLs, and from inside its
+container the public name may not lead anywhere reachable. Any address
+that reaches OneTicket works, since only the `/api/webhooks/<token>` part
+matters: for example the Docker gateway (`http://172.x.0.1:8470/...`) or
+`http://oneticket:8470/...` on a shared Docker network. Services are named by kind and name in Pangolin
+(`resource:plex`), so renaming one there starts a new service here.
+
+**Other tools** can send any of these:
+
+- JSON: `{"service": "VPN", "status": "down", "message": "no route"}`
+- Query parameters on a GET or POST: `?service=VPN&status=up`
+- An Uptime Kuma webhook.
+
+Statuses like *down*, *offline*, *unhealthy*, *degraded*, *critical* and
+*firing* count as down. *up*, *online*, *healthy*, *ok* and *resolved* count
+as up. Anything else is logged and ignored. `?service=` overrides a body in
+another format.
+
 ## API
 
 | Method | Path | Notes |
@@ -258,6 +301,10 @@ When a URL goes down, a ticket *"{name} is down"* is opened with the error, in t
 | GET | `/api/images/{token}` | An uploaded note image |
 | GET / PUT | `/api/note-email` | `{greeting, signature}` for public note emails (admin) |
 | GET / POST | `/api/monitors` | List health checks / add `{urls: [...], interval_secs?, timeout_secs?, expected_status?, failure_threshold?}`, one check per URL (admin) |
+| GET / POST | `/api/webhook-checks` | List webhooks with their services and recent calls / add `{name}` (admin). Each has a `url` |
+| PATCH / DELETE | `/api/webhook-checks/{id}` | Any of `name`, `enabled`, `new_token: true` (replaces the URL) / delete (admin) |
+| DELETE | `/api/webhook-checks/{id}/services/{service_id}` | Forget a service; its ticket stays as it is (admin) |
+| GET / POST | `/api/webhooks/{token}` | Called by Pangolin, Uptime Kuma or anything else, no session: the token is the secret. Returns `{service, state, outcome, ticket}`; 400 if the call can't be read, 404 for an unknown token |
 | PATCH / DELETE | `/api/monitors/{id}` | Any of `name`, `url`, `enabled`, `interval_secs`, `timeout_secs`, `expected_status` (null for any 2xx), `failure_threshold` / delete (admin) |
 | POST | `/api/monitors/{id}/check` | Check now and return the result (admin) |
 
