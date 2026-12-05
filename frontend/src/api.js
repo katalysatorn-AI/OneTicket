@@ -74,6 +74,9 @@ export const api = {
   setEncryptionPrompt: (prompt) => request('PUT', '/encryption/prompt', { prompt }),
   // Admin. In automatic mode, every ticket that isn't closed follows the matrix.
   savePriority: (settings) => request('PUT', '/priority', settings),
+  // { warn_percent, targets: [{ priority, response_minutes, resolve_minutes }] }
+  sla: () => request('GET', '/sla'),
+  saveSla: (settings) => request('PUT', '/sla', settings),
   updateTicketSettings: (s) => request('PUT', '/ticket-settings', s),
   // Queues: saved ticket queries, shared with users and groups.
   queues: () => request('GET', '/queues'),

@@ -52,6 +52,8 @@ export const FILTERS = [
       { value: 'done', label: 'Done', hint: 'resolved or closed' },
       { value: 'mine', label: 'Mine', hint: 'assigned to me' },
       { value: 'unassigned', label: 'Unassigned' },
+      { value: 'overdue', label: 'Overdue', hint: 'past its due date' },
+      { value: 'due_soon', label: 'Due soon', hint: 'close to or past its due date' },
       { value: 'public', label: 'Public notes' },
       { value: 'internal', label: 'Internal notes' },
     ],

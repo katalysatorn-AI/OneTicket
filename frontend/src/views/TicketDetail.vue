@@ -10,6 +10,7 @@ import HistoryChange from '../components/HistoryChange.vue'
 import { timeline } from '../history'
 import { IMPACTS, DEGRADATIONS, PRIORITIES, priorityLabel, lookup } from '../priority'
 import Modal from '../components/Modal.vue'
+import { SLA_LABELS, RESPONSE_LABELS, relative, toLocalInput, fromLocalInput } from '../sla'
 import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
 const MarkdownEditor = defineAsyncComponent(() => import('../components/MarkdownEditor.vue'))
@@ -112,6 +113,12 @@ const assigneeOptions = computed(() =>
       (u.is_active && (!members.value || members.value.includes(u.id))),
   ),
 )
+
+// The due date: shown, or being changed.
+const dueEdit = ref(null)
+async function saveDue(value) {
+  if (await patch({ due_at: value })) dueEdit.value = null
+}
 
 async function patch(fields) {
   error.value = saved.value = ''
@@ -324,6 +331,27 @@ onUnmounted(stopLive)
           <span :class="['badge', 'prio', `p${ticket.priority}`]">{{ priorityLabel(ticket.priority) }}</span>
           <span v-if="prioMode === 'automatic'" class="hint">from the matrix</span>
         </span>
+      </div>
+      <div v-if="ticket.due_at || ticket.respond_by" class="row sla-row small">
+        <template v-if="dueEdit === null">
+          <span v-if="ticket.due_at">Due {{ when(ticket.due_at) }}
+            <span v-if="ticket.sla" :class="['badge', `sla-${ticket.sla}`]">{{ SLA_LABELS[ticket.sla] }}</span>
+            <span v-if="['on_track', 'due_soon', 'overdue'].includes(ticket.sla)" class="muted">{{ relative(ticket.due_at) }}</span>
+            <span class="hint">{{ ticket.due_by_hand ? 'set by hand' : `from the ${priorityLabel(ticket.priority)} target` }}</span>
+          </span>
+          <span v-if="ticket.response_sla" class="muted" :title="ticket.respond_by ? `Respond by ${when(ticket.respond_by)}` : ''">
+            · {{ RESPONSE_LABELS[ticket.response_sla] }}<template v-if="ticket.response_sla === 'pending'"> by {{ when(ticket.respond_by) }}</template>
+          </span>
+          <template v-if="!closed">
+            <button type="button" class="link small" @click="dueEdit = toLocalInput(ticket.due_at)">Change due date</button>
+            <button v-if="ticket.due_by_hand" type="button" class="link small" @click="saveDue(null)">Use the target</button>
+          </template>
+        </template>
+        <form v-else class="row" @submit.prevent="saveDue(fromLocalInput(dueEdit))">
+          <label class="inline">Due <input v-model="dueEdit" type="datetime-local" required /></label>
+          <button>Save</button>
+          <button type="button" class="link" @click="dueEdit = null">Cancel</button>
+        </form>
       </div>
       <p v-if="closed" class="notice small closed-notice">
         Closed {{ when(ticket.closed_at) }}. Closed tickets can't be changed; if the problem comes back, open a new ticket.

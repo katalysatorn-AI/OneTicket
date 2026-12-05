@@ -53,6 +53,10 @@ function text(n) {
       return `${who} added a note to ${n.ticket}`
     case 'status':
       return `${who} set ${n.ticket} to ${statusLabel(n.detail)}`
+    case 'sla_warning':
+      return `${n.ticket} is due soon: ${n.detail}`
+    case 'sla_breached':
+      return `${n.ticket} is overdue: ${n.detail}`
     default:
       return `${who} changed ${n.ticket}`
   }
