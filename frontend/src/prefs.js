@@ -8,6 +8,8 @@ export const DEFAULTS = {
   // 'auto' follows the operating system's light/dark setting.
   theme: 'auto',
   'ticketList.filters': { status: '', topLevelOnly: true },
+  // Email me when a ticket is assigned to me (read by the server too).
+  'email.assigned': true,
 }
 
 // Only the keys the user has changed; everything else comes from DEFAULTS.
