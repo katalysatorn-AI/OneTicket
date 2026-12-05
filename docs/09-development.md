@@ -6,7 +6,7 @@ How the code is laid out and how to work on it. Coding agents also read `CLAUDE.
 
 - **Backend:** Rust (axum 0.8, sqlx 0.8 with SQLite, tokio) in `backend/`.
 - **Frontend:** Vue 3 + vue-router + Vite, plain JavaScript, in `frontend/`.
-- **Deploy:** one Docker image (multi-stage `Dockerfile`), one port, `8470`. The backend serves the API under `/api` and the built SPA for everything else, falling back to `index.html` for client-side routes.
+- **Deploy:** one Docker image (multi-stage `Dockerfile`), one port, `8470`, published to `ghcr.io/katalysatorn/oneticket` by `.github/workflows/docker.yml`. The backend serves the API under `/api` and the built SPA for everything else, falling back to `index.html` for client-side routes.
 
 ## Layout
 
@@ -60,12 +60,16 @@ frontend/
 
 ## Building and testing
 
-With Docker (the usual path; Rust and Node may not be installed on the host), a full build is the check that backend and frontend compile:
+Production never builds: it runs released images from GHCR and updates itself (see [Installation](01-installation.md#automatic-updates)). Never build, check out branches or run tests in the production directory. Work in a separate non-production checkout.
+
+With Docker (the usual path; Rust and Node may not be installed on the host), a full build is the check that backend and frontend compile. In the non-production checkout, set `COMPOSE_FILE=compose.yml:compose.build.yml` in `.env`, plus its own `ONETICKET_PORT`, `ONETICKET_DATA_DIR` and `ONETICKET_CONTAINER`:
 
 ```sh
 docker compose build
-docker compose up -d        # http://localhost:8470, GET /api/health returns ok
+docker compose up -d        # GET /api/health returns ok
 ```
+
+Never point a development build at production data. Migrations run on start and can't be undone, so a branch that adds one breaks production with `migration N was previously applied but is missing in the resolved migrations` until it merges. Test on a copy of the database.
 
 Without Docker:
 
@@ -102,3 +106,7 @@ The container on port **8470** serves the real database in `./data`. Treat it as
 - PRs must be mergeable and easy to read: rebase onto `main` if it moved, keep unrelated changes out, and describe the change and how it was tested. Open PRs with `gh pr create`.
 - Parallel work uses git worktrees (`git worktree add`), one per branch.
 - When behaviour, configuration or the API changes, update these docs (and the repository `README.md` if it affects installation or configuration) in the same piece of work.
+
+## Releasing
+
+Versions follow SemVer and are bumped in the PR (`backend/Cargo.toml`, `Cargo.lock`, `frontend/package.json`, `package-lock.json`). After the PR merges, tag the merge commit `vX.Y.Z`, push the tag and create the GitHub release. The tag build publishes the image as `X.Y.Z`, `X.Y` and `latest`, and production's auto-updater picks it up within `ONETICKET_UPDATE_INTERVAL`.
