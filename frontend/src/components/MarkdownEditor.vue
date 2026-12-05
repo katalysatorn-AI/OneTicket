@@ -20,6 +20,8 @@ const props = defineProps({
   ticketId: { type: String, default: null },
   rows: { type: Number, default: 4 },
   placeholder: { type: String, default: '' },
+  // Why images can't be added without a ticket.
+  noImages: { type: String, default: 'Images can be added once the ticket is created.' },
   // People offered after @ (null: no mention dropdown).
   mentionUsers: { type: Array, default: null },
 })
@@ -68,7 +70,7 @@ function replaceMarker(marker, text) {
 async function upload(files) {
   error.value = ''
   if (!props.ticketId) {
-    error.value = 'Images can be added once the ticket is created.'
+    error.value = props.noImages
     return
   }
   for (const file of files) {

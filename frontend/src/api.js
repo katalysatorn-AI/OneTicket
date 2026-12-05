@@ -188,6 +188,14 @@ export const api = {
   updateMailIn: (s) => request('PUT', '/mail-in', s),
   // Check the mailbox now: { handled, error }.
   checkMailIn: () => request('POST', '/mail-in/check'),
+  // Knowledge base: [{ id, title, category, status, audience, excerpt, updated_at }], best matches first.
+  kbArticles: (q = '', status = '') => request('GET', `/kb?${new URLSearchParams({ q, ...(status ? { status } : {}) })}`),
+  // { id, title, body, category, status ('draft' | 'published'), audience ('public' | 'internal'), created_by, updated_by, ... }
+  kbArticle: (id) => request('GET', `/kb/${id}`),
+  createKbArticle: (a) => request('POST', '/kb', a),
+  updateKbArticle: (id, a) => request('PUT', `/kb/${id}`, a),
+  deleteKbArticle: (id) => request('DELETE', `/kb/${id}`),
+  kbCategories: () => request('GET', '/kb-categories'),
   // Outgoing webhooks (admin): [{ id, name, enabled, format, url_hint, has_secret, events, group_id, max_priority,
   // last_sent_at, last_status, last_error }]. url and secret are write-only.
   outgoingWebhooks: () => request('GET', '/outgoing-webhooks'),

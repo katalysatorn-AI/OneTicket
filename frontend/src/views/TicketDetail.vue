@@ -5,6 +5,7 @@ import { readTicketNotifications } from '../notifications'
 import { api, SETTABLE_STATUSES, statusLabel } from '../api'
 import { session } from '../session'
 import { fill, insert } from '../canned'
+import KbPicker from '../components/KbPicker.vue'
 import ContactsPicker from '../components/ContactsPicker.vue'
 import CisPicker from '../components/CisPicker.vue'
 import CiTaskCard from '../components/CiTaskCard.vue'
@@ -541,6 +542,7 @@ onUnmounted(stopLive)
             <option v-if="canned && !canned.length" disabled>None yet: add them in Settings</option>
           </select>
         </label>
+        <KbPicker :portal-url="portalUrl" @insert="(t) => (noteBody = insert(noteBody, t))" />
         <p v-if="noteError" class="error small">{{ noteError }}</p>
       </form>
       <ul class="notes">

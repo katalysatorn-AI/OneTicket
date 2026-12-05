@@ -412,3 +412,12 @@ button.small { padding: 4px 10px; font-size: 13px; }
 tr.selected td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
 .contact-links { flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+
+/* Knowledge base */
+.kb-item { color: inherit; text-decoration: none; margin: 0; }
+.kb-item:hover { border-color: var(--accent); }
+.kb-picker { position: relative; display: inline-block; }
+.kb-picker-panel { position: absolute; z-index: 5; top: 100%; left: 0; width: min(28rem, 90vw); margin-top: 4px; gap: 4px; }
+.link-button { background: none; color: inherit; padding: 4px 2px; text-align: left; border-radius: 4px; }
+.link-button:hover { background: var(--tint); }
+.kb-suggest { border-left: 3px solid var(--accent); }
