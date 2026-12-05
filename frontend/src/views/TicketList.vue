@@ -1,13 +1,15 @@
 <script setup>
-import { ref, watch, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { api, STATUSES, statusLabel } from '../api'
 import { getPref, setPref } from '../prefs'
 import { onTicketsChanged } from '../live'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
+import QueueEditor from '../components/QueueEditor.vue'
 
 const router = useRouter()
+const route = useRoute()
 const tickets = ref([])
 // Filters start from the user's saved preference and are saved when changed.
 const FILTERS_KEY = 'ticketList.filters'
@@ -18,7 +20,33 @@ const error = ref('')
 const showNew = ref(false)
 const newError = ref('')
 
+// Queues: saved queries in the sidebar. ?queue=ID shows one instead of the
+// plain list; ?new_queue=<query> opens the editor with that query (from the
+// search page's "Save as queue").
+const queues = ref([])
+const queueId = computed(() => (route.query.queue ? Number(route.query.queue) : null))
+const queue = computed(() => queues.value.find((q) => q.id === queueId.value) ?? null)
+const queueWarnings = ref([])
+const editing = ref(null) // null, 'new' or the queue being edited
+const newQuery = ref('')
+
+async function loadQueues() {
+  queues.value = await api.queues().catch(() => queues.value)
+}
+
 async function load() {
+  if (queueId.value) {
+    try {
+      const r = await api.queueTickets(queueId.value)
+      tickets.value = r.tickets
+      queueWarnings.value = r.warnings
+      error.value = ''
+    } catch (e) {
+      tickets.value = []
+      error.value = e.status === 404 ? 'This queue no longer exists, or isn’t shared with you.' : e.message
+    }
+    return
+  }
   const params = {}
   if (status.value) params.status = status.value
   if (topLevelOnly.value) params.parent = 'none'
@@ -29,11 +57,40 @@ async function load() {
     error.value = e.message
   }
 }
-watch([status, topLevelOnly], load, { immediate: true })
+watch([status, topLevelOnly, queueId], load, { immediate: true })
+onMounted(loadQueues)
+watch(
+  () => route.query.new_queue,
+  (q) => {
+    if (q === undefined) return
+    newQuery.value = String(q)
+    editing.value = 'new'
+    router.replace({ query: { ...route.query, new_queue: undefined } })
+  },
+  { immediate: true },
+)
+
+function onSaved(q) {
+  editing.value = null
+  loadQueues()
+  router.push({ query: { queue: q.id } })
+}
+function onDeleted() {
+  editing.value = null
+  loadQueues()
+  router.push({ query: {} })
+}
+function startNew() {
+  newQuery.value = ''
+  editing.value = 'new'
+}
 
 // Reload when tickets change anywhere (another user, a webhook, a health check).
 let stopLive = null
-onMounted(() => (stopLive = onTicketsChanged(load)))
+onMounted(() => (stopLive = onTicketsChanged(() => {
+  load()
+  loadQueues()
+})))
 onUnmounted(() => stopLive?.())
 watch([status, topLevelOnly], () => {
   setPref(FILTERS_KEY, { status: status.value, topLevelOnly: topLevelOnly.value }).catch(() => {})
@@ -61,7 +118,30 @@ async function create(fields) {
     <TicketForm :error="newError" @submit="create" />
   </Modal>
 
-  <div class="row filters">
+  <Modal :open="!!editing" :title="editing === 'new' ? 'New queue' : 'Edit queue'" @update:open="(v) => !v && (editing = null)">
+    <QueueEditor v-if="editing" :key="editing === 'new' ? 'new' : editing.id" :queue="editing === 'new' ? null : editing"
+                 :query="newQuery" @saved="onSaved" @deleted="onDeleted" />
+  </Modal>
+
+  <div class="ticket-layout">
+  <nav class="side" aria-label="Queues">
+    <RouterLink to="/tickets" :class="{ 'router-link-active': !queueId }" active-class="" exact-active-class="">All tickets</RouterLink>
+    <div class="side-section">Queues</div>
+    <RouterLink v-for="q in queues" :key="q.id" :to="{ query: { queue: q.id } }" :class="{ 'router-link-active': q.id === queueId }" active-class="" exact-active-class=""
+                :title="q.query">
+      {{ q.name }}<span class="count">{{ q.count }}</span>
+    </RouterLink>
+    <div class="side-actions"><button type="button" class="link small" @click="startNew">+ New queue</button></div>
+  </nav>
+  <div class="stack">
+  <div v-if="queue" class="queue-head">
+    <h2>{{ queue.name }}</h2>
+    <span class="mono muted small">{{ queue.query }}</span>
+    <span v-if="!queue.can_edit && queue.owner" class="muted small">· shared by {{ queue.owner }}</span>
+    <button v-if="queue.can_edit" type="button" class="link small" @click="editing = queue">Edit</button>
+  </div>
+  <p v-for="w in queue ? queueWarnings : []" :key="w" class="error small">{{ w }}</p>
+  <div v-if="!queueId" class="row filters">
     <select v-model="status">
       <option value="">All statuses</option>
       <option v-for="s in STATUSES" :key="s" :value="s">{{ statusLabel(s) }}</option>
@@ -84,7 +164,9 @@ async function create(fields) {
         <td>{{ t.assignee || '—' }}</td>
         <td>{{ t.child_count || '' }}</td>
       </tr>
-      <tr v-if="!tickets.length"><td colspan="7" class="muted">No tickets yet.</td></tr>
+      <tr v-if="!tickets.length"><td colspan="7" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
     </tbody>
   </table>
+  </div>
+  </div>
 </template>

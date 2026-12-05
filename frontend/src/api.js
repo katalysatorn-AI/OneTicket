@@ -35,6 +35,14 @@ async function uploadImage(ticketId, file) {
 }
 
 export const api = {
+  // Queues: saved ticket queries, shared with users and groups.
+  queues: () => request('GET', '/queues'),
+  queue: (id) => request('GET', `/queues/${id}`),
+  queueTickets: (id) => request('GET', `/queues/${id}/tickets`),
+  previewQueue: (q) => request('GET', `/queues/preview?q=${encodeURIComponent(q)}`),
+  createQueue: (q) => request('POST', '/queues', q),
+  updateQueue: (id, patch) => request('PATCH', `/queues/${id}`, patch),
+  deleteQueue: (id) => request('DELETE', `/queues/${id}`),
   // Who else is viewing or writing on a ticket, and this tab's own report:
   // { tab, activity: 'viewing' | 'writing' | 'gone', field?: 'description' | 'note' }.
   presence: (id) => request('GET', `/presence/${id}`),

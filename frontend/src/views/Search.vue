@@ -81,7 +81,11 @@ function choose(hit) {
 
 <template>
   <div class="stack">
-    <h1 class="card-title">Search</h1>
+    <div class="row between">
+      <h1 class="card-title">Search</h1>
+      <RouterLink v-if="q.trim()" class="small" :to="{ path: '/tickets', query: { new_queue: q.trim() } }"
+                  title="Save this search's tickets as a queue on the ticket list">Save as queue</RouterLink>
+    </div>
     <SearchBox ref="box" v-model="q" placeholder="Search tickets, notes, contacts, people…  try assigned:me is:open" @submit="run()" />
 
     <div class="row wrap filters-bar">

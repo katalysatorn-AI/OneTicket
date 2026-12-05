@@ -20,7 +20,13 @@ async function users() {
   return usersCache
 }
 
-const quote = (v) => (/[\s,]/.test(v) ? `"${v}"` : v)
+let groupsCache
+async function groups() {
+  groupsCache ??= api.groups().catch(() => [])
+  return groupsCache
+}
+
+export const quote = (v) => (/[\s,]/.test(v) ? `"${v}"` : v)
 
 async function userValues(extra) {
   const list = (await users()).filter((u) => u.is_active)
@@ -61,7 +67,16 @@ export const FILTERS = [
     hint: 'the affected user / caller',
     values: async (typed) => (await api.contacts(typed).catch(() => [])).slice(0, 8).map((c) => ({ value: c.name, label: c.name, hint: c.email || '' })),
   },
-  { key: 'parent', aliases: ['under'], hint: 'children of a ticket (TICK00001)', values: async () => [] },
+  {
+    key: 'group',
+    aliases: ['team', 'assignment_group'],
+    hint: 'the ticket’s assignment group',
+    values: async () => [
+      { value: 'none', label: 'No group' },
+      ...(await groups()).filter((g) => g.is_assignment).map((g) => ({ value: g.name, label: g.name })),
+    ],
+  },
+  { key: 'parent', aliases: ['under'], hint: 'children of a ticket (TICK00001), or none for top-level', values: async () => [{ value: 'none', label: 'None', hint: 'top-level tickets' }] },
   { key: 'after', aliases: ['since'], hint: 'created after: 2026-12-01, today, 7d', values: async () => dateValues() },
   { key: 'before', aliases: ['until'], hint: 'created before: 2026-12-01, 30d', values: async () => dateValues() },
 ]

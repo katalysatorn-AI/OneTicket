@@ -12,6 +12,7 @@ mod notes;
 mod notify;
 mod preferences;
 mod presence;
+mod queues;
 mod search;
 mod smtp;
 mod tickets;
@@ -82,6 +83,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/images", images::router())
         .nest("/search", search::router())
         .nest("/contacts", contacts::router())
+        .nest("/queues", queues::router())
         .nest("/preferences", preferences::router())
         .nest("/users", users::router())
         .nest("/account-settings", users::settings_router())

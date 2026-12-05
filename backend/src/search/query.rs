@@ -20,6 +20,8 @@ pub enum Key {
     Assigned,
     By,
     Contact,
+    /// The ticket's assignment group.
+    Group,
     Parent,
     After,
     Before,
@@ -34,6 +36,7 @@ impl Key {
             "assigned" | "assignee" | "assigned_to" | "to" => Key::Assigned,
             "by" | "author" | "creator" | "created_by" => Key::By,
             "contact" | "caller" => Key::Contact,
+            "group" | "team" | "assignment_group" => Key::Group,
             "parent" | "under" => Key::Parent,
             "after" | "since" => Key::After,
             "before" | "until" => Key::Before,
@@ -49,6 +52,7 @@ impl Key {
             Key::Assigned => "assigned",
             Key::By => "by",
             Key::Contact => "contact",
+            Key::Group => "group",
             Key::Parent => "parent",
             Key::After => "after",
             Key::Before => "before",
@@ -116,6 +120,8 @@ pub enum Value {
     /// A user, contact or the like, looked up by the search.
     Name(String),
     Ticket(i64),
+    /// `parent:none`: top-level tickets.
+    NoParent,
     /// A timestamp prefix to compare `created_at` with, e.g. "2026-12-01".
     Time(String),
 }
@@ -246,9 +252,12 @@ fn parse_value(key: Key, v: &str) -> Result<Value, String> {
             need(status_value(&lower).map(Value::Status), "a status (open, in_progress, blocked, resolved, closed)")
         }
         Key::Is => need(is_value(&lower).map(Value::Is), "one of open, done, unassigned, mine, public, internal"),
-        Key::Parent => need(parse_id(v).map(Value::Ticket), "a ticket id"),
+        Key::Parent => match lower.as_str() {
+            "none" | "top" => Ok(Value::NoParent),
+            _ => need(parse_id(v).map(Value::Ticket), "a ticket id or none"),
+        },
         Key::After | Key::Before => need(time_value(&lower).map(Value::Time), "a date (2026-12-01, today, 7d, 2w)"),
-        Key::Assigned | Key::By | Key::Contact => Ok(Value::Name(lower)),
+        Key::Assigned | Key::By | Key::Contact | Key::Group => Ok(Value::Name(lower)),
     }
 }
 
@@ -297,6 +306,16 @@ pub fn parse(q: &str) -> Query {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_and_top_level_filters() {
+        let q = parse(r#"group:"Service desk" parent:none -group:none team:ops"#);
+        assert_eq!(q.filters[0].key, Key::Group);
+        assert_eq!(q.filters[0].values, vec![Value::Name("service desk".into()), Value::Name("ops".into())]);
+        assert_eq!(q.filters[1].values, vec![Value::NoParent]);
+        assert!(q.filters[2].negate);
+        assert!(q.warnings.is_empty());
+    }
 
     #[test]
     fn splits_words_phrases_and_filters() {

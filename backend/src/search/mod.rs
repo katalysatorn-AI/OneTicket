@@ -99,6 +99,7 @@ struct TicketCtx {
     parent_id: Option<i64>,
     status: String,
     assignee_id: Option<i64>,
+    assignment_group_id: Option<i64>,
     contact_ids: Vec<i64>,
 }
 
@@ -118,7 +119,8 @@ enum Field {
 /// A filter with names looked up: the ids a user or contact filter means.
 enum Resolved {
     Plain(query::Filter),
-    /// assigned/by/contact: any of these ids; `none` allowed for assigned.
+    /// assigned/by/contact/group: any of these ids; `none` allowed for
+    /// assigned and group.
     Ids {
         key: Key,
         ids: HashSet<i64>,
@@ -151,7 +153,7 @@ impl Resolved {
         let ticketish = matches!(kind, Kind::Ticket | Kind::Note);
         match self.key() {
             Key::Type => true,
-            Key::Status | Key::Assigned | Key::Contact | Key::Parent | Key::By => ticketish,
+            Key::Status | Key::Assigned | Key::Contact | Key::Group | Key::Parent | Key::By => ticketish,
             Key::Is => match self {
                 Resolved::Plain(f) => f.values.iter().all(|v| match v {
                     Value::Is(Is::Public | Is::Internal) => kind == Kind::Note,
@@ -170,6 +172,7 @@ impl Resolved {
                 let found: Vec<i64> = match key {
                     Key::Assigned => c.ticket.as_ref().and_then(|t| t.assignee_id).into_iter().collect(),
                     Key::Contact => c.ticket.as_ref().map(|t| t.contact_ids.clone()).unwrap_or_default(),
+                    Key::Group => c.ticket.as_ref().and_then(|t| t.assignment_group_id).into_iter().collect(),
                     _ => c.author_id.into_iter().collect(),
                 };
                 if found.is_empty() {
@@ -197,6 +200,7 @@ fn value_matches(v: &Value, c: &Candidate, me: i64) -> bool {
         Value::Is(Is::Internal) => c.is_public == Some(false),
         // Children of the ticket, and for notes, notes on its children.
         Value::Ticket(p) => t.is_some_and(|t| t.parent_id == Some(*p)),
+        Value::NoParent => t.is_some_and(|t| t.parent_id.is_none()),
         Value::Time(_) | Value::Name(_) => unreachable!("handled by the filter"),
     }
 }
@@ -322,17 +326,30 @@ async fn load(
         for (t, c) in links {
             ticket_contacts.entry(t).or_default().push(c);
         }
-        type Row = (i64, Option<i64>, String, String, String, Option<i64>, Option<i64>, String, String);
+        type Row = (i64, Option<i64>, String, String, String, Option<i64>, Option<i64>, Option<i64>, String, String);
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT id, parent_id, title, description, status, created_by, assignee_id, created_at, updated_at FROM tickets",
+            "SELECT id, parent_id, title, description, status, created_by, assignee_id, assignment_group_id,
+                    created_at, updated_at FROM tickets",
         )
         .fetch_all(&state.db)
         .await?;
-        for (id, parent_id, title, description, status, created_by, assignee_id, created_at, updated_at) in rows {
+        for (
+            id,
+            parent_id,
+            title,
+            description,
+            status,
+            created_by,
+            assignee_id,
+            assignment_group_id,
+            created_at,
+            updated_at,
+        ) in rows
+        {
             let description = plain_text(&description);
             let contact_ids = ticket_contacts.remove(&id).unwrap_or_default();
             let contact_list: Vec<&str> = contact_ids.iter().filter_map(|c| contact_names.get(c).copied()).collect();
-            let ctx = TicketCtx { parent_id, status: status.clone(), assignee_id, contact_ids };
+            let ctx = TicketCtx { parent_id, status: status.clone(), assignee_id, assignment_group_id, contact_ids };
             tickets.insert(id, (ctx.clone(), title.clone()));
             if !kinds.contains(&Kind::Ticket) {
                 continue;
@@ -602,23 +619,32 @@ fn urlencode(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
-async fn search(
-    State(state): State<AppState>,
-    CurrentUser(me): CurrentUser,
-    QueryParams(p): QueryParams<Params>,
-) -> AppResult<Json<Results>> {
-    let limit = p.limit.unwrap_or(20).clamp(1, 100);
-    let mut q = query::parse(&p.q);
+/// What filters can name: people, contacts and groups. Loaded once per
+/// request, however many queries use it.
+struct Lookup {
+    users: Vec<User>,
+    users_by_id: HashMap<i64, User>,
+    contacts: Vec<(i64, String, Option<String>)>,
+    groups: Vec<(i64, String)>,
+}
 
-    let users: Vec<User> =
-        sqlx::query_as(&format!("{} ORDER BY u.username", crate::users::USER_SELECT)).fetch_all(&state.db).await?;
-    let users_by_id: HashMap<i64, User> = users.iter().map(|u| (u.id, u.clone())).collect();
+impl Lookup {
+    async fn load(state: &AppState) -> AppResult<Self> {
+        let users: Vec<User> =
+            sqlx::query_as(&format!("{} ORDER BY u.username", crate::users::USER_SELECT)).fetch_all(&state.db).await?;
+        let users_by_id = users.iter().map(|u| (u.id, u.clone())).collect();
+        let contacts = sqlx::query_as("SELECT id, name, email FROM contacts").fetch_all(&state.db).await?;
+        let groups = sqlx::query_as("SELECT id, name FROM groups").fetch_all(&state.db).await?;
+        Ok(Self { users, users_by_id, contacts, groups })
+    }
+}
 
-    // Look up the people and contacts that filters name.
+/// Looks up the people, contacts and groups that filters name. Names that
+/// match nothing add a warning.
+fn resolve(filters: Vec<query::Filter>, lk: &Lookup, me: &User, warnings: &mut Vec<String>) -> Vec<Resolved> {
     let mut resolved = Vec::new();
-    let mut contacts: Option<Vec<(i64, String, Option<String>)>> = None;
-    for f in std::mem::take(&mut q.filters) {
-        if !matches!(f.key, Key::Assigned | Key::By | Key::Contact) {
+    for f in filters {
+        if !matches!(f.key, Key::Assigned | Key::By | Key::Contact | Key::Group) {
             resolved.push(Resolved::Plain(f));
             continue;
         }
@@ -628,18 +654,18 @@ async fn search(
             let Value::Name(name) = v else { continue };
             let before = ids.len();
             match (f.key, name.as_str()) {
-                (Key::Assigned, "none" | "nobody" | "unassigned") => none = true,
+                (Key::Assigned | Key::Group, "none" | "nobody" | "unassigned") => none = true,
                 (Key::Assigned | Key::By, "me") => {
                     ids.insert(me.id);
                 }
                 (Key::Assigned | Key::By, _) => {
                     // An exact username wins over names that merely contain it.
-                    match users.iter().find(|u| u.username.eq_ignore_ascii_case(name)) {
+                    match lk.users.iter().find(|u| u.username.eq_ignore_ascii_case(name)) {
                         Some(u) => {
                             ids.insert(u.id);
                         }
                         None => ids.extend(
-                            users
+                            lk.users
                                 .iter()
                                 .filter(|u| {
                                     let texts =
@@ -650,31 +676,92 @@ async fn search(
                         ),
                     }
                 }
-                _ => {
-                    if contacts.is_none() {
-                        contacts =
-                            Some(sqlx::query_as("SELECT id, name, email FROM contacts").fetch_all(&state.db).await?);
+                (Key::Group, _) => {
+                    // An exact group name wins over names that merely contain it.
+                    match lk.groups.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)) {
+                        Some((id, _)) => {
+                            ids.insert(*id);
+                        }
+                        None => ids.extend(
+                            lk.groups.iter().filter(|(_, n)| name_matches(name, &[n.as_str()])).map(|(id, _)| *id),
+                        ),
                     }
-                    let list = contacts.as_ref().unwrap();
-                    ids.extend(
-                        list.iter()
-                            .filter(|(_, n, e)| {
-                                name_matches(
-                                    name,
-                                    &[Some(n.as_str()), e.as_deref()].into_iter().flatten().collect::<Vec<_>>(),
-                                )
-                            })
-                            .map(|(id, _, _)| *id),
-                    );
                 }
+                _ => ids.extend(
+                    lk.contacts
+                        .iter()
+                        .filter(|(_, n, e)| {
+                            name_matches(
+                                name,
+                                &[Some(n.as_str()), e.as_deref()].into_iter().flatten().collect::<Vec<_>>(),
+                            )
+                        })
+                        .map(|(id, _, _)| *id),
+                ),
             }
             if ids.len() == before && !none && name != "me" {
-                let what = if f.key == Key::Contact { "contact" } else { "user" };
-                q.warnings.push(format!("No {what} matches '{name}'"));
+                let what = match f.key {
+                    Key::Contact => "contact",
+                    Key::Group => "group",
+                    _ => "user",
+                };
+                warnings.push(format!("No {what} matches '{name}'"));
             }
         }
         resolved.push(Resolved::Ids { key: f.key, ids, none, negate: f.negate, raw: f.raw });
     }
+    resolved
+}
+
+/// Whether a candidate passes every filter (words are scored separately).
+fn passes(resolved: &[Resolved], c: &Candidate, me: i64) -> bool {
+    resolved.iter().all(|f| match f {
+        Resolved::Plain(pf) if matches!(pf.key, Key::After | Key::Before) => time_matches(pf, c),
+        Resolved::Plain(pf) if pf.key == Key::Type => true,
+        _ => f.matches(c, me),
+    })
+}
+
+/// The tickets each query (search syntax, e.g. a queue's) matches for `me`:
+/// ticket ids, most recently updated first, plus the query's warnings.
+/// Tickets are loaded once for all the queries.
+pub async fn ticket_queries(state: &AppState, me: &User, queries: &[&str]) -> AppResult<Vec<(Vec<i64>, Vec<String>)>> {
+    let lk = Lookup::load(state).await?;
+    let candidates = load(state, &HashSet::from([Kind::Ticket]), me, &lk.users_by_id).await?;
+    let mut out = Vec::new();
+    for text in queries {
+        let mut q = query::parse(text);
+        let resolved = resolve(std::mem::take(&mut q.filters), &lk, me, &mut q.warnings);
+        // A filter that can't apply to tickets (is:public, type:note) means
+        // no tickets, as it would in search.
+        let for_tickets = resolved.iter().all(|f| f.applies_to(Kind::Ticket))
+            && resolved.iter().all(|f| match f {
+                Resolved::Plain(pf) if pf.key == Key::Type => {
+                    pf.values.contains(&Value::Kind(Kind::Ticket)) != pf.negate
+                }
+                _ => true,
+            });
+        let mut hits: Vec<&Candidate> = if for_tickets {
+            candidates.iter().filter(|c| passes(&resolved, c, me.id) && score(c, &q.terms).is_some()).collect()
+        } else {
+            Vec::new()
+        };
+        hits.sort_by(|a, b| b.sort_time.cmp(&a.sort_time).then(b.ticket_number.cmp(&a.ticket_number)));
+        out.push((hits.iter().filter_map(|c| c.ticket_number).collect(), q.warnings));
+    }
+    Ok(out)
+}
+
+async fn search(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    QueryParams(p): QueryParams<Params>,
+) -> AppResult<Json<Results>> {
+    let limit = p.limit.unwrap_or(20).clamp(1, 100);
+    let mut q = query::parse(&p.q);
+
+    let lk = Lookup::load(&state).await?;
+    let resolved = resolve(std::mem::take(&mut q.filters), &lk, &me, &mut q.warnings);
 
     // The kinds to search: those every filter can speak to, narrowed by type:.
     let mut kinds: HashSet<Kind> = Kind::ALL
@@ -695,17 +782,11 @@ async fn search(
         }
     }
 
-    let candidates = load(&state, &kinds, &me, &users_by_id).await?;
+    let candidates = load(&state, &kinds, &me, &lk.users_by_id).await?;
     let positive: Vec<&query::Term> = q.terms.iter().filter(|t| !t.negate).collect();
     let mut hits: Vec<(u32, Candidate)> = candidates
         .into_iter()
-        .filter(|c| {
-            resolved.iter().all(|f| match f {
-                Resolved::Plain(pf) if matches!(pf.key, Key::After | Key::Before) => time_matches(pf, c),
-                Resolved::Plain(pf) if pf.key == Key::Type => true,
-                _ => f.matches(c, me.id),
-            })
-        })
+        .filter(|c| passes(&resolved, c, me.id))
         .filter_map(|c| score(&c, &q.terms).map(|s| (s, c)))
         .collect();
     hits.sort_by(|(sa, a), (sb, b)| sb.cmp(sa).then(a.kind.cmp(&b.kind)).then(b.sort_time.cmp(&a.sort_time)));
@@ -784,6 +865,7 @@ mod tests {
                 parent_id: None,
                 status: "open".into(),
                 assignee_id: Some(2),
+                assignment_group_id: None,
                 contact_ids: vec![],
             }),
             author_id: Some(1),

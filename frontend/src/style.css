@@ -198,3 +198,22 @@ td.forget { text-align: right; }
 .presence-hint { margin: 0; color: var(--accent); }
 @keyframes presence-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .presence-item.writing::before { animation: none; } }
+/* Two-way switch, e.g. Simple / Search syntax. */
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.segmented button { background: none; color: var(--fg); border-radius: 0; padding: 4px 10px; font-size: 13px; }
+.segmented button.on { background: var(--accent); color: #fff; }
+/* The simple queue builder. */
+.builder { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 12px; margin-top: 6px; }
+.builder label { display: flex; flex-direction: column; gap: 4px; }
+.builder label.inline { flex-direction: row; align-items: center; grid-column: 1 / -1; }
+/* Ticket list with its queues on the side. */
+.ticket-layout { display: grid; grid-template-columns: 210px 1fr; gap: 20px; align-items: start; }
+.ticket-layout > .side { position: sticky; top: 12px; }
+.side .count { float: right; font-size: 12px; color: var(--muted); margin-left: 8px; }
+.side-actions { padding: 6px 12px; }
+.queue-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.queue-head h2 { margin: 0; }
+@media (max-width: 800px) {
+  .ticket-layout { grid-template-columns: 1fr; }
+  .ticket-layout > .side { position: static; flex-direction: row; flex-wrap: wrap; }
+}
