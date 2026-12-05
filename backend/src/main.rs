@@ -128,7 +128,10 @@ async fn main() -> anyhow::Result<()> {
         .nest("/events", live::router())
         .nest("/notifications", notifications::router())
         .nest("/presence", presence::router())
-        .layer(axum::middleware::from_fn_with_state(state.clone(), live::announce_writes));
+        .layer(axum::middleware::from_fn_with_state(state.clone(), live::announce_writes))
+        // Unknown API paths are a JSON 404, not the web app's page.
+        .fallback(|| async { error::AppError::NotFound })
+        .layer(axum::middleware::map_response(error::json_errors));
 
     // Serve the built Vue app; unknown paths fall back to index.html so the
     // client-side router can handle deep links like /tickets/TICK00001.
