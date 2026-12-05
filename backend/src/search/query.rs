@@ -1,7 +1,7 @@
 //! Parsing a search query. Words are fuzzy-matched; `"quoted phrases"` must
 //! appear as written; `-word` excludes. `key:value` is a filter, written
 //! inline: `assigned:blair`, `status:open,blocked` (a comma means "or"),
-//! `contact:"Ann Lee"`, `-is:done`. Words that look like filters but use an
+//! `contact:"Ann Lee"`, `ci:CI00001`, `cikind:server`, `-is:done`. Words that look like filters but use an
 //! unknown key (a URL's `https:`) are searched as text.
 
 use std::fmt;
@@ -22,6 +22,11 @@ pub enum Key {
     Contact,
     /// The ticket's assignment group.
     Group,
+    /// A CI linked to the ticket (by ID or name).
+    Ci,
+    /// The kind of a CI linked to the ticket. (`kind:` is taken: it is an
+    /// alias of `type:`, the kind of result.)
+    CiKind,
     Parent,
     After,
     Before,
@@ -37,6 +42,8 @@ impl Key {
             "by" | "author" | "creator" | "created_by" => Key::By,
             "contact" | "caller" => Key::Contact,
             "group" | "team" | "assignment_group" => Key::Group,
+            "ci" | "asset" | "cis" => Key::Ci,
+            "cikind" | "ci_kind" | "assetkind" | "asset_kind" => Key::CiKind,
             "parent" | "under" => Key::Parent,
             "after" | "since" => Key::After,
             "before" | "until" => Key::Before,
@@ -53,6 +60,8 @@ impl Key {
             Key::By => "by",
             Key::Contact => "contact",
             Key::Group => "group",
+            Key::Ci => "ci",
+            Key::CiKind => "cikind",
             Key::Parent => "parent",
             Key::After => "after",
             Key::Before => "before",
@@ -76,12 +85,14 @@ pub enum Kind {
     User,
     Group,
     Monitor,
+    /// A configuration item.
+    Ci,
     Page,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] =
-        [Kind::Ticket, Kind::Note, Kind::Contact, Kind::User, Kind::Group, Kind::Monitor, Kind::Page];
+    pub const ALL: [Kind; 8] =
+        [Kind::Ticket, Kind::Note, Kind::Contact, Kind::User, Kind::Group, Kind::Monitor, Kind::Ci, Kind::Page];
 
     fn from_name(s: &str) -> Option<Kind> {
         Some(match s.trim_end_matches('s') {
@@ -92,6 +103,7 @@ impl Kind {
             "group" => Kind::Group,
             "monitor" | "health" | "check" | "health-check" | "healthcheck" => Kind::Monitor,
             "page" | "setting" => Kind::Page,
+            "ci" | "asset" | "configuration-item" | "configuration_item" => Kind::Ci,
             _ => return None,
         })
     }
@@ -257,7 +269,7 @@ fn parse_value(key: Key, v: &str) -> Result<Value, String> {
             _ => need(parse_id(v).map(Value::Ticket), "a ticket id or none"),
         },
         Key::After | Key::Before => need(time_value(&lower).map(Value::Time), "a date (2026-12-01, today, 7d, 2w)"),
-        Key::Assigned | Key::By | Key::Contact | Key::Group => Ok(Value::Name(lower)),
+        Key::Assigned | Key::By | Key::Contact | Key::Group | Key::Ci | Key::CiKind => Ok(Value::Name(lower)),
     }
 }
 
@@ -362,5 +374,17 @@ mod tests {
         assert!(time_value("7d").is_some());
         assert!(time_value("2026-13-01").is_none());
         assert!(time_value("soon").is_none());
+    }
+
+    #[test]
+    fn parses_ci_filters() {
+        let q = parse("ci:CI00001 cikind:\"Network device\" -asset:none type:ci");
+        assert_eq!(q.filters[0].key, Key::Ci);
+        assert_eq!(q.filters[0].values, vec![Value::Name("ci00001".into())]);
+        assert_eq!(q.filters[1].key, Key::CiKind);
+        assert_eq!(q.filters[1].values, vec![Value::Name("network device".into())]);
+        assert_eq!(q.filters[2].key, Key::Ci);
+        assert!(q.filters[2].negate);
+        assert_eq!(q.filters[3].values, vec![Value::Kind(Kind::Ci)]);
     }
 }
