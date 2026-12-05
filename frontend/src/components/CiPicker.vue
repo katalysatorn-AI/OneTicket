@@ -9,7 +9,7 @@ import { api } from '../api'
 const model = defineModel({ default: null })
 const props = defineProps({
   exclude: { type: String, default: '' },
-  placeholder: { type: String, default: 'Search CIs by name or ID…' },
+  placeholder: { type: String, default: 'Search Configuration Items by name or ID…' },
   hideRetired: { type: Boolean, default: false },
 })
 
@@ -60,7 +60,7 @@ function pick(c) {
           <button type="button" class="link" @click="pick(c)"><span class="mono">{{ c.id }}</span> {{ c.name }}</button>
           <span class="muted small">{{ [c.kind, c.status !== 'active' ? c.status : ''].filter(Boolean).join(' · ') }}</span>
         </li>
-        <li v-if="!results.length" class="muted">No CIs match “{{ searched.trim() }}”.</li>
+        <li v-if="!results.length" class="muted">No Configuration Items match “{{ searched.trim() }}”.</li>
       </ul>
     </template>
   </div>

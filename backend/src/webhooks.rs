@@ -348,10 +348,10 @@ async fn apply(
     // admin said "no CI", and only once per service.
     let mut ci_task = existing.as_ref().and_then(|s| s.ci_task_ticket_id);
     if let Some(ci) = ci_id {
-        finish_ci_task(tx, ci_task, Some(ci), None, &format!("{} now matches its CI by name.", ev.name)).await?;
+        finish_ci_task(tx, ci_task, Some(ci), None, &format!("{} now matches its Configuration Item by name.", ev.name)).await?;
     } else if signal == Signal::Down && ci_source.as_deref() != Some("manual") && ci_task.is_none() {
         let task = open_ci_task(tx, hook, ev, ticket_id).await?;
-        outcome.push_str(&format!("; no CI, so opened {} to create one", format_id(task)));
+        outcome.push_str(&format!("; no Configuration Item, so opened {} to create one", format_id(task)));
         ci_task = Some(task);
     }
     if let (Signal::Down, Some(tid), Some(ci)) = (signal, ticket_id, ci_id) {
@@ -400,14 +400,14 @@ async fn apply(
 
 /// Opens the task "Create a CI for <service>", in the system user's name.
 async fn open_ci_task(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event, outage: Option<i64>) -> AppResult<i64> {
-    let title = format!("Create a CI for {}", ev.name);
+    let title = format!("Create a Configuration Item for {}", ev.name);
     let outage = outage.map(|t| format!(" ({})", format_id(t))).unwrap_or_default();
     let description = format!(
-        "The webhook \"{hook}\" reported **{name}** as {status}{outage}, but no CI matches it, so its outage \
+        "The webhook \"{hook}\" reported **{name}** as {status}{outage}, but no Configuration Item matches it, so its outage \
          tickets can't say what is affected.\n\n\
-         Use **CI for this service** on this ticket to create a CI for {name}, or to link an existing one. \
-         That links the service to the CI, adds the CI to its open outage ticket and resolves this task. \
-         If {name} shouldn't have a CI, an admin can choose *No CI* there instead.",
+         Use **Configuration Item for this service** on this ticket to create a Configuration Item for {name}, or to link an existing one. \
+         That links the service to the Configuration Item, adds the Configuration Item to its open outage ticket and resolves this task. \
+         If {name} shouldn't have a Configuration Item, an admin can choose *No Configuration Item* there instead.",
         hook = hook.name,
         name = ev.name,
         status = ev.status,
@@ -440,7 +440,7 @@ async fn finish_ci_task(
         crate::cis::link_to_ticket(tx, task, ci).await?;
     }
     tickets::resolve(tx, task).await?;
-    let body = format!("{note} Resolved automatically, as the service's CI is settled.");
+    let body = format!("{note} Resolved automatically, as the service's Configuration Item is settled.");
     match by {
         Some(user) => {
             sqlx::query("INSERT INTO ticket_notes (ticket_id, author_id, body) VALUES (?, ?, ?)")
@@ -528,7 +528,7 @@ pub async fn do_ci_task(
             None
         }
         Some(raw) => {
-            let ci = crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a CI ID")))?;
+            let ci = crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a Configuration Item ID")))?;
             let status: Option<String> =
                 sqlx::query_scalar("SELECT status FROM cis WHERE id = ?").bind(ci).fetch_optional(&state.db).await?;
             match status.as_deref() {
@@ -550,7 +550,7 @@ pub async fn do_ci_task(
     }
     let note = match ci {
         Some(ci) => format!("Linked the service {} to {}.", task.service, crate::cis::format_id(ci)),
-        None => format!("Set the service {} to have no CI.", task.service),
+        None => format!("Set the service {} to have no Configuration Item.", task.service),
     };
     // (A task that's already resolved or closed is left as it is.)
     finish_ci_task(&mut tx, Some(tid), ci, Some(me.id), &note).await?;
@@ -936,13 +936,13 @@ async fn set_service_ci(
         (found, found.map(|_| "name"))
     } else {
         let Some(choice) = req.ci_id else {
-            return Err(AppError::BadRequest("give ci_id (a CI ID or null) or match_by_name".into()));
+            return Err(AppError::BadRequest("give ci_id (a Configuration Item ID or null) or match_by_name".into()));
         };
         let ci = match choice.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             None => None,
             Some(raw) => {
                 let ci =
-                    crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a CI ID")))?;
+                    crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a Configuration Item ID")))?;
                 let status: Option<String> =
                     sqlx::query_scalar("SELECT status FROM cis WHERE id = ?").bind(ci).fetch_optional(&mut *tx).await?;
                 match status.as_deref() {
@@ -967,7 +967,7 @@ async fn set_service_ci(
     if ci.is_some() || source == Some("manual") {
         let note = match ci {
             Some(ci) => format!("Linked the service {name} to {} in Settings.", crate::cis::format_id(ci)),
-            None => format!("Set the service {name} to have no CI in Settings."),
+            None => format!("Set the service {name} to have no Configuration Item in Settings."),
         };
         finish_ci_task(&mut tx, task, ci, Some(me.id), &note).await?;
     }
@@ -1140,7 +1140,7 @@ mod tests {
             .unwrap();
         let title: String =
             sqlx::query_scalar("SELECT title FROM tickets WHERE id = ?").bind(task).fetch_one(&mut *tx).await.unwrap();
-        assert_eq!(title, "Create a CI for Jellyfin");
+        assert_eq!(title, "Create a Configuration Item for Jellyfin");
         let up = read(
             br#"{"event":"resource_healthy","status":"healthy","data":{"resourceName":"Jellyfin"}}"#,
             &HashMap::new(),

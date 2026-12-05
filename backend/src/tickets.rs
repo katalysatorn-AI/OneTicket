@@ -485,7 +485,7 @@ async fn check_contacts(state: &AppState, ids: &[i64]) -> AppResult<Vec<i64>> {
 async fn check_cis(db: &sqlx::SqlitePool, ids: &[String], keep: &[i64]) -> AppResult<Vec<i64>> {
     let mut out: Vec<i64> = Vec::new();
     for raw in ids {
-        let id = crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a CI ID")))?;
+        let id = crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a Configuration Item ID")))?;
         if out.contains(&id) {
             continue;
         }

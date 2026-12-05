@@ -150,7 +150,7 @@ const every = (secs) => (secs % 60 === 0 ? `${secs / 60} min` : `${secs} s`)
           <div>{{ m.name }}</div>
           <a :href="m.url" target="_blank" rel="noopener" class="small mono">{{ m.url }}</a>
           <div class="muted small">every {{ every(m.interval_secs) }} · down after {{ m.failure_threshold }} failed</div>
-          <div v-if="m.ci" class="small">CI <RouterLink :to="`/cis/${m.ci}`" class="mono">{{ m.ci }}</RouterLink> {{ m.ci_name }}</div>
+          <div v-if="m.ci" class="small">Configuration Item <RouterLink :to="`/cis/${m.ci}`" class="mono">{{ m.ci }}</RouterLink> {{ m.ci_name }}</div>
         </td>
         <td class="small">
           <div :title="m.last_checked_at || ''">{{ ago(m.last_checked_at) }}</div>
@@ -181,7 +181,7 @@ const every = (secs) => (secs % 60 === 0 ? `${secs / 60} min` : `${secs} s`)
         <label>Failures before down <input v-model="editing.failure_threshold" type="number" min="1" max="100" required /></label>
       </div>
       <div class="field">
-        <span>CI <span class="hint">what this URL is; its outage tickets get this CI</span></span>
+        <span>Configuration Item <span class="hint">what this URL is; its outage tickets get this Configuration Item</span></span>
         <CiPicker v-model="editing.ciPick" hide-retired />
       </div>
       <label class="inline"><input type="checkbox" v-model="editing.enabled" /> Check this URL</label>

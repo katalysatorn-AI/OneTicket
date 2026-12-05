@@ -34,8 +34,8 @@ watch(filters, () => {
 
 <template>
   <div class="section-title">
-    <h1>CIs</h1>
-    <RouterLink to="/cis/new" class="button">New CI</RouterLink>
+    <h1>Configuration Items</h1>
+    <RouterLink to="/cis/new" class="button">New Configuration Item</RouterLink>
   </div>
   <p class="muted small">Configuration items: the services, applications, servers and devices tickets are about.</p>
 
@@ -68,7 +68,7 @@ watch(filters, () => {
         <td>{{ c.owner_group || '—' }}</td>
         <td>{{ c.child_count || '' }}</td>
       </tr>
-      <tr v-if="!cis.length"><td colspan="6" class="muted">No CIs found.</td></tr>
+      <tr v-if="!cis.length"><td colspan="6" class="muted">No Configuration Items found.</td></tr>
     </tbody>
   </table>
 </template>

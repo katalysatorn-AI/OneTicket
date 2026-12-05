@@ -63,7 +63,7 @@ function submit() {
     <label>Short description <input v-model="title" required maxlength="200" /></label>
     <div class="field"><span>Long description</span><MarkdownEditor v-model="description" :rows="5" /></div>
     <div class="field"><span>Contacts (affected users / callers)</span><ContactsPicker v-model="contacts" /></div>
-    <div class="field"><span>CIs (what the ticket is about)</span><CisPicker v-model="cis" /></div>
+    <div class="field"><span>Configuration Items (what the ticket is about)</span><CisPicker v-model="cis" /></div>
     <div class="row ticket-priority">
       <label>Users affected
         <select v-model="impact"><option v-for="i in IMPACTS" :key="i.value" :value="i.value">{{ i.label }}</option></select>

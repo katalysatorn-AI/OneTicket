@@ -146,7 +146,7 @@ async function reactivate() {
 
 async function remove() {
   const kids = ci.value.children.length
-  const moved = kids ? ` Its ${kids} child CI(s) will move up to ${ci.value.parent_id || 'the top level'}.` : ''
+  const moved = kids ? ` Its ${kids} child Configuration Item(s) will move up to ${ci.value.parent_id || 'the top level'}.` : ''
   if (!confirm(`Delete ${ci.value.id} ${ci.value.name}?${moved}`)) return
   try {
     await api.deleteCi(ci.value.id)
@@ -159,16 +159,16 @@ async function remove() {
 
 <template>
   <nav class="crumbs">
-    <RouterLink to="/cis">CIs</RouterLink>
+    <RouterLink to="/cis">Configuration Items</RouterLink>
     <template v-for="a in ci?.ancestors ?? []" :key="a.id">
       › <RouterLink :to="`/cis/${a.id}`">{{ a.id }}</RouterLink>
     </template>
-    › <span class="mono">{{ isNew ? 'New CI' : props.id }}</span>
+    › <span class="mono">{{ isNew ? 'New Configuration Item' : props.id }}</span>
   </nav>
   <p v-if="error && !editing" class="error">{{ error }}</p>
 
   <form v-if="editing && form" class="card stack" @submit.prevent="save">
-    <h2>{{ isNew ? 'New CI' : `Edit ${props.id}` }}</h2>
+    <h2>{{ isNew ? 'New Configuration Item' : `Edit ${props.id}` }}</h2>
     <label>Name <input v-model="form.name" required maxlength="200" /></label>
     <div class="grid2">
       <label>Kind
@@ -182,7 +182,7 @@ async function remove() {
           <option v-for="s in isNew ? STATUSES.filter((x) => x !== 'retired') : STATUSES" :key="s" :value="s">{{ s }}</option>
         </select>
         <span v-if="form.status === 'retired' && ci?.status !== 'retired'" class="hint">
-          A retired CI is read-only and can't be linked to tickets. Retire it once the work on it is done.
+          A retired Configuration Item is read-only and can't be linked to tickets. Retire it once the work on it is done.
         </span>
       </label>
       <label>Owner group
@@ -190,11 +190,11 @@ async function remove() {
           <option value="">None</option>
           <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
         </select>
-        <span class="hint">Its members can edit this CI.<template v-if="!session.user?.is_admin"> Pick a group you are in.</template></span>
+        <span class="hint">Its members can edit this Configuration Item.<template v-if="!session.user?.is_admin"> Pick a group you are in.</template></span>
       </label>
       <div class="field"><span>Contact</span><ContactPicker v-model="form.contact" /></div>
     </div>
-    <div class="field"><span>Parent CI</span><CiPicker v-model="form.parent" :exclude="isNew ? '' : props.id" hide-retired /></div>
+    <div class="field"><span>Parent Configuration Item</span><CiPicker v-model="form.parent" :exclude="isNew ? '' : props.id" hide-retired /></div>
     <div class="field"><span>Description</span><MarkdownEditor v-model="form.description" :rows="4" /></div>
     <div class="field">
       <span>Details <span class="hint">e.g. IP address, serial number, location</span></span>
@@ -231,14 +231,14 @@ async function remove() {
         <template v-for="a in ci.attributes" :key="a.key"><dt>{{ a.key }}</dt><dd>{{ a.value || '—' }}</dd></template>
       </dl>
       <div v-if="ci.description.trim()" class="markdown" v-html="renderMarkdown(ci.description)" />
-      <p v-if="ci.status === 'retired'" class="notice">This CI is retired, so it is read-only.</p>
-      <p v-else-if="!ci.can_edit" class="muted small">Only members of the owner group and admins can edit this CI.</p>
+      <p v-if="ci.status === 'retired'" class="notice">This Configuration Item is retired, so it is read-only.</p>
+      <p v-else-if="!ci.can_edit" class="muted small">Only members of the owner group and admins can edit this Configuration Item.</p>
     </div>
 
     <div class="card stack">
       <div class="section-title">
         <h2>Children</h2>
-        <RouterLink v-if="ci.can_edit" :to="{ path: '/cis/new', query: { parent: ci.id } }" class="button">Add child CI</RouterLink>
+        <RouterLink v-if="ci.can_edit" :to="{ path: '/cis/new', query: { parent: ci.id } }" class="button">Add child Configuration Item</RouterLink>
       </div>
       <ul v-if="ci.children.length" class="children">
         <li v-for="c in ci.children" :key="c.id">
@@ -248,7 +248,7 @@ async function remove() {
           <span class="badge" :class="`ci-${c.status}`">{{ c.status }}</span>
         </li>
       </ul>
-      <p v-else class="muted">No child CIs.</p>
+      <p v-else class="muted">No child Configuration Items.</p>
     </div>
 
     <div class="card stack">
@@ -260,8 +260,8 @@ async function remove() {
           <span class="badge" :class="t.status">{{ statusLabel(t.status) }}</span>
         </li>
       </ul>
-      <p v-else class="muted">No tickets are about this CI.</p>
-      <p v-if="ci.status !== 'retired'" class="muted small">A CI can't be retired while open tickets are about it.</p>
+      <p v-else class="muted">No tickets are about this Configuration Item.</p>
+      <p v-if="ci.status !== 'retired'" class="muted small">A Configuration Item can't be retired while open tickets are about it.</p>
     </div>
 
     <div v-if="ci.checks.length" class="card stack">
@@ -273,7 +273,7 @@ async function remove() {
           <span class="muted small">{{ c.kind === 'monitor' ? 'URL check' : `via ${c.source}` }}</span>
         </li>
       </ul>
-      <p class="muted small">When one of these goes down, its ticket gets this CI.</p>
+      <p class="muted small">When one of these goes down, its ticket gets this Configuration Item.</p>
     </div>
 
     <div class="card stack">
@@ -281,7 +281,7 @@ async function remove() {
         <h2>History</h2>
         <label class="inline small"><input v-model="showChanges" type="checkbox" /> Show changes</label>
       </div>
-      <p class="muted small">Notes and every change to this CI, newest first. Notes are internal and never emailed.</p>
+      <p class="muted small">Notes and every change to this Configuration Item, newest first. Notes are internal and never emailed.</p>
       <form v-if="ci.status !== 'retired'" class="stack" @submit.prevent="addNote">
         <textarea v-model="note" rows="3" placeholder="Add a note (markdown)…" required />
         <div><button>Add note</button></div>

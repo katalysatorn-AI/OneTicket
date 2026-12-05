@@ -413,7 +413,7 @@ fn clean_attributes(attrs: &[Attribute]) -> AppResult<Vec<Attribute>> {
         out.push(Attribute { key: key.into(), value: value.into() });
     }
     if out.len() > MAX_ATTRIBUTES {
-        return Err(AppError::BadRequest(format!("a CI can have up to {MAX_ATTRIBUTES} details")));
+        return Err(AppError::BadRequest(format!("a Configuration Item can have up to {MAX_ATTRIBUTES} details")));
     }
     Ok(out)
 }
@@ -455,7 +455,7 @@ async fn clean(db: &SqlitePool, req: CiInput, id: Option<i64>, keep_parent: Opti
     let parent = match req.parent_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         None => None,
         Some(p) => {
-            let pid = parse_id(p).ok_or_else(|| AppError::BadRequest(format!("{p} isn't a CI ID")))?;
+            let pid = parse_id(p).ok_or_else(|| AppError::BadRequest(format!("{p} isn't a Configuration Item ID")))?;
             let status: Option<String> =
                 sqlx::query_scalar("SELECT status FROM cis WHERE id = ?").bind(pid).fetch_optional(db).await?;
             match status.as_deref() {
@@ -472,7 +472,7 @@ async fn clean(db: &SqlitePool, req: CiInput, id: Option<i64>, keep_parent: Opti
             if let Some(id) = id {
                 if creates_cycle(db, id, pid).await? {
                     return Err(AppError::BadRequest(format!(
-                        "{} can't be the parent of {}: it is the CI itself or one of its children",
+                        "{} can't be the parent of {}: it is the Configuration Item itself or one of its children",
                         format_id(pid),
                         format_id(id)
                     )));
@@ -536,7 +536,7 @@ async fn save_attributes(tx: &mut sqlx::SqliteConnection, id: i64, attrs: &[Attr
 }
 
 fn not_owner() -> AppError {
-    AppError::BadRequest("pick an owner group you are a member of (only admins can give CIs to other groups)".into())
+    AppError::BadRequest("pick an owner group you are a member of (only admins can give Configuration Items to other groups)".into())
 }
 
 async fn create(
@@ -546,7 +546,7 @@ async fn create(
 ) -> AppResult<Json<CiDetail>> {
     let c = clean(&state.db, req, None, None).await?;
     if c.status == "retired" {
-        return Err(AppError::BadRequest("a new CI can't start out retired".into()));
+        return Err(AppError::BadRequest("a new Configuration Item can't start out retired".into()));
     }
     if !Access::of(&state.db, &me).await?.manages(c.owner_group_id) {
         return Err(not_owner());
@@ -854,7 +854,7 @@ async fn delete_kind(
     let kind = fetch_kind(&state.db, id).await?;
     if kind.ci_count > 0 {
         return Err(AppError::Conflict(format!(
-            "{} is used by {} CI(s); give them another kind first",
+            "{} is used by {} Configuration Item(s); give them another kind first",
             kind.name, kind.ci_count
         )));
     }

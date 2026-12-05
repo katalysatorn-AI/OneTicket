@@ -22,7 +22,7 @@ async function logout() {
     <div v-if="session.user" class="who">
       <RouterLink to="/tickets">Tickets</RouterLink>
       <RouterLink to="/contacts">Contacts</RouterLink>
-      <RouterLink to="/cis">CIs</RouterLink>
+      <RouterLink to="/cis">Configuration Items</RouterLink>
       <RouterLink to="/settings">Settings</RouterLink>
       <NotificationBell />
       <span class="muted">{{ session.user.display_name || session.user.username }}</span>
