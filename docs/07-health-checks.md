@@ -12,9 +12,22 @@ Admins paste one or more URLs (one per line) under **Settings → Health checks*
 
 When a URL goes down, a ticket *"{name} is down"* is opened with the error, in the name of the admin who added the check. The first good check after that resolves it (applying the usual [resolve rules](02-tickets.md#resolve-rules)) and adds an internal note from *Health check*.
 
-- A check never has more than one open ticket. If someone resolves or closes it while the URL is still down, no new one is opened until the URL has come back and gone down again.
+- A check never has more than one open ticket. When the URL goes down, what happens depends on its last ticket ([the outage rule](#when-a-service-goes-down-again)).
+- After the URL comes back, the check keeps the link to its resolved ticket, so the next outage reopens it.
 - Pausing or deleting a check leaves its ticket as it is.
 - *Check now* runs a check straight away; it counts like a scheduled one.
+
+## When a service goes down again
+
+URL checks and webhooks follow the same rule, based on the last ticket the check opened:
+
+| Last ticket | What happens |
+|---|---|
+| open, in progress or blocked | It's kept, with a note that the service is down again. |
+| resolved | It's **reopened** (back to *open*), with a note saying why. |
+| closed, deleted, or none | A **new ticket** is opened. |
+
+So *resolved* means "fixed, unless it comes back", while *closed* is final.
 
 ## Webhooks
 
@@ -22,10 +35,9 @@ A **webhook** check lets another system tell OneTicket when a service goes down 
 
 The caller can't know ticket numbers, so OneTicket tracks each **service** the webhook reports on by name.
 
-- When a service is reported down, a ticket *"{service} is {status}"* (e.g. *"Plex is unhealthy"*) is opened in the name of the admin who added the webhook, unless that service already has one open.
-- When it's reported up again, the ticket is resolved with an internal note.
+- When a service is reported down, a ticket *"{service} is {status}"* (e.g. *"Plex is unhealthy"*) is opened in the name of the admin who added the webhook, following [the outage rule](#when-a-service-goes-down-again).
+- When it's reported up again, the ticket is resolved with an internal note. The service keeps the link to it, so the next outage reopens it.
 - A status change while it's down (*degraded* → *unhealthy*) is noted on the ticket; repeats are not.
-- As with URL checks, if someone resolves or closes the ticket while the service is still down, no new ticket is opened until it has come back and gone down again.
 - The last 50 calls per webhook are listed with what OneTicket did, and with the body that was sent.
 
 ### Pangolin
