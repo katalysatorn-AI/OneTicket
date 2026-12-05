@@ -2,7 +2,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, STATUSES, statusLabel } from '../api'
-import ContactPicker from '../components/ContactPicker.vue'
+import ContactsPicker from '../components/ContactsPicker.vue'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
@@ -162,6 +162,10 @@ async function addNote() {
   }
 }
 
+// Who a public note goes to: contacts with an email address get one shared email.
+const emailed = computed(() => ticket.value?.contacts.filter((c) => c.email) ?? [])
+const notEmailed = computed(() => ticket.value?.contacts.filter((c) => !c.email) ?? [])
+
 const EMAIL_LABELS = { pending: 'Sending email…', sent: 'Emailed', failed: 'Email failed', skipped: 'Not emailed' }
 
 // --- Child and parent tickets ---
@@ -257,8 +261,8 @@ onUnmounted(stopLive)
         </p>
       </form>
       <div class="field">
-        <span>Contact (affected user / caller)</span>
-        <ContactPicker :model-value="ticket.contact" @update:model-value="patch({ contact_id: $event?.id ?? null })" />
+        <span>Contacts (affected users / callers)</span>
+        <ContactsPicker :model-value="ticket.contacts" @update:model-value="patch({ contact_ids: $event.map((c) => c.id) })" />
       </div>
       <p class="muted small">Opened by {{ ticket.created_by || 'a deleted user' }} · {{ ticket.created_at }} · updated {{ ticket.updated_at }}</p>
     </div>
@@ -285,9 +289,9 @@ onUnmounted(stopLive)
           <label class="inline">
             <input type="checkbox" v-model="notePublic" /> Public note
             <span class="hint">
-              <template v-if="!ticket.contact">(no contact on this ticket, so it won't be emailed)</template>
-              <template v-else-if="!ticket.contact.email">({{ ticket.contact.name }} has no email address, so it won't be emailed)</template>
-              <template v-else>(emails {{ ticket.contact.name }} at {{ ticket.contact.email }})</template>
+              <template v-if="!ticket.contacts.length">(no contact on this ticket, so it won't be emailed)</template>
+              <template v-else-if="!emailed.length">(no contact has an email address, so it won't be emailed)</template>
+              <template v-else>(one email to {{ emailed.map((c) => `${c.name} <${c.email}>`).join(', ') }}<template v-if="notEmailed.length">; not {{ notEmailed.map((c) => c.name).join(', ') }}, who {{ notEmailed.length === 1 ? 'has' : 'have' }} no email address</template>)</template>
             </span>
           </label>
           <button :disabled="posting || !noteBody.trim()">{{ notePublic ? 'Add and email' : 'Add note' }}</button>
@@ -355,7 +359,7 @@ onUnmounted(stopLive)
         {{ ticket.id }} is currently under {{ parents[0].id }}. The new ticket goes between them:
         {{ parents[0].id }} › new ticket › {{ ticket.id }}.
       </p>
-      <TicketForm :contact="ticket.contact" :error="relatedError"
+      <TicketForm :contacts="ticket.contacts" :error="relatedError"
                   :submit-label="newRelated === 'parent' ? 'Create parent' : 'Create child'"
                   @submit="createRelated" />
     </Modal>

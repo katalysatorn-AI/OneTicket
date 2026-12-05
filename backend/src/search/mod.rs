@@ -99,7 +99,7 @@ struct TicketCtx {
     parent_id: Option<i64>,
     status: String,
     assignee_id: Option<i64>,
-    contact_id: Option<i64>,
+    contact_ids: Vec<i64>,
 }
 
 /// How loosely a field may match.
@@ -166,14 +166,16 @@ impl Resolved {
     fn matches(&self, c: &Candidate, me: i64) -> bool {
         let hit = match self {
             Resolved::Ids { key, ids, none, .. } => {
-                let id = match key {
-                    Key::Assigned => c.ticket.as_ref().and_then(|t| t.assignee_id),
-                    Key::Contact => c.ticket.as_ref().and_then(|t| t.contact_id),
-                    _ => c.author_id,
+                // A ticket can have several contacts: any of them matches.
+                let found: Vec<i64> = match key {
+                    Key::Assigned => c.ticket.as_ref().and_then(|t| t.assignee_id).into_iter().collect(),
+                    Key::Contact => c.ticket.as_ref().map(|t| t.contact_ids.clone()).unwrap_or_default(),
+                    _ => c.author_id.into_iter().collect(),
                 };
-                match id {
-                    Some(id) => ids.contains(&id),
-                    None => *none,
+                if found.is_empty() {
+                    *none
+                } else {
+                    found.iter().any(|id| ids.contains(id))
                 }
             }
             Resolved::Plain(f) => f.values.iter().any(|v| value_matches(v, c, me)),
@@ -311,28 +313,37 @@ async fn load(
     let contact_names: HashMap<i64, &str> = contacts.iter().map(|c| (c.0, c.1.as_str())).collect();
 
     if need_tickets {
-        type Row = (i64, Option<i64>, String, String, String, Option<i64>, Option<i64>, Option<i64>, String, String);
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT id, parent_id, title, description, status, created_by, assignee_id, contact_id, created_at, updated_at FROM tickets",
+        let mut ticket_contacts: HashMap<i64, Vec<i64>> = HashMap::new();
+        let links: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT ticket_id, contact_id FROM ticket_contacts ORDER BY ticket_id, position, contact_id",
         )
         .fetch_all(&state.db)
         .await?;
-        for (id, parent_id, title, description, status, created_by, assignee_id, contact_id, created_at, updated_at) in
-            rows
-        {
+        for (t, c) in links {
+            ticket_contacts.entry(t).or_default().push(c);
+        }
+        type Row = (i64, Option<i64>, String, String, String, Option<i64>, Option<i64>, String, String);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT id, parent_id, title, description, status, created_by, assignee_id, created_at, updated_at FROM tickets",
+        )
+        .fetch_all(&state.db)
+        .await?;
+        for (id, parent_id, title, description, status, created_by, assignee_id, created_at, updated_at) in rows {
             let description = plain_text(&description);
-            let ctx = TicketCtx { parent_id, status: status.clone(), assignee_id, contact_id };
+            let contact_ids = ticket_contacts.remove(&id).unwrap_or_default();
+            let contact_list: Vec<&str> = contact_ids.iter().filter_map(|c| contact_names.get(c).copied()).collect();
+            let ctx = TicketCtx { parent_id, status: status.clone(), assignee_id, contact_ids };
             tickets.insert(id, (ctx.clone(), title.clone()));
             if !kinds.contains(&Kind::Ticket) {
                 continue;
             }
             let tid = format_id(id);
             let assignee = name_of(assignee_id);
-            let contact = contact_id.and_then(|c| contact_names.get(&c)).map(|s| s.to_string());
+            let contact = (!contact_list.is_empty()).then(|| contact_list.join(", "));
             let mut fields =
                 vec![(low(&tid), 5, Field::Id), (low(&title), 3, Field::Short), (low(&description), 1, Field::Long)];
             fields.extend(assignee.iter().map(|a| (low(a), 1, Field::Short)));
-            fields.extend(contact.iter().map(|c| (low(c), 1, Field::Short)));
+            fields.extend(contact_list.iter().map(|c| (low(c), 1, Field::Short)));
             let subtitle = match (&assignee, &contact) {
                 (Some(a), Some(c)) => format!("Assigned to {a} · contact {c}"),
                 (Some(a), None) => format!("Assigned to {a}"),
@@ -769,7 +780,12 @@ mod tests {
             ],
             long_text: Some(description.into()),
             ticket_number: Some(n),
-            ticket: Some(TicketCtx { parent_id: None, status: "open".into(), assignee_id: Some(2), contact_id: None }),
+            ticket: Some(TicketCtx {
+                parent_id: None,
+                status: "open".into(),
+                assignee_id: Some(2),
+                contact_ids: vec![],
+            }),
             author_id: Some(1),
             is_public: None,
         }

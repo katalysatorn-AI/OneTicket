@@ -123,9 +123,12 @@ async fn send(
     };
 
     let row: Option<TicketInfo> = sqlx::query_as(
-        "SELECT t.title, t.description, t.status, c.name AS contact, g.name AS assignment_group, t.parent_id
-         FROM tickets t LEFT JOIN contacts c ON c.id = t.contact_id
-         LEFT JOIN groups g ON g.id = t.assignment_group_id WHERE t.id = ?",
+        "SELECT t.title, t.description, t.status,
+                (SELECT group_concat(name, ', ') FROM (
+                    SELECT c.name FROM ticket_contacts tc JOIN contacts c ON c.id = tc.contact_id
+                    WHERE tc.ticket_id = t.id ORDER BY tc.position, c.id)) AS contact,
+                g.name AS assignment_group, t.parent_id
+         FROM tickets t LEFT JOIN groups g ON g.id = t.assignment_group_id WHERE t.id = ?",
     )
     .bind(ticket_id)
     .fetch_optional(&state.db)
@@ -140,7 +143,7 @@ async fn send(
         .map(|u| format!("{}/tickets/{}", u.trim_end_matches('/'), format_id(ticket_id)));
     let (desc_html, tokens) = markdown_html(&t.description);
     let message = smtp::Email {
-        to: Mailbox::new(Some(name.clone()), address),
+        to: vec![Mailbox::new(Some(name.clone()), address)],
         subject: format!("{} assigned to {}: {}", format_id(ticket_id), group.unwrap_or("you"), t.title),
         body: plain(&name, by, ticket_id, &t, group, link.as_deref()),
         html: Some(html(&name, by, ticket_id, &t, group, &desc_html, link.as_deref())),

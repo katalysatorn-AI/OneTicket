@@ -72,14 +72,14 @@ async function create(fields) {
   <p v-if="error" class="error">{{ error }}</p>
   <table class="tickets">
     <thead>
-      <tr><th>ID</th><th>Short description</th><th>Status</th><th>Contact</th><th>Group</th><th>Assignee</th><th>Children</th></tr>
+      <tr><th>ID</th><th>Short description</th><th>Status</th><th>Contacts</th><th>Group</th><th>Assignee</th><th>Children</th></tr>
     </thead>
     <tbody>
       <tr v-for="t in tickets" :key="t.id">
         <td><RouterLink :to="`/tickets/${t.id}`" class="mono">{{ t.id }}</RouterLink></td>
         <td>{{ t.title }}</td>
         <td><span :class="['badge', t.status]">{{ statusLabel(t.status) }}</span></td>
-        <td>{{ t.contact?.name || '—' }}</td>
+        <td>{{ t.contacts.map((c) => c.name).join(', ') || '—' }}</td>
         <td>{{ t.assignment_group || '—' }}</td>
         <td>{{ t.assignee || '—' }}</td>
         <td>{{ t.child_count || '' }}</td>
