@@ -5,7 +5,7 @@ Planned work, roughly in order of interest. Remove an item when its PR merges.
 
 ## After 1.0
 
-- [ ] **Service portal.** A simpler page for signed-in users to raise tickets from a catalogue of *canned tickets* that admins set up, e.g. "New starter", "Password reset" or "VPN not working". Each canned ticket assigns to a specific assignment group or queue, can add CIs and starting notes, and has **variables**: fields the requester fills in (text, choice, date, user, CI) that are filled into its title, description and notes. Requesters see and follow their own tickets there.
+- [ ] **Service portal.** A simpler page for signed-in users to raise tickets from a catalogue of *canned tickets* that admins set up, e.g. "New starter", "Password reset" or "VPN not working". Each canned ticket assigns to a specific assignment group or queue, can add CIs and starting notes, and has **variables**: fields the requester fills in (text, choice, date, user, CI) that are filled into its title, description and notes. Requesters see and follow their own tickets there. The portal is served on its own port: the app's port plus 1 (8471 for the default 8470).
 - [ ] **SLAs and due dates.** Response and resolution targets per priority, a due date on each ticket, and warnings in queues and notifications before a target is breached.
 - [ ] **CI maintenance mode.** While a CI is in *maintenance*, health checks linked to it log outages but don't open or reopen tickets.
 - [ ] **API tokens.** Personal and service tokens for scripts and integrations, with an expiry and admin revocation, so nothing needs a session cookie.
