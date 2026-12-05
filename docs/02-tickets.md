@@ -16,6 +16,8 @@ On a ticket page only the parts that changed are updated: status, group, assigne
 
 How it works: the browser keeps a connection open to `/api/events`; if it drops, the browser reconnects and reloads what it shows. Behind a reverse proxy, the proxy must not buffer that response. OneTicket sends `X-Accel-Buffering: no` and a keep-alive every 20 seconds, which covers nginx, Traefik, Pangolin and Cloudflare.
 
+If the connection drops, for example while OneTicket restarts for an update, the page reconnects by itself (retrying for up to 30 s at a time) and reloads what it shows once it is back. A tab that was in the background for a while also reloads when you return to it.
+
 ## Who else is here
 
 When other people have the same ticket open, a line above the ticket shows each of them: *Blair is viewing*, *Blair is writing a note* or *Blair is editing the description*. You never see yourself; several tabs of one person count once.
