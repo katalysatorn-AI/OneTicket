@@ -351,10 +351,11 @@ async fn open_ticket(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event) -
     );
     // In the name of the admin who added the webhook; if their account is
     // gone, the first user (tickets need a creator).
-    let id = sqlx::query(
-        "INSERT INTO tickets (title, description, created_by)
-         VALUES (?, ?, COALESCE(?, (SELECT MIN(id) FROM users)))",
-    )
+    let id = sqlx::query(&format!(
+        "INSERT INTO tickets (title, description, created_by, assignment_group_id)
+         VALUES (?, ?, COALESCE(?, (SELECT MIN(id) FROM users)), {})",
+        crate::tickets::DEFAULT_GROUP_SQL
+    ))
     .bind(title)
     .bind(description)
     .bind(hook.created_by)

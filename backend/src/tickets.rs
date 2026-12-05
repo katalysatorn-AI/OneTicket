@@ -298,11 +298,33 @@ pub struct CreateTicket {
     /// Optional parent ticket ID (e.g. "TICK00001") to cascade from.
     pub parent_id: Option<String>,
     pub assignee_id: Option<i64>,
-    /// An assignment group; the assignee, if given, must be a member.
-    pub assignment_group_id: Option<i64>,
+    /// An assignment group; the assignee, if given, must be a member. Left
+    /// out (and no assignee), the ticket gets the default assignment group;
+    /// `null` means no group.
+    #[serde(default, deserialize_with = "double_option")]
+    pub assignment_group_id: Option<Option<i64>>,
     /// The affected users / callers (contact ids), in order.
     #[serde(default)]
     pub contact_ids: Vec<i64>,
+}
+
+/// The default assignment group, as a SQL expression for INSERTs: the group
+/// set in Settings > Tickets, if it is still an assignment group.
+pub const DEFAULT_GROUP_SQL: &str = "(SELECT g.id FROM ticket_settings s JOIN groups g ON g.id = s.default_assignment_group_id
+     WHERE s.id = 1 AND g.is_assignment = 1)";
+
+/// The assignment group for a new ticket: the one asked for, or, when the
+/// request leaves the group out and names no assignee, the default.
+pub async fn group_for_new(
+    db: &sqlx::SqlitePool,
+    requested: Option<Option<i64>>,
+    assignee: Option<i64>,
+) -> AppResult<Option<i64>> {
+    match requested {
+        Some(group) => Ok(group),
+        None if assignee.is_none() => Ok(sqlx::query_scalar(&format!("SELECT {DEFAULT_GROUP_SQL}")).fetch_one(db).await?),
+        None => Ok(None),
+    }
 }
 
 /// Checks an assignment group / assignee pair: the group must be an
@@ -422,7 +444,8 @@ async fn create(
         None => None,
     };
     let contacts = check_contacts(&state, &req.contact_ids).await?;
-    check_assignment(&state.db, req.assignment_group_id, req.assignee_id, None).await?;
+    let group = group_for_new(&state.db, req.assignment_group_id, req.assignee_id).await?;
+    check_assignment(&state.db, group, req.assignee_id, None).await?;
     let mut tx = state.db.begin().await?;
     let res = sqlx::query(
         "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id)
@@ -433,13 +456,13 @@ async fn create(
     .bind(&req.description)
     .bind(me.id)
     .bind(req.assignee_id)
-    .bind(req.assignment_group_id)
+    .bind(group)
     .execute(&mut *tx)
     .await?;
     let id = res.last_insert_rowid();
     set_contacts(&mut tx, id, &contacts).await?;
     tx.commit().await?;
-    notify_assignment(&state, id, &me, (None, None), (req.assignment_group_id, req.assignee_id));
+    notify_assignment(&state, id, &me, (None, None), (group, req.assignee_id));
     Ok(Json(fetch(&state, id).await?))
 }
 
@@ -449,7 +472,9 @@ pub struct NewParent {
     #[serde(default)]
     pub description: String,
     pub assignee_id: Option<i64>,
-    pub assignment_group_id: Option<i64>,
+    /// As for `CreateTicket`: left out, the default assignment group.
+    #[serde(default, deserialize_with = "double_option")]
+    pub assignment_group_id: Option<Option<i64>>,
     #[serde(default)]
     pub contact_ids: Vec<i64>,
 }
@@ -469,7 +494,8 @@ async fn create_parent(
         return Err(AppError::BadRequest("title is required".into()));
     }
     let contacts = check_contacts(&state, &req.contact_ids).await?;
-    check_assignment(&state.db, req.assignment_group_id, req.assignee_id, None).await?;
+    let group = group_for_new(&state.db, req.assignment_group_id, req.assignee_id).await?;
+    check_assignment(&state.db, group, req.assignee_id, None).await?;
 
     let mut tx = state.db.begin().await?;
     let old_parent: Option<i64> = sqlx::query_scalar::<_, Option<i64>>("SELECT parent_id FROM tickets WHERE id = ?")
@@ -492,7 +518,7 @@ async fn create_parent(
     .bind(&req.description)
     .bind(me.id)
     .bind(req.assignee_id)
-    .bind(req.assignment_group_id)
+    .bind(group)
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
@@ -503,7 +529,7 @@ async fn create_parent(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    notify_assignment(&state, new_id, &me, (None, None), (req.assignment_group_id, req.assignee_id));
+    notify_assignment(&state, new_id, &me, (None, None), (group, req.assignee_id));
     Ok(Json(fetch(&state, new_id).await?))
 }
 
@@ -528,7 +554,7 @@ pub struct UpdateTicket {
 }
 
 /// Distinguishes "field absent" (None) from "field: null" (Some(None)).
-fn double_option<'de, D, T>(de: D) -> Result<Option<Option<T>>, D::Error>
+pub(crate) fn double_option<'de, D, T>(de: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
@@ -908,5 +934,56 @@ mod assignment_tests {
             "gone is disabled and can't be assigned tickets"
         );
         assert_eq!(msg(check_assignment(&db, None, Some(999), None).await), "unknown assignee");
+    }
+}
+
+#[cfg(test)]
+mod default_group_tests {
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn default_group_only_when_left_out() {
+        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let g: i64 = sqlx::query("INSERT INTO groups (name, is_assignment) VALUES ('Service desk', 1)")
+            .execute(&db)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        let other: i64 = sqlx::query("INSERT INTO groups (name, is_assignment) VALUES ('Network', 1)")
+            .execute(&db)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+
+        // No default set: nothing.
+        assert_eq!(group_for_new(&db, None, None).await.unwrap(), None);
+
+        sqlx::query("UPDATE ticket_settings SET default_assignment_group_id = ? WHERE id = 1")
+            .bind(g)
+            .execute(&db)
+            .await
+            .unwrap();
+        // Left out: the default. Chosen: that group. Explicit null: none.
+        assert_eq!(group_for_new(&db, None, None).await.unwrap(), Some(g));
+        assert_eq!(group_for_new(&db, Some(Some(other)), None).await.unwrap(), Some(other));
+        assert_eq!(group_for_new(&db, Some(None), None).await.unwrap(), None);
+        // An assignee without a group doesn't get the default.
+        assert_eq!(group_for_new(&db, None, Some(1)).await.unwrap(), None);
+
+        // No longer an assignment group: ignored.
+        sqlx::query("UPDATE groups SET is_assignment = 0 WHERE id = ?").bind(g).execute(&db).await.unwrap();
+        assert_eq!(group_for_new(&db, None, None).await.unwrap(), None);
+
+        // Deleting the group clears the setting.
+        sqlx::query("DELETE FROM groups WHERE id = ?").bind(g).execute(&db).await.unwrap();
+        let set: Option<i64> =
+            sqlx::query_scalar("SELECT default_assignment_group_id FROM ticket_settings WHERE id = 1")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(set, None);
     }
 }

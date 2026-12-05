@@ -313,7 +313,11 @@ async fn new_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, error: &str, f
     );
     let created_by: Option<i64> =
         sqlx::query_scalar("SELECT created_by FROM monitors WHERE id = ?").bind(m.id).fetch_one(&mut *tx).await?;
-    let id = sqlx::query("INSERT INTO tickets (title, description, created_by) VALUES (?, ?, ?)")
+    let id = sqlx::query(&format!(
+        "INSERT INTO tickets (title, description, created_by, assignment_group_id)
+         VALUES (?, ?, ?, {})",
+        crate::tickets::DEFAULT_GROUP_SQL
+    ))
         .bind(title)
         .bind(description)
         .bind(created_by)
