@@ -3,9 +3,15 @@ import { ref } from 'vue'
 import { statusLabel } from '../api'
 import { FIELD_LABELS, who } from '../history'
 
-// One change in a ticket's History (anything but a note): who made it, how,
-// and the old and new value.
-defineProps({ e: { type: Object, required: true } })
+// One change in a ticket's or CI's History (anything but a note): who made
+// it, how, and the old and new value.
+defineProps({
+  e: { type: Object, required: true },
+  // Whose history: 'ticket' or 'ci' (fields with the same name differ).
+  of: { type: String, default: 'ticket' },
+})
+// A link to a ticket or CI named by a value like "TICK00012 Printer".
+const link = (v) => (v.startsWith('TICK') ? `/tickets/${v.split(' ')[0]}` : `/cis/${v.split(' ')[0]}`)
 
 const showText = ref(false) // a description change, shown in full
 const show = (field, v) => (v == null || v === '' ? '—' : field === 'status' ? statusLabel(v) : v)
@@ -17,17 +23,28 @@ const show = (field, v) => (v == null || v === '' ? '—' : field === 'status' ?
     <span class="muted">{{ e.created_at }}</span>
   </div>
   <div class="change">
-    <span v-if="e.field === 'created'">Opened the ticket: <strong>{{ e.new_value }}</strong></span>
-    <span v-else-if="e.field === 'child'">
-      {{ e.new_value ? 'Added child ticket' : 'Removed child ticket' }}
-      <RouterLink :to="`/tickets/${(e.new_value || e.old_value).split(' ')[0]}`"><strong>{{ e.new_value || e.old_value }}</strong></RouterLink>
+    <span v-if="e.field === 'created'">{{ of === 'ci' ? 'Created the CI' : 'Opened the ticket' }}: <strong>{{ e.new_value }}</strong></span>
+    <span v-else-if="e.field === 'child' || e.field === 'ticket'">
+      {{ e.new_value ? 'Added' : 'Removed' }} {{ e.field === 'ticket' ? 'ticket' : of === 'ci' ? 'child CI' : 'child ticket' }}
+      <RouterLink :to="link(e.new_value || e.old_value)"><strong>{{ e.new_value || e.old_value }}</strong></RouterLink>
+    </span>
+    <span v-else-if="e.field === 'parent' && of === 'ci'">
+      Parent CI: <del>{{ e.old_value || '—' }}</del> → <strong>{{ e.new_value || '—' }}</strong>
+    </span>
+    <span v-else-if="e.field === 'attribute'">
+      <template v-if="e.old_value && e.new_value">Attribute <del>{{ e.old_value }}</del> → <strong>{{ e.new_value }}</strong></template>
+      <template v-else>{{ e.new_value ? 'Added' : 'Removed' }} attribute <strong>{{ e.new_value || e.old_value }}</strong></template>
+    </span>
+    <span v-else-if="e.field === 'attribute_moved'">Moved attribute <strong>{{ e.old_value }}</strong> to place {{ e.new_value }}</span>
+    <span v-else-if="e.field === 'monitor' || e.field === 'service'">
+      {{ e.new_value ? 'Linked' : 'Unlinked' }} {{ e.field === 'monitor' ? 'URL check' : 'webhook service' }} <strong>{{ e.new_value || e.old_value }}</strong>
     </span>
     <span v-else-if="e.field === 'contact_moved' || e.field === 'ci_moved'">
       Moved {{ e.field === 'ci_moved' ? 'CI' : 'contact' }} <strong>{{ e.old_value }}</strong> to place {{ e.new_value }}
     </span>
     <span v-else-if="e.field === 'email_sent'">Emailed the public note to {{ e.new_value || '—' }}</span>
     <span v-else-if="e.field === 'email_failed'" class="error">Couldn't email the public note: {{ e.new_value || '—' }}</span>
-    <span v-else-if="e.field === 'contact' || e.field === 'ci'">
+    <span v-else-if="of === 'ticket' && (e.field === 'contact' || e.field === 'ci')">
       {{ e.new_value ? 'Added' : 'Removed' }} {{ e.field === 'ci' ? 'CI' : 'contact' }}
       <strong>{{ e.new_value || e.old_value }}</strong>
     </span>

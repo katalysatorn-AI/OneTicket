@@ -103,6 +103,8 @@ export const api = {
   deleteCi: (id) => request('DELETE', `/cis/${id}`),
   addCiNote: (id, body) => request('POST', `/cis/${id}/notes`, { body }),
   reactivateCi: (id) => request('POST', `/cis/${id}/reactivate`),
+  // Every change to a CI, newest first (same shape as ticketHistory).
+  ciHistory: (id) => request('GET', `/cis/${id}/history`),
   ciKinds: () => request('GET', '/ci-kinds'),
   createCiKind: (name) => request('POST', '/ci-kinds', { name }),
   renameCiKind: (id, name) => request('PUT', `/ci-kinds/${id}`, { name }),

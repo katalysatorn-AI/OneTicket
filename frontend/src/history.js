@@ -1,8 +1,13 @@
-// The History card on a ticket: notes, and (optionally) every other change
-// from GET /api/tickets/{id}/history, in one timeline.
+// The History card on a ticket or CI: notes, and (optionally) every other
+// change from GET /api/tickets/{id}/history or /api/cis/{id}/history, in one
+// timeline.
 
-// Field names as the ticket page calls them.
+// Field names as the ticket and CI pages call them.
 export const FIELD_LABELS = {
+  name: 'Name',
+  kind: 'Kind',
+  owner_group: 'Owner group',
+  contact: 'Contact',
   title: 'Short description',
   description: 'Description',
   status: 'Status',
