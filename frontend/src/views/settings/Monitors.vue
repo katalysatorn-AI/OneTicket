@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { api } from '../../api'
 import Modal from '../../components/Modal.vue'
+import CiPicker from '../../components/CiPicker.vue'
 import WebhookChecks from '../../components/WebhookChecks.vue'
 
 const monitors = ref([])
@@ -66,7 +67,7 @@ async function checkNow(m) {
 
 function edit(m) {
   editError.value = ''
-  editing.value = { ...m, expected_status: m.expected_status ?? '' }
+  editing.value = { ...m, expected_status: m.expected_status ?? '', ciPick: m.ci ? { id: m.ci, name: m.ci_name } : null }
   editOpen.value = true
 }
 
@@ -74,7 +75,7 @@ async function save() {
   editError.value = ''
   const f = editing.value
   try {
-    await api.updateMonitor(f.id, { name: f.name, url: f.url, enabled: f.enabled, ...settings(f) })
+    await api.updateMonitor(f.id, { name: f.name, url: f.url, enabled: f.enabled, ci_id: f.ciPick?.id ?? null, ...settings(f) })
     editOpen.value = false
     load()
   } catch (e) {
@@ -149,6 +150,7 @@ const every = (secs) => (secs % 60 === 0 ? `${secs / 60} min` : `${secs} s`)
           <div>{{ m.name }}</div>
           <a :href="m.url" target="_blank" rel="noopener" class="small mono">{{ m.url }}</a>
           <div class="muted small">every {{ every(m.interval_secs) }} · down after {{ m.failure_threshold }} failed</div>
+          <div v-if="m.ci" class="small">CI <RouterLink :to="`/cis/${m.ci}`" class="mono">{{ m.ci }}</RouterLink> {{ m.ci_name }}</div>
         </td>
         <td class="small">
           <div :title="m.last_checked_at || ''">{{ ago(m.last_checked_at) }}</div>
@@ -177,6 +179,10 @@ const every = (secs) => (secs % 60 === 0 ? `${secs / 60} min` : `${secs} s`)
         <label>Timeout (seconds) <input v-model="editing.timeout_secs" type="number" min="1" max="60" required /></label>
         <label>Expected status <input v-model="editing.expected_status" type="number" min="100" max="599" placeholder="Any 2xx" /></label>
         <label>Failures before down <input v-model="editing.failure_threshold" type="number" min="1" max="100" required /></label>
+      </div>
+      <div class="field">
+        <span>CI <span class="hint">what this URL is; its outage tickets get this CI</span></span>
+        <CiPicker v-model="editing.ciPick" hide-retired />
       </div>
       <label class="inline"><input type="checkbox" v-model="editing.enabled" /> Check this URL</label>
       <div class="row between">

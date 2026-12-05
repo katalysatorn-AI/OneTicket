@@ -248,6 +248,19 @@ pub struct CiDetail {
     pub notes: Vec<CiNote>,
     /// Tickets about this CI, newest first.
     pub tickets: Vec<CiTicket>,
+    /// Health checks that watch this CI: URL checks and webhook services.
+    pub checks: Vec<CiCheck>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct CiCheck {
+    /// "monitor" (a URL check) or "webhook" (a service a webhook reports).
+    pub kind: String,
+    pub name: String,
+    /// The webhook's name, for webhook services.
+    pub source: Option<String>,
+    /// pending, up or down.
+    pub state: String,
 }
 
 #[derive(Serialize)]
@@ -308,7 +321,18 @@ async fn detail(db: &SqlitePool, me: &User, id: i64) -> AppResult<CiDetail> {
     .bind(id)
     .fetch_all(db)
     .await?;
+    let checks = sqlx::query_as(
+        "SELECT 'monitor' AS kind, name, NULL AS source, state FROM monitors WHERE ci_id = ?1
+         UNION ALL
+         SELECT 'webhook', s.name, w.name, s.state FROM webhook_services s JOIN webhooks w ON w.id = s.webhook_id
+         WHERE s.ci_id = ?1
+         ORDER BY 1, 2",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
     Ok(CiDetail {
+        checks,
         tickets: tickets
             .into_iter()
             .map(|(id, title, status)| CiTicket { id: crate::tickets::format_id(id), title, status })
@@ -676,6 +700,37 @@ async fn add_note(
         .execute(&state.db)
         .await?;
     Ok(Json(detail(&state.db, &me, id).await?))
+}
+
+/// The one CI, not retired, whose name is `name` (ignoring case); None if
+/// there is none or more than one. Health checks use it to find their CI.
+pub async fn match_by_name(tx: &mut sqlx::SqliteConnection, name: &str) -> AppResult<Option<i64>> {
+    let ids: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM cis WHERE name = ? COLLATE NOCASE AND status != 'retired' LIMIT 2")
+            .bind(name.trim())
+            .fetch_all(&mut *tx)
+            .await?;
+    Ok(if ids.len() == 1 { Some(ids[0]) } else { None })
+}
+
+/// Adds a CI to a ticket (at the end), unless it is already there or the CI
+/// is retired. Returns whether the CI is now on the ticket.
+pub async fn link_to_ticket(tx: &mut sqlx::SqliteConnection, ticket_id: i64, ci_id: i64) -> AppResult<bool> {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM cis WHERE id = ?").bind(ci_id).fetch_optional(&mut *tx).await?;
+    match status.as_deref() {
+        None | Some("retired") => return Ok(false),
+        _ => {}
+    }
+    sqlx::query(
+        "INSERT OR IGNORE INTO ticket_cis (ticket_id, ci_id, position)
+         VALUES (?1, ?2, (SELECT COALESCE(MAX(position) + 1, 0) FROM ticket_cis WHERE ticket_id = ?1))",
+    )
+    .bind(ticket_id)
+    .bind(ci_id)
+    .execute(&mut *tx)
+    .await?;
+    Ok(true)
 }
 
 /// DELETE /api/cis/{id} (admin). Its children move up to its parent, so the
