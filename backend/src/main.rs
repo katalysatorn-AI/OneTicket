@@ -9,6 +9,7 @@ mod config;
 mod contacts;
 mod crypto;
 mod db;
+mod encryption;
 mod error;
 mod groups;
 mod images;
@@ -50,6 +51,8 @@ pub struct AppState {
     pub live: live::Live,
     /// Who is viewing or writing on which ticket (`/api/presence`).
     pub presence: presence::Presence,
+    /// Whether the database is encrypted (db.rs).
+    pub encrypted: bool,
     /// Failed password sign-ins, to rate-limit them.
     pub login_limiter: auth::ratelimit::LoginLimiter,
 }
@@ -65,7 +68,7 @@ async fn main() -> anyhow::Result<()> {
     let key_path = std::path::Path::new(&config.db_path).with_file_name("secret.key");
     let secrets = crypto::SecretBox::load(config.secret_key.as_deref(), &key_path)?;
     let old_secrets = config.old_secret_key.as_deref().map(crypto::SecretBox::from_base64).transpose()?;
-    let db = db::connect(&config.db_path, config.encrypt_data.then_some(&secrets), old_secrets.as_ref()).await?;
+    let (db, encrypted) = db::connect(&config).await?;
     if let Some(old) = &old_secrets {
         smtp::rekey(&db, old, &secrets).await?;
     }
@@ -86,6 +89,7 @@ async fn main() -> anyhow::Result<()> {
         live: live::Live::new(),
         presence: presence::Presence::default(),
         login_limiter: auth::ratelimit::LoginLimiter::default(),
+        encrypted,
     };
     monitors::spawn(state.clone());
     presence::spawn_sweeper(state.clone());
@@ -111,6 +115,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/note-email", notes::settings_router())
         .nest("/ticket-settings", autoclose::settings_router())
         .nest("/priority", priority::router())
+        .nest("/encryption", encryption::router())
         .nest("/monitors", monitors::router())
         .nest("/webhook-checks", webhooks::router())
         .nest("/webhooks", webhooks::receiver())

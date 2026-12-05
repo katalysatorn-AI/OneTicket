@@ -20,7 +20,6 @@ const NONCE_LEN: usize = 24;
 #[derive(Clone)]
 pub struct SecretBox {
     cipher: XChaCha20Poly1305,
-    key: [u8; 32],
 }
 
 impl SecretBox {
@@ -30,23 +29,12 @@ impl SecretBox {
         }
         Ok(Self {
             cipher: XChaCha20Poly1305::new_from_slice(key).expect("length checked"),
-            key: key.try_into().expect("length checked"),
         })
     }
 
     /// From a base64 key, e.g. OLD_SECRET_KEY.
     pub fn from_base64(k: &str) -> anyhow::Result<Self> {
         Self::from_key(&B64.decode(k.trim()).context("the key must be base64")?)
-    }
-
-    /// The database's SQLCipher key (ENCRYPT_DATA), as hex: derived from the
-    /// app key, so it is never the same key as the one sealing secrets.
-    pub fn database_key(&self) -> String {
-        use sha2::{Digest, Sha256};
-        let mut h = Sha256::new();
-        h.update(b"oneticket database key v1\0");
-        h.update(self.key);
-        h.finalize().iter().map(|b| format!("{b:02x}")).collect()
     }
 
     /// Load the key from `SECRET_KEY`, or from (creating if needed) `key_path`.
@@ -123,5 +111,52 @@ mod tests {
         let a = SecretBox::from_key(&[1u8; 32]).unwrap();
         let b = SecretBox::from_key(&[2u8; 32]).unwrap();
         assert!(b.decrypt(&a.encrypt("x").unwrap()).is_err());
+    }
+}
+
+/// The key that encrypts the whole database (see db.rs). Separate from the
+/// app key above, which seals stored secrets: `DATA_KEY` (base64, 32 bytes)
+/// if set, otherwise `data.key` next to the database, generated when first
+/// needed.
+#[derive(Clone)]
+pub struct DataKey([u8; 32]);
+
+impl DataKey {
+    pub fn from_base64(k: &str) -> anyhow::Result<Self> {
+        let key = B64.decode(k.trim()).context("the data key must be base64")?;
+        Ok(Self(key.try_into().map_err(|k: Vec<u8>| anyhow::anyhow!("the data key must be 32 bytes, got {}", k.len()))?))
+    }
+
+    /// The key from `env_key` or `key_path`, if there is one.
+    pub fn existing(env_key: Option<&str>, key_path: &Path) -> anyhow::Result<Option<Self>> {
+        if let Some(k) = env_key {
+            return Self::from_base64(k).context("DATA_KEY").map(Some);
+        }
+        if key_path.exists() {
+            let k = std::fs::read_to_string(key_path)?;
+            return Self::from_base64(&k).with_context(|| key_path.display().to_string()).map(Some);
+        }
+        Ok(None)
+    }
+
+    /// As `existing`, generating `key_path` if there is no key yet.
+    pub fn load_or_create(env_key: Option<&str>, key_path: &Path) -> anyhow::Result<Self> {
+        if let Some(k) = Self::existing(env_key, key_path)? {
+            return Ok(k);
+        }
+        let key = XChaCha20Poly1305::generate_key(&mut OsRng);
+        write_private(key_path, B64.encode(key).as_bytes())
+            .with_context(|| format!("could not write {}", key_path.display()))?;
+        tracing::warn!(
+            "generated a new data key at {}; without it the database can't be read. Back it up somewhere \
+             other than the data directory, or set DATA_KEY",
+            key_path.display()
+        );
+        Ok(Self(key.into()))
+    }
+
+    /// As SQLCipher's raw key: hex.
+    pub fn hex(&self) -> String {
+        self.0.iter().map(|b| format!("{b:02x}")).collect()
     }
 }

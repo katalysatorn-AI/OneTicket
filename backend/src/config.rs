@@ -16,10 +16,16 @@ pub struct Config {
     /// Base64 32-byte key for encrypting stored secrets. If unset, a key file
     /// next to the database is used (see crypto.rs).
     pub secret_key: Option<String>,
-    /// The previous SECRET_KEY, base64, for rotating the key (db.rs, smtp.rs).
+    /// The previous SECRET_KEY, base64, for rotating it (smtp.rs).
     pub old_secret_key: Option<String>,
-    /// Encrypt the whole database (SQLCipher) with a key from SECRET_KEY.
-    pub encrypt_data: bool,
+    /// ENCRYPT_DATA: Some(true) encrypts the database, Some(false) never
+    /// does, None (unset) encrypts new installs and lets an admin choose for
+    /// an existing unencrypted one (db.rs, encryption.rs).
+    pub encrypt_data: Option<bool>,
+    /// The database key, base64 (else data.key next to the database).
+    pub data_key: Option<String>,
+    /// The previous database key, for rotating it.
+    pub old_data_key: Option<String>,
     /// ONETICKET_TITLE: the instance's title, overriding the one set in
     /// Settings (see branding.rs).
     pub title: Option<String>,
@@ -30,6 +36,27 @@ fn env_or(key: &str, default: &str) -> String {
 }
 
 impl Config {
+    /// Everything off or empty, for tests to adjust.
+    #[cfg(test)]
+    pub fn for_tests() -> Self {
+        Config {
+            port: 0,
+            db_path: String::new(),
+            static_dir: String::new(),
+            cookie_secure: false,
+            session_days: 1,
+            public_url: None,
+            admin_username: None,
+            admin_password: None,
+            secret_key: None,
+            old_secret_key: None,
+            encrypt_data: None,
+            data_key: None,
+            old_data_key: None,
+            title: None,
+        }
+    }
+
     pub fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
             port: env_or("PORT", "8470").parse().context("PORT must be a number")?,
@@ -42,7 +69,9 @@ impl Config {
             admin_password: std::env::var("ADMIN_PASSWORD").ok().filter(|v| !v.is_empty()),
             secret_key: std::env::var("SECRET_KEY").ok().filter(|v| !v.is_empty()),
             old_secret_key: std::env::var("OLD_SECRET_KEY").ok().filter(|v| !v.is_empty()),
-            encrypt_data: matches!(env_or("ENCRYPT_DATA", "false").as_str(), "1" | "true" | "yes"),
+            encrypt_data: std::env::var("ENCRYPT_DATA").ok().filter(|v| !v.is_empty()).map(|v| matches!(v.as_str(), "1" | "true" | "yes")),
+            data_key: std::env::var("DATA_KEY").ok().filter(|v| !v.is_empty()),
+            old_data_key: std::env::var("OLD_DATA_KEY").ok().filter(|v| !v.is_empty()),
             title: std::env::var("ONETICKET_TITLE").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
         })
     }
