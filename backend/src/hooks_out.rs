@@ -636,7 +636,9 @@ pub async fn dispatch_new(state: &AppState) -> AppResult<usize> {
                 _ => continue,
             };
             let Some((info, gid)) = ticket_info(&state.db, *ticket).await? else { continue };
-            let e = Event { kind, ticket: info, field, from: old.clone(), to: new.clone(), actor: actor.clone(), test: false };
+            // "created" history holds the title, which isn't a change.
+            let (from, to) = if kind == "created" { (None, None) } else { (old.clone(), new.clone()) };
+            let e = Event { kind, ticket: info, field, from, to, actor: actor.clone(), test: false };
             dispatch(state, e, gid).await?;
             found += 1;
         }
