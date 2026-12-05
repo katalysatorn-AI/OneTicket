@@ -62,6 +62,17 @@ A health check can say which [CI](10-cis.md) it watches. Its outage tickets then
 - Pangolin health checks that come with only a number (*health check 4*) can't match by name: link them by hand.
 - The webhook's recent calls say when a CI was linked (`linked CI00003`).
 
+### CI tasks
+
+When a webhook reports a service **down** and the service has **no CI** (and an admin hasn't chosen *no CI* for it), OneTicket also opens a separate task ticket, *"Create a CI for {service}"*, opened by the system user in the default assignment group. One task per service: repeated outages don't open more, and another is opened only if the task ticket is deleted.
+
+The task ticket has a **CI for this service** card:
+
+- **Create a new CI**, with the service's name filled in, a kind and an owner group (the usual [CI rules](10-cis.md#who-can-do-what) apply), or
+- **Link an existing CI.**
+
+Either way the service is linked to the CI (as an admin's choice, so it sticks), the CI is added to the service's open outage ticket, and the task is resolved with a note. Admins can choose **no CI** instead. The task also resolves itself when the service is linked in Settings, or when a CI with the service's name matches it on a later alert.
+
 ### Other tools
 
 Any of these formats work:

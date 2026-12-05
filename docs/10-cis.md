@@ -48,4 +48,4 @@ Each CI has a log of **notes**. Notes are internal and never emailed. OneTicket 
 
 ## Health checks
 
-URL checks and webhook services can be linked to a CI, so the tickets they open come with it. Pangolin services link by name automatically. See [linking checks to CIs](07-health-checks.md#linking-checks-to-cis). A CI page lists the checks that watch it.
+URL checks and webhook services can be linked to a CI, so the tickets they open come with it. Pangolin services link by name automatically. See [linking checks to CIs](07-health-checks.md#linking-checks-to-cis). A CI page lists the checks that watch it. Webhook services without a CI get a *Create a CI* task ticket that creates or links one in a step ([CI tasks](07-health-checks.md#ci-tasks)).

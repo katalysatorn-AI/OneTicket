@@ -87,6 +87,11 @@ A ticket can be assigned to an **assignment group** (a team), and then to one of
 - A group that stops being an assignment group stays on the tickets that have it, but can't be picked any more.
 - **Default assignment group:** an admin can pick one in *Settings › Tickets*. A new ticket gets it when nobody chooses a group: the new-ticket form starts with it selected (choose *None* to create a ticket without a group), and tickets opened by [health checks](07-health-checks.md) and webhooks get it too. It is ignored while the group isn't an assignment group, and cleared if the group is deleted.
 - The ticket list has a *Group* column.
+- **Auto-assign:** an assignment group can assign its tickets itself (on the group's page in *Settings › Groups*). When a ticket gets the group and no assignee, it goes to an active member straight away:
+  - *Round robin:* members take turns.
+  - *Fewest open tickets:* the member with the fewest open (not resolved or closed) tickets; on a tie, whoever's turn it is.
+
+  This applies to new tickets, new parent tickets, tickets moved to the group, and tickets opened by health checks, webhooks and CI tasks. Choosing *no assignee* on a ticket keeps it unassigned. Deactivated members are never picked. The assignee gets the usual assignment email and notification when a person's change caused it.
 
 ## Assignment emails
 
