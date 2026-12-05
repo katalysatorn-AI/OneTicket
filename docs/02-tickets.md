@@ -15,6 +15,18 @@ The list loads one page at a time from the server, so it stays fast with tens of
 - Your filters, sort and page size are saved and come back next time. A new filter or sort starts at page 1.
 - **Home queue:** in *Settings → Preferences*, pick the queue that the logo and the site's address (`/`) open. Without one, or if the queue is gone or no longer shared with you, they open all tickets.
 
+## History colours
+
+A ticket's History shows three kinds of entry, each in its own colour:
+
+| Entry | Default | |
+|---|---|---|
+| Public note | the accent colour | Sent to the ticket's contact |
+| Internal note | amber | Seen by staff only |
+| Change | violet | An edit: status, fields, assignment, links |
+
+Admins can change the three under **Settings → Personalisation → History colours**. Each has a colour picker, a hex code and *Use default*, and a preview shows them before saving. The colours apply for everyone, mixed with the light or dark background.
+
 ## Live updates
 
 The ticket list and the ticket page update by themselves. New tickets and changes appear without a page refresh, whether another user made them or a webhook or health check did.
