@@ -77,6 +77,14 @@ impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        // An API token (tokens.rs) instead of a session; not on the portal.
+        if !state.portal {
+            if let Some(token) = crate::tokens::bearer(&parts.headers) {
+                let user_id = crate::tokens::authenticate(&state.db, token).await?;
+                let user = User::by_id(&state.db, user_id).await?.ok_or(AppError::Unauthorized)?;
+                return Ok(CurrentUser(user));
+            }
+        }
         let jar = CookieJar::from_headers(&parts.headers);
         let token = token_hash(jar.get(cookie_name(state)).ok_or(AppError::Unauthorized)?.value());
         let user_id: Option<i64> = sqlx::query_scalar(

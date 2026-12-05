@@ -1277,12 +1277,13 @@ async fn run_resolve_rules(tx: &mut sqlx::SqliteConnection, mut work: Vec<Rule>)
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new()
+    crate::watchers::routes(Router::new())
         .route("/", get(list).post(create))
         .route("/{id}", get(get_one).patch(update))
         .route("/{id}/parent", post(create_parent))
         .route("/{id}/notes", get(notes::list).post(notes::create))
         .route("/{id}/images", images::upload_route())
+        .route("/{id}/attachments", crate::attachments::ticket_route())
         .route("/{id}/history", get(crate::audit::history))
         .route("/{id}/ci-task", get(crate::webhooks::get_ci_task).post(crate::webhooks::do_ci_task))
 }

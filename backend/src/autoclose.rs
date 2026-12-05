@@ -30,6 +30,8 @@ pub struct TicketSettings {
     /// `tickets::default_group`). Not in this module's sense of closing, but
     /// stored with the other ticket settings.
     pub default_assignment_group_id: Option<i64>,
+    /// The largest file attachment, in MB (attachments.rs).
+    pub attachment_max_mb: i64,
 }
 
 /// PUT body: each field is optional, so a client can change one setting
@@ -39,10 +41,11 @@ pub struct UpdateSettings {
     pub close_after_days: Option<i64>,
     #[serde(default, deserialize_with = "crate::tickets::double_option")]
     pub default_assignment_group_id: Option<Option<i64>>,
+    pub attachment_max_mb: Option<i64>,
 }
 
 async fn load(db: &SqlitePool) -> AppResult<TicketSettings> {
-    Ok(sqlx::query_as("SELECT close_after_days, default_assignment_group_id FROM ticket_settings WHERE id = 1")
+    Ok(sqlx::query_as("SELECT close_after_days, default_assignment_group_id, attachment_max_mb FROM ticket_settings WHERE id = 1")
         .fetch_one(db)
         .await?)
 }
@@ -66,6 +69,11 @@ async fn put_settings(
             return Err(AppError::BadRequest(format!("days must be between {MIN_DAYS} and {MAX_DAYS}")));
         }
     }
+    if let Some(mb) = req.attachment_max_mb {
+        if !(1..=crate::attachments::HARD_MAX_MB).contains(&mb) {
+            return Err(AppError::BadRequest(format!("attachment_max_mb must be 1 to {}", crate::attachments::HARD_MAX_MB)));
+        }
+    }
     if let Some(Some(g)) = req.default_assignment_group_id {
         // Must be an assignment group, as for any ticket.
         crate::tickets::check_assignment(&state.db, Some(g), None, None).await?;
@@ -73,6 +81,9 @@ async fn put_settings(
     let mut tx = state.db.begin().await?;
     if let Some(days) = req.close_after_days {
         sqlx::query("UPDATE ticket_settings SET close_after_days = ? WHERE id = 1").bind(days).execute(&mut *tx).await?;
+    }
+    if let Some(mb) = req.attachment_max_mb {
+        sqlx::query("UPDATE ticket_settings SET attachment_max_mb = ? WHERE id = 1").bind(mb).execute(&mut *tx).await?;
     }
     if let Some(group) = req.default_assignment_group_id {
         sqlx::query("UPDATE ticket_settings SET default_assignment_group_id = ? WHERE id = 1")

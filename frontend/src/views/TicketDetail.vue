@@ -12,6 +12,8 @@ import HistoryChange from '../components/HistoryChange.vue'
 import { timeline } from '../history'
 import { IMPACTS, DEGRADATIONS, PRIORITIES, priorityLabel, lookup } from '../priority'
 import Modal from '../components/Modal.vue'
+import AttachmentList from '../components/AttachmentList.vue'
+import { tooBig } from '../attachments'
 import { SLA_LABELS, RESPONSE_LABELS, relative, toLocalInput, fromLocalInput, slaRows } from '../sla'
 import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
@@ -178,6 +180,8 @@ async function loadNotes({ fresh = false } = {}) {
   clearTimeout(pollTimer)
   const id = props.id
   const next = await api.notes(id).catch(() => null)
+  if (fresh) loadWatchers()
+  if (fresh) loadFiles()
   if (id !== props.id || !next) return
   // Merge so existing notes keep their DOM; only new or changed ones render.
   if (fresh) notes.value = next
@@ -196,6 +200,51 @@ async function scrollToNote() {
 watch(() => route.hash, scrollToNote)
 onUnmounted(() => clearTimeout(pollTimer))
 
+// --- Watching: get this ticket's notifications ---
+const watchers = ref([])
+const watching = computed(() => watchers.value.some((w) => w.id === session.user?.id))
+async function loadWatchers() {
+  const id = props.id
+  const next = await api.watchers(id).catch(() => null)
+  if (id === props.id && next) watchers.value = next
+}
+async function toggleWatch() {
+  watchers.value = await (watching.value ? api.unwatch(props.id) : api.watch(props.id))
+}
+
+// --- Attachments: the ticket's own files, and files on notes ---
+const files = ref([])
+const noteFiles = ref([])
+const fileError = ref('')
+const uploading = ref(false)
+const maxMb = ref(25)
+const ticketFiles = computed(() => files.value.filter((f) => !f.note_id))
+const filesOf = (noteId) => files.value.filter((f) => f.note_id === noteId)
+async function loadFiles() {
+  const id = props.id
+  const next = await api.attachments(id).catch(() => null)
+  if (id === props.id && next) files.value = next
+}
+api.ticketSettings().then((s) => (maxMb.value = s.attachment_max_mb ?? 25)).catch(() => {})
+async function upload(list, noteId) {
+  const big = tooBig(list, maxMb.value)
+  if (big.length) throw new Error(`Files can be at most ${maxMb.value} MB: ${big.join(', ')}`)
+  for (const f of list) await api.uploadAttachment(props.id, f, noteId)
+}
+async function addFiles(e) {
+  fileError.value = ''
+  uploading.value = true
+  try {
+    await upload(e.target.files)
+  } catch (err) {
+    fileError.value = err.message
+  } finally {
+    uploading.value = false
+    e.target.value = ''
+    await loadFiles()
+  }
+}
+
 // --- Canned responses, inserted into the note with placeholders filled ---
 const canned = ref(null) // loaded the first time the menu opens
 async function loadCanned() {
@@ -211,10 +260,15 @@ async function addNote() {
   noteError.value = ''
   posting.value = true
   try {
-    await api.addNote(props.id, { body: noteBody.value, is_public: notePublic.value })
+    const big = tooBig(noteFiles.value, maxMb.value)
+    if (big.length) throw new Error(`Files can be at most ${maxMb.value} MB: ${big.join(', ')}`)
+    const note = await api.addNote(props.id, { body: noteBody.value, is_public: notePublic.value })
+    if (noteFiles.value.length) await upload(noteFiles.value, note.id)
     noteBody.value = ''
     notePublic.value = false
+    noteFiles.value = []
     await loadNotes()
+    await loadFiles()
   } catch (e) {
     noteError.value = e.message
   } finally {
@@ -411,6 +465,13 @@ onUnmounted(stopLive)
         <CisPicker :model-value="ticket.cis" @update:model-value="patch({ ci_ids: $event.map((c) => c.id) })" />
       </div>
       <p class="muted small">Opened by {{ ticket.created_by || 'a deleted user' }} · {{ ticket.created_at }} · updated {{ ticket.updated_at }}</p>
+      <div class="row small watch-row">
+        <button type="button" class="secondary small" :aria-pressed="watching" @click="toggleWatch">{{ watching ? '★ Watching' : '☆ Watch' }}</button>
+        <span v-if="watchers.length" class="muted" :title="watchers.map((w) => w.name).join(', ')">
+          {{ watchers.length }} watching: {{ watchers.map((w) => w.name).slice(0, 3).join(', ') }}<template v-if="watchers.length > 3"> and {{ watchers.length - 3 }} more</template>
+        </span>
+        <span v-else class="hint">Watch to get this ticket's notifications.</span>
+      </div>
     </div>
 
     <CiTaskCard :ticket-id="ticket.id" :updated-at="ticket.updated_at" @done="load(); loadNotes()" />
@@ -421,7 +482,7 @@ onUnmounted(stopLive)
         <label class="inline small"><input v-model="showChanges" type="checkbox" /> Show changes</label>
       </div>
       <form v-if="!closed" class="stack" @submit.prevent="addNote">
-        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" placeholder="Add a note…" />
+        <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" :mention-users="users" placeholder="Add a note… (type @ to notify someone)" />
         <p v-if="othersWriting('note').length" class="hint presence-hint">{{ othersWriting('note').join(', ') }} {{ othersWriting('note').length === 1 ? 'is' : 'are' }} also writing a note.</p>
         <div class="row between">
           <label class="inline">
@@ -434,6 +495,9 @@ onUnmounted(stopLive)
           </label>
           <button :disabled="posting || !noteBody.trim()">{{ notePublic ? 'Add and email' : 'Add note' }}</button>
         </div>
+        <label class="inline small">📎 Attach files
+          <input type="file" multiple @change="(e) => (noteFiles = [...e.target.files])" />
+        </label>
         <label class="inline small">Insert response
           <select class="canned-select" @focus="loadCanned" @pointerdown="loadCanned" @change="useCanned">
             <option value="">Choose…</option>
@@ -456,10 +520,24 @@ onUnmounted(stopLive)
             </span>
           </div>
           <div class="markdown note-body" v-html="renderMarkdown(r.item.body)" />
+          <AttachmentList :files="filesOf(r.item.id)" :closed="closed" @removed="loadFiles" />
         </li>
         </template>
         <li v-if="!historyRows.length" class="muted">No notes yet.</li>
       </ul>
+    </div>
+
+    <div class="card stack">
+      <div class="row between card-head">
+        <h2 class="card-title">Attachments <span class="count">{{ files.length }}</span></h2>
+        <label v-if="!closed" class="button small file-button">{{ uploading ? 'Uploading…' : 'Add files' }}
+          <input type="file" multiple hidden :disabled="uploading" @change="addFiles" />
+        </label>
+      </div>
+      <AttachmentList :files="ticketFiles" :closed="closed" @removed="loadFiles" />
+      <p v-if="!files.length" class="muted small">No files. Up to {{ maxMb }} MB each.</p>
+      <p v-else-if="files.length > ticketFiles.length" class="muted small">Files added with notes are shown under their note.</p>
+      <p v-if="fileError" class="error small">{{ fileError }}</p>
     </div>
 
     <div v-if="slaRows(ticket).length" class="card stack">

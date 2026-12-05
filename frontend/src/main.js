@@ -24,6 +24,7 @@ import Monitors from './views/settings/Monitors.vue'
 import CiKinds from './views/settings/CiKinds.vue'
 import Personalisation from './views/settings/Personalisation.vue'
 import PortalForms from './views/settings/PortalForms.vue'
+import ApiTokens from './views/settings/ApiTokens.vue'
 import CannedResponses from './views/settings/CannedResponses.vue'
 import { session, loadSession } from './session'
 import { getPref } from './prefs'
@@ -59,6 +60,7 @@ const router = createRouter({
         { path: '', redirect: '/settings/profile' },
         { path: 'profile', component: Profile },
         { path: 'preferences', component: Preferences },
+        { path: 'tokens', component: ApiTokens },
         { path: 'canned-responses', component: CannedResponses },
         { path: 'users', component: Users, meta: { admin: true } },
         { path: 'users/:id', component: UserEdit, props: true, meta: { admin: true } },
