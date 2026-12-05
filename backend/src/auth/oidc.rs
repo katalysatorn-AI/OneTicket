@@ -30,6 +30,7 @@ use sqlx::SqlitePool;
 use super::session::{self, random_token};
 use super::CurrentUser;
 use crate::{
+    crypto::SecretBox,
     error::{AppError, AppResult},
     users::{self, ensure_admin_remains, require_admin, Profile},
     AppState,
@@ -92,16 +93,126 @@ impl Provider {
     }
 }
 
-pub async fn enabled_providers(db: &SqlitePool) -> sqlx::Result<Vec<Provider>> {
-    sqlx::query_as("SELECT * FROM oidc_providers WHERE enabled = 1 ORDER BY name").fetch_all(db).await
+/// The settings stored sealed in `settings_enc` (migration 0034): all but
+/// what the public sign-in page shows (slug, name) and `enabled`.
+#[derive(Serialize, Deserialize)]
+struct Sealed {
+    issuer_url: String,
+    client_id: String,
+    client_secret: Option<String>,
+    scopes: String,
+    groups_claim: String,
+    allow_email_adoption: bool,
+    auto_create_users: bool,
 }
 
-async fn provider_by_id(db: &SqlitePool, id: i64) -> AppResult<Provider> {
-    sqlx::query_as("SELECT * FROM oidc_providers WHERE id = ?")
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: i64,
+    slug: String,
+    name: String,
+    enabled: bool,
+    created_at: String,
+    settings_enc: Option<String>,
+}
+
+const SELECT_ROW: &str = "SELECT id, slug, name, enabled, created_at, settings_enc FROM oidc_providers";
+
+impl Row {
+    fn open(self, secrets: &SecretBox) -> AppResult<Provider> {
+        let sealed = self.settings_enc.ok_or_else(|| anyhow::anyhow!("OIDC provider {} is not sealed", self.id))?;
+        let s: Sealed = serde_json::from_str(&secrets.decrypt(&sealed)?).map_err(anyhow::Error::from)?;
+        Ok(Provider {
+            id: self.id,
+            slug: self.slug,
+            name: self.name,
+            issuer_url: s.issuer_url,
+            client_id: s.client_id,
+            client_secret: s.client_secret,
+            scopes: s.scopes,
+            groups_claim: s.groups_claim,
+            allow_email_adoption: s.allow_email_adoption,
+            auto_create_users: s.auto_create_users,
+            enabled: self.enabled,
+            created_at: self.created_at,
+        })
+    }
+}
+
+fn seal(p: &Provider, secrets: &SecretBox) -> anyhow::Result<String> {
+    secrets.encrypt(&serde_json::to_string(&Sealed {
+        issuer_url: p.issuer_url.clone(),
+        client_id: p.client_id.clone(),
+        client_secret: p.client_secret.clone(),
+        scopes: p.scopes.clone(),
+        groups_claim: p.groups_claim.clone(),
+        allow_email_adoption: p.allow_email_adoption,
+        auto_create_users: p.auto_create_users,
+    })?)
+}
+
+/// Writes the sealed settings and blanks the old plain columns.
+async fn store_sealed(db: &SqlitePool, id: i64, sealed: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE oidc_providers SET settings_enc = ?, issuer_url = '', client_id = '', client_secret = NULL,
+                scopes = '', groups_claim = '', allow_email_adoption = 0, auto_create_users = 0
+         WHERE id = ?",
+    )
+    .bind(sealed)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// On start: seals providers saved before migration 0034.
+pub async fn seal_existing(db: &SqlitePool, secrets: &SecretBox) -> anyhow::Result<()> {
+    let plain: Vec<Provider> = sqlx::query_as("SELECT * FROM oidc_providers WHERE settings_enc IS NULL").fetch_all(db).await?;
+    for p in &plain {
+        store_sealed(db, p.id, &seal(p, secrets)?).await?;
+    }
+    if !plain.is_empty() {
+        tracing::info!("sealed the settings of {} OIDC provider(s) with SECRET_KEY", plain.len());
+    }
+    Ok(())
+}
+
+/// Key rotation (OLD_SECRET_KEY): re-seals provider settings under the new
+/// key; ones the new key already opens are left alone.
+pub async fn rekey(db: &SqlitePool, old: &SecretBox, new: &SecretBox) -> anyhow::Result<()> {
+    let rows: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, settings_enc FROM oidc_providers WHERE settings_enc IS NOT NULL").fetch_all(db).await?;
+    for (id, sealed) in rows {
+        if new.decrypt(&sealed).is_ok() {
+            continue;
+        }
+        let plain = old
+            .decrypt(&sealed)
+            .map_err(|_| anyhow::anyhow!("OIDC provider {id} opens with neither SECRET_KEY nor OLD_SECRET_KEY"))?;
+        sqlx::query("UPDATE oidc_providers SET settings_enc = ? WHERE id = ?").bind(new.encrypt(&plain)?).bind(id).execute(db).await?;
+        tracing::info!("re-encrypted OIDC provider {id} with the new SECRET_KEY");
+    }
+    Ok(())
+}
+
+/// What the sign-in page lists.
+#[derive(sqlx::FromRow)]
+pub struct PublicProvider {
+    pub slug: String,
+    pub name: String,
+}
+
+pub async fn enabled_providers(db: &SqlitePool) -> sqlx::Result<Vec<PublicProvider>> {
+    sqlx::query_as("SELECT slug, name FROM oidc_providers WHERE enabled = 1 ORDER BY name").fetch_all(db).await
+}
+
+async fn provider_by_id(db: &SqlitePool, secrets: &SecretBox, id: i64) -> AppResult<Provider> {
+    sqlx::query_as::<_, Row>(&format!("{SELECT_ROW} WHERE id = ?"))
         .bind(id)
         .fetch_optional(db)
         .await?
-        .ok_or(AppError::NotFound)
+        .ok_or(AppError::NotFound)?
+        .open(secrets)
 }
 
 /// Public base URL, e.g. https://tickets.example.com. PUBLIC_URL wins;
@@ -219,50 +330,30 @@ fn conflict(e: sqlx::Error) -> AppError {
     }
 }
 
-async fn save(db: &SqlitePool, p: &Provider) -> AppResult<i64> {
+async fn save(db: &SqlitePool, secrets: &SecretBox, p: &Provider) -> AppResult<i64> {
     validate(p)?;
-    if p.id == 0 {
-        let r = sqlx::query(
-            "INSERT INTO oidc_providers (slug, name, issuer_url, client_id, client_secret, scopes, groups_claim,
-                                         allow_email_adoption, auto_create_users, enabled)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&p.slug)
-        .bind(&p.name)
-        .bind(&p.issuer_url)
-        .bind(&p.client_id)
-        .bind(&p.client_secret)
-        .bind(&p.scopes)
-        .bind(&p.groups_claim)
-        .bind(p.allow_email_adoption)
-        .bind(p.auto_create_users)
-        .bind(p.enabled)
-        .execute(db)
-        .await
-        .map_err(conflict)?;
-        Ok(r.last_insert_rowid())
+    let id = if p.id == 0 {
+        sqlx::query("INSERT INTO oidc_providers (slug, name, issuer_url, client_id, enabled) VALUES (?, ?, '', '', ?)")
+            .bind(&p.slug)
+            .bind(&p.name)
+            .bind(p.enabled)
+            .execute(db)
+            .await
+            .map_err(conflict)?
+            .last_insert_rowid()
     } else {
-        sqlx::query(
-            "UPDATE oidc_providers SET slug = ?, name = ?, issuer_url = ?, client_id = ?, client_secret = ?,
-                    scopes = ?, groups_claim = ?, allow_email_adoption = ?, auto_create_users = ?, enabled = ?
-             WHERE id = ?",
-        )
-        .bind(&p.slug)
-        .bind(&p.name)
-        .bind(&p.issuer_url)
-        .bind(&p.client_id)
-        .bind(&p.client_secret)
-        .bind(&p.scopes)
-        .bind(&p.groups_claim)
-        .bind(p.allow_email_adoption)
-        .bind(p.auto_create_users)
-        .bind(p.enabled)
-        .bind(p.id)
-        .execute(db)
-        .await
-        .map_err(conflict)?;
-        Ok(p.id)
-    }
+        sqlx::query("UPDATE oidc_providers SET slug = ?, name = ?, enabled = ? WHERE id = ?")
+            .bind(&p.slug)
+            .bind(&p.name)
+            .bind(p.enabled)
+            .bind(p.id)
+            .execute(db)
+            .await
+            .map_err(conflict)?;
+        p.id
+    };
+    store_sealed(db, id, &seal(p, secrets)?).await?;
+    Ok(id)
 }
 
 async fn admin_list(
@@ -272,7 +363,8 @@ async fn admin_list(
 ) -> AppResult<Json<Vec<ProviderView>>> {
     require_admin(&me)?;
     let base = base_url(&state, &headers);
-    let all: Vec<Provider> = sqlx::query_as("SELECT * FROM oidc_providers ORDER BY name").fetch_all(&state.db).await?;
+    let rows: Vec<Row> = sqlx::query_as(&format!("{SELECT_ROW} ORDER BY name")).fetch_all(&state.db).await?;
+    let all = rows.into_iter().map(|r| r.open(&state.secrets)).collect::<AppResult<Vec<_>>>()?;
     Ok(Json(all.into_iter().map(|p| p.view(&base)).collect()))
 }
 
@@ -283,7 +375,7 @@ async fn admin_get(
     Path(id): Path<i64>,
 ) -> AppResult<Json<ProviderView>> {
     require_admin(&me)?;
-    Ok(Json(provider_by_id(&state.db, id).await?.view(&base_url(&state, &headers))))
+    Ok(Json(provider_by_id(&state.db, &state.secrets, id).await?.view(&base_url(&state, &headers))))
 }
 
 async fn admin_create(
@@ -311,8 +403,8 @@ async fn admin_create(
     if p.slug.is_empty() {
         p.slug = slugify(&p.name);
     }
-    let id = save(&state.db, &p).await?;
-    Ok(Json(provider_by_id(&state.db, id).await?.view(&base_url(&state, &headers))))
+    let id = save(&state.db, &state.secrets, &p).await?;
+    Ok(Json(provider_by_id(&state.db, &state.secrets, id).await?.view(&base_url(&state, &headers))))
 }
 
 async fn admin_update(
@@ -323,9 +415,9 @@ async fn admin_update(
     Json(req): Json<ProviderInput>,
 ) -> AppResult<Json<ProviderView>> {
     require_admin(&me)?;
-    let p = apply(provider_by_id(&state.db, id).await?, req);
-    save(&state.db, &p).await?;
-    Ok(Json(provider_by_id(&state.db, id).await?.view(&base_url(&state, &headers))))
+    let p = apply(provider_by_id(&state.db, &state.secrets, id).await?, req);
+    save(&state.db, &state.secrets, &p).await?;
+    Ok(Json(provider_by_id(&state.db, &state.secrets, id).await?.view(&base_url(&state, &headers))))
 }
 
 /// Deleting a provider also removes its linked identities and group mappings.
@@ -364,7 +456,7 @@ async fn admin_test(
     Path(id): Path<i64>,
 ) -> AppResult<Json<TestResult>> {
     require_admin(&me)?;
-    let p = provider_by_id(&state.db, id).await?;
+    let p = provider_by_id(&state.db, &state.secrets, id).await?;
     Ok(Json(match discover(&state.http, &p.issuer_url).await {
         Ok(d) => {
             let missing: Vec<_> = p
@@ -462,12 +554,13 @@ fn error_redirect(msg: &str) -> Response {
     Redirect::to(&format!("/login?error={enc}")).into_response()
 }
 
-async fn load_enabled(db: &SqlitePool, slug: &str) -> AppResult<Provider> {
-    sqlx::query_as("SELECT * FROM oidc_providers WHERE slug = ? AND enabled = 1")
+async fn load_enabled(db: &SqlitePool, secrets: &SecretBox, slug: &str) -> AppResult<Provider> {
+    sqlx::query_as::<_, Row>(&format!("{SELECT_ROW} WHERE slug = ? AND enabled = 1"))
         .bind(slug)
         .fetch_optional(db)
         .await?
-        .ok_or(AppError::NotFound)
+        .ok_or(AppError::NotFound)?
+        .open(secrets)
 }
 
 async fn login(
@@ -486,7 +579,7 @@ async fn login(
 }
 
 async fn login_inner(state: &AppState, headers: &HeaderMap, slug: &str, q: LoginQuery) -> anyhow::Result<String> {
-    let p = load_enabled(&state.db, slug).await.map_err(|_| anyhow::anyhow!("unknown provider"))?;
+    let p = load_enabled(&state.db, &state.secrets, slug).await.map_err(|_| anyhow::anyhow!("unknown provider"))?;
     let d = discover(&state.http, &p.issuer_url).await?;
     let (st, nonce, verifier) = (random_token(24), random_token(24), random_token(32));
 
@@ -583,7 +676,7 @@ async fn callback_inner(
         (Some(c), Some(s)) => (c, s),
         _ => return Err(user_err("The sign-in response was incomplete.")),
     };
-    let p = load_enabled(&state.db, slug).await.map_err(|_| user_err("That sign-in method is not available."))?;
+    let p = load_enabled(&state.db, &state.secrets, slug).await.map_err(|_| user_err("That sign-in method is not available."))?;
 
     // The state is single-use and must belong to this provider.
     let pending: Option<(i64, String, String, String)> = sqlx::query_as(
@@ -985,7 +1078,39 @@ mod tests {
         .execute(db)
         .await
         .unwrap();
-        sqlx::query_as("SELECT * FROM oidc_providers WHERE slug = 'pid'").fetch_one(db).await.unwrap()
+        // Saved the old way (before 0034), then sealed as on start.
+        seal_existing(db, &test_secrets()).await.unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM oidc_providers WHERE slug = 'pid'").fetch_one(db).await.unwrap();
+        provider_by_id(db, &test_secrets(), id).await.unwrap()
+    }
+
+    fn test_secrets() -> SecretBox {
+        SecretBox::from_key(&[7; 32]).unwrap()
+    }
+
+    #[tokio::test]
+    async fn provider_settings_are_sealed_and_rotate() {
+        let db = db().await;
+        let mut p = provider(&db).await;
+        assert_eq!((p.issuer_url.as_str(), p.client_id.as_str()), ("https://id.test", "c"));
+        p.client_secret = Some("s3cret-value".into());
+        save(&db, &test_secrets(), &p).await.unwrap();
+        let row: (String, String, Option<String>, String) =
+            sqlx::query_as("SELECT issuer_url, client_id, client_secret, settings_enc FROM oidc_providers WHERE id = ?")
+                .bind(p.id)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!((row.0.as_str(), row.1.as_str(), row.2.as_deref()), ("", "", None));
+        assert!(!row.3.contains("s3cret") && !row.3.contains("id.test"));
+        // Rotation: re-sealed under the new key, a no-op the second time.
+        let new = SecretBox::from_key(&[8; 32]).unwrap();
+        rekey(&db, &test_secrets(), &new).await.unwrap();
+        rekey(&db, &test_secrets(), &new).await.unwrap();
+        assert!(provider_by_id(&db, &test_secrets(), p.id).await.is_err());
+        let back = provider_by_id(&db, &new, p.id).await.unwrap();
+        assert_eq!(back.client_secret.as_deref(), Some("s3cret-value"));
+        assert_eq!(enabled_providers(&db).await.unwrap()[0].name, "PocketID");
     }
 
     fn claims(sub: &str, email: &str, verified: bool) -> ClaimInfo {

@@ -71,7 +71,9 @@ async fn main() -> anyhow::Result<()> {
     let (db, encrypted) = db::connect(&config).await?;
     if let Some(old) = &old_secrets {
         smtp::rekey(&db, old, &secrets).await?;
+        auth::oidc::rekey(&db, old, &secrets).await?;
     }
+    auth::oidc::seal_existing(&db, &secrets).await?;
     users::bootstrap_admin(&db, &config).await?;
     notes::fail_interrupted_sends(&db).await?;
 
