@@ -36,8 +36,10 @@ admin is only created when the database is empty; you can remove
 `COOKIE_SECURE=false`.
 
 `ONETICKET_TAG` in `.env` picks the version: `latest` (the newest release,
-the default), a release such as `0.3` or `0.3.0`, or `edge` (unreleased
-`main`). To build from source instead, set
+the default), a release such as `1`, `1.0` or `1.0.0`, or `edge`
+(unreleased `main`). Releases follow [SemVer](https://semver.org): within
+1.x the API, configuration and data stay compatible, so `1` is a safe
+pin. To build from source instead, set
 `COMPOSE_FILE=compose.yml:compose.build.yml`.
 
 ## Configuration

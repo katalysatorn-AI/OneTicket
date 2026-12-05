@@ -118,7 +118,7 @@ only), `COOKIE_SECURE` (`false` only for plain-HTTP local testing),
 Production runs the published image, never a local build:
 
 - GitHub Actions (`.github/workflows/docker.yml`) builds
-  `ghcr.io/katalysatorn/oneticket`: `X.Y.Z`, `X.Y` and `latest` from a
+  `ghcr.io/katalysatorn/oneticket`: `X.Y.Z`, `X.Y`, `X` and `latest` from a
   release tag `vX.Y.Z`, `edge` from `main`. So a release is: merge, tag the
   merge commit, push the tag.
 - `compose.yml` runs that image (`ONETICKET_TAG`, default `latest`).
