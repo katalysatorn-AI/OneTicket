@@ -110,3 +110,10 @@ The container on port **8470** serves the real database in `./data`. Treat it as
 ## Releasing
 
 Versions follow SemVer and are bumped in the PR (`backend/Cargo.toml`, `Cargo.lock`, `frontend/package.json`, `package-lock.json`). After the PR merges, tag the merge commit `vX.Y.Z`, push the tag and create the GitHub release. The tag build publishes the image as `X.Y.Z`, `X.Y` and `latest`, and production's auto-updater picks it up within `ONETICKET_UPDATE_INTERVAL`.
+
+## Tests
+
+- `scripts/check.sh` runs all the tests quietly: backend `cargo test`, frontend `npm test` (vitest, in `frontend/src/__tests__/`) and the frontend build. It prints one line per step and only the details of failures, and uses Docker when cargo or npm can't build locally. `scripts/check.sh backend` or `frontend` runs one half.
+- A pre-push hook (`.githooks/pre-push`) runs it before every push that changes more than docs. Turn it on once per clone: `git config core.hooksPath .githooks`. Skip once with `git push --no-verify`.
+- The *Tests* workflow (`.github/workflows/tests.yml`) runs the same steps on every pull request and on `main`. Its actions are pinned to commit SHAs; `actions/checkout` must be v7 or later, as the repository uses SHA-256 object IDs.
+- New behaviour gets tests in the same pull request.
