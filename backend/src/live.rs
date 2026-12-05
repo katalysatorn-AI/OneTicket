@@ -43,8 +43,9 @@ impl Live {
     }
 
     fn stream(&self) -> impl Stream<Item = Result<Event, Infallible>> {
-        // Lagged receivers still get an event: they missed something.
-        BroadcastStream::new(self.tx.subscribe()).map(|_| Ok(Event::default().event("tickets").data("")))
+        // Lagged receivers still get an event: they missed something. The
+        // data must not be empty: browsers silently drop events without data.
+        BroadcastStream::new(self.tx.subscribe()).map(|_| Ok(Event::default().event("tickets").data("changed")))
     }
 }
 
