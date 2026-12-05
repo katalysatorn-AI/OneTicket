@@ -575,6 +575,41 @@ async fn update(
 /// Resolves a ticket from outside a request (e.g. a health check that
 /// recovered), applying the resolve rules just as a user resolving it would.
 /// Returns false, changing nothing, if it was already resolved or closed.
+/// What a health check (URL monitor or webhook) does with the ticket it
+/// opened last time, when its service goes down again.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outage {
+    /// The ticket is still being worked on (open, in progress or blocked):
+    /// keep using it.
+    Active(i64),
+    /// The ticket was resolved: it has been reopened.
+    Reopened(i64),
+    /// There is no ticket, or it was closed (or deleted): open a new one.
+    New,
+}
+
+/// Decides, and reopens a resolved ticket. Resolved means "fixed, unless it
+/// comes back", so an outage reopens it; closed is final, so an outage gets
+/// a new ticket.
+pub async fn outage_ticket(tx: &mut sqlx::SqliteConnection, last: Option<i64>) -> AppResult<Outage> {
+    let Some(id) = last else { return Ok(Outage::New) };
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM tickets WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?;
+    Ok(match status.as_deref() {
+        None | Some("closed") => Outage::New,
+        Some("resolved") => {
+            sqlx::query(
+                "UPDATE tickets SET status = 'open', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            Outage::Reopened(id)
+        }
+        Some(_) => Outage::Active(id),
+    })
+}
+
 pub async fn resolve(tx: &mut sqlx::SqliteConnection, id: i64) -> AppResult<bool> {
     let r = sqlx::query(
         "UPDATE tickets SET status = 'resolved', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -709,6 +744,38 @@ mod tests {
         assert_eq!(parse_id("TICK"), None);
         assert_eq!(parse_id("TICK0"), None);
         assert_eq!(parse_id("TICKabc"), None);
+    }
+}
+
+#[cfg(test)]
+mod outage_tests {
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn active_kept_resolved_reopened_closed_replaced() {
+        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let mut tx = db.begin().await.unwrap();
+        let mut ids = Vec::new();
+        for s in ["open", "in_progress", "blocked", "resolved", "closed"] {
+            let q = sqlx::query("INSERT INTO tickets (title, status) VALUES ('x', ?)").bind(s);
+            ids.push(q.execute(&mut *tx).await.unwrap().last_insert_rowid());
+        }
+        for &id in &ids[..3] {
+            assert_eq!(outage_ticket(&mut tx, Some(id)).await.unwrap(), Outage::Active(id));
+        }
+        assert_eq!(outage_ticket(&mut tx, Some(ids[3])).await.unwrap(), Outage::Reopened(ids[3]));
+        let status: String = sqlx::query_scalar("SELECT status FROM tickets WHERE id = ?")
+            .bind(ids[3])
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(status, "open");
+        assert_eq!(outage_ticket(&mut tx, Some(ids[4])).await.unwrap(), Outage::New);
+        assert_eq!(outage_ticket(&mut tx, Some(9999)).await.unwrap(), Outage::New);
+        assert_eq!(outage_ticket(&mut tx, None).await.unwrap(), Outage::New);
     }
 }
 

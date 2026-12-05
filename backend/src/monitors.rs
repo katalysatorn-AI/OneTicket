@@ -235,10 +235,12 @@ async fn record(state: &AppState, id: i64, o: &Outcome) -> AppResult<()> {
     let mut ticket_id = m.ticket_id;
 
     if new_state == "down" && m.state != "down" {
-        ticket_id = Some(open_ticket(&mut tx, &m, o, failures).await?);
+        ticket_id = Some(outage_ticket(&mut tx, &m, o, failures).await?);
         tracing::info!("monitor {} ({}) is down: {}", m.name, m.url, o.error.as_deref().unwrap_or(""));
     } else if new_state == "up" && m.state == "down" {
-        if let Some(tid) = ticket_id.take() {
+        // The link is kept: if it goes down again, the resolved ticket is
+        // reopened rather than a new one opened.
+        if let Some(tid) = ticket_id {
             if tickets::resolve(&mut tx, tid).await? {
                 let note = format!(
                     "{} is back up: HTTP {} in {} ms. Resolved automatically by the health check.",
@@ -281,26 +283,33 @@ async fn record(state: &AppState, id: i64, o: &Outcome) -> AppResult<()> {
     Ok(())
 }
 
-/// Opens the outage ticket, unless the monitor's last one is somehow still
-/// open, in which case that one is kept: never two open tickets per monitor.
-async fn open_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, o: &Outcome, failures: i64) -> AppResult<i64> {
-    if let Some(tid) = m.ticket_id {
-        let open: Option<i64> =
-            sqlx::query_scalar("SELECT id FROM tickets WHERE id = ? AND status NOT IN ('resolved', 'closed')")
-                .bind(tid)
-                .fetch_optional(&mut *tx)
-                .await?;
-        if let Some(tid) = open {
-            return Ok(tid);
+/// The ticket for an outage: the monitor's last ticket if it's still being
+/// worked on (noted), reopened if it was resolved, or a new one if it was
+/// closed or there is none. Never two open tickets per monitor.
+async fn outage_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, o: &Outcome, failures: i64) -> AppResult<i64> {
+    let error = o.error.as_deref().unwrap_or("unknown");
+    let (tid, text) = match tickets::outage_ticket(tx, m.ticket_id).await? {
+        tickets::Outage::Active(tid) => (tid, format!("{} is down again: {error}", m.url)),
+        tickets::Outage::Reopened(tid) => {
+            (tid, format!("{} is down again: {error}. Reopened by the health check.", m.url))
         }
-    }
+        tickets::Outage::New => return new_ticket(tx, m, error, failures).await,
+    };
+    sqlx::query("INSERT INTO ticket_notes (ticket_id, author_label, body) VALUES (?, 'Health check', ?)")
+        .bind(tid)
+        .bind(text)
+        .execute(&mut *tx)
+        .await?;
+    Ok(tid)
+}
+
+async fn new_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, error: &str, failures: i64) -> AppResult<i64> {
     let title = format!("{} is down", m.name);
     let description = format!(
         "The health check for {url} failed {failures} times in a row.\n\n\
          Last error: {error}\n\n\
          This ticket is resolved automatically when {url} responds normally again.",
         url = m.url,
-        error = o.error.as_deref().unwrap_or("unknown"),
     );
     let created_by: Option<i64> =
         sqlx::query_scalar("SELECT created_by FROM monitors WHERE id = ?").bind(m.id).fetch_one(&mut *tx).await?;
