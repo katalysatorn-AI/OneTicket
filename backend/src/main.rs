@@ -1,5 +1,6 @@
 mod auth;
 mod audit;
+mod attachments;
 mod autoclose;
 mod priority;
 mod security;
@@ -114,6 +115,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/branding", branding::router())
         .nest("/tickets", tickets::router())
         .nest("/images", images::router())
+        .nest("/attachments", attachments::router())
         .nest("/search", search::router())
         .nest("/contacts", contacts::router())
         .nest("/cis", cis::router())
