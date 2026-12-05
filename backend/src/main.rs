@@ -1,4 +1,5 @@
 mod auth;
+mod autoclose;
 mod config;
 mod contacts;
 mod crypto;
@@ -75,6 +76,7 @@ async fn main() -> anyhow::Result<()> {
     };
     monitors::spawn(state.clone());
     presence::spawn_sweeper(state.clone());
+    autoclose::spawn(state.clone());
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -91,6 +93,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/oidc-providers", auth::oidc::admin_router())
         .nest("/smtp", smtp::router())
         .nest("/note-email", notes::settings_router())
+        .nest("/ticket-settings", autoclose::settings_router())
         .nest("/monitors", monitors::router())
         .nest("/webhook-checks", webhooks::router())
         .nest("/webhooks", webhooks::receiver())

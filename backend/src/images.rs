@@ -68,6 +68,7 @@ pub async fn upload(
     body: Bytes,
 ) -> AppResult<Json<Uploaded>> {
     let ticket_id = notes::ticket_id(&state, &id).await?;
+    crate::tickets::ensure_not_closed(&state.db, ticket_id).await?;
     let content_type =
         sniff(&body).ok_or_else(|| AppError::BadRequest("only PNG, JPEG, GIF and WebP images can be added".into()))?;
     let token = new_token();

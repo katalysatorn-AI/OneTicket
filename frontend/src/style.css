@@ -217,3 +217,4 @@ td.forget { text-align: right; }
   .ticket-layout { grid-template-columns: 1fr; }
   .ticket-layout > .side { position: static; flex-direction: row; flex-wrap: wrap; }
 }
+.ticket-title { margin: 0; font-size: 20px; }

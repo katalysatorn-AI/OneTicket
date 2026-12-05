@@ -17,6 +17,7 @@ import OidcProviders from './views/settings/OidcProviders.vue'
 import OidcEdit from './views/settings/OidcEdit.vue'
 import Smtp from './views/settings/Smtp.vue'
 import NoteEmail from './views/settings/NoteEmail.vue'
+import TicketSettings from './views/settings/Tickets.vue'
 import Monitors from './views/settings/Monitors.vue'
 import { session, loadSession } from './session'
 import { startTheme } from './theme'
@@ -46,6 +47,7 @@ const router = createRouter({
         { path: 'oidc/:id', component: OidcEdit, props: true, meta: { admin: true } },
         { path: 'email', component: Smtp, meta: { admin: true } },
         { path: 'note-email', component: NoteEmail, meta: { admin: true } },
+        { path: 'tickets', component: TicketSettings, meta: { admin: true } },
         { path: 'health-checks', component: Monitors, meta: { admin: true } },
       ],
     },

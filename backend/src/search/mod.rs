@@ -297,6 +297,7 @@ const PAGES: &[(&str, &str, &str, bool)] = &[
     ("OIDC providers", "/settings/oidc", "settings sso single sign-on login pocketid", true),
     ("Email (SMTP)", "/settings/email", "settings mail server", true),
     ("Public note email", "/settings/note-email", "settings greeting signature", true),
+    ("Ticket settings", "/settings/tickets", "settings close closed resolved days auto", true),
     ("Health checks", "/settings/health-checks", "settings monitors uptime urls webhooks pangolin", true),
 ];
 

@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, STATUSES, statusLabel } from '../api'
+import { api, SETTABLE_STATUSES, statusLabel } from '../api'
 import ContactsPicker from '../components/ContactsPicker.vue'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
@@ -15,6 +15,11 @@ import { assignChanged, mergeById } from '../merge'
 const props = defineProps({ id: String })
 const route = useRoute()
 const ticket = ref(null)
+// Closed tickets are read-only: the server refuses changes, and the page
+// shows them without editing controls.
+const closed = computed(() => ticket.value?.status === 'closed')
+// "2026-12-12T09:30:00Z" -> a local date and time.
+const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '')
 const users = ref([])
 const error = ref('')
 
@@ -242,26 +247,42 @@ onUnmounted(stopLive)
       <div class="row between">
         <h1 class="mono ticket-id">{{ ticket.id }}</h1>
         <div class="row">
-          <label class="inline">Status
+          <span v-if="closed" :class="['badge', 'closed']">Closed</span>
+          <label v-else class="inline">Status
             <select :value="ticket.status" @change="patch({ status: $event.target.value })">
-              <option v-for="s in STATUSES" :key="s" :value="s">{{ statusLabel(s) }}</option>
+              <option v-for="s in SETTABLE_STATUSES" :key="s" :value="s">{{ statusLabel(s) }}</option>
             </select>
           </label>
           <label class="inline">Group
-            <select :value="ticket.assignment_group_id ?? ''" @change="patch({ assignment_group_id: $event.target.value ? Number($event.target.value) : null })">
+            <select :disabled="closed" :value="ticket.assignment_group_id ?? ''" @change="patch({ assignment_group_id: $event.target.value ? Number($event.target.value) : null })">
               <option value="">None</option>
               <option v-for="g in groupOptions" :key="g.id" :value="g.id">{{ g.name }}</option>
             </select>
           </label>
           <label class="inline">Assignee
-            <select :value="ticket.assignee_id ?? ''" @change="patch({ assignee_id: $event.target.value ? Number($event.target.value) : null })">
+            <select :disabled="closed" :value="ticket.assignee_id ?? ''" @change="patch({ assignee_id: $event.target.value ? Number($event.target.value) : null })">
               <option value="">Unassigned</option>
               <option v-for="u in assigneeOptions" :key="u.id" :value="u.id">{{ u.display_name || u.username }}</option>
             </select>
           </label>
         </div>
       </div>
-      <form class="stack" @submit.prevent="saveText" @focusin="textFocused = true" @focusout="onTextFocusOut">
+      <p v-if="closed" class="notice small closed-notice">
+        Closed {{ when(ticket.closed_at) }}. Closed tickets can't be changed; if the problem comes back, open a new ticket.
+      </p>
+      <p v-else-if="ticket.status === 'resolved' && ticket.closes_at" class="muted small">
+        Resolved {{ when(ticket.resolved_at) }}. It closes by itself on {{ when(ticket.closes_at) }} unless it's reopened.
+      </p>
+      <template v-if="closed">
+        <h2 class="ticket-title">{{ ticket.title }}</h2>
+        <div v-if="ticket.description.trim()" class="markdown" v-html="renderMarkdown(ticket.description)" />
+        <p v-else class="muted">No long description.</p>
+        <div class="field">
+          <span>Contacts (affected users / callers)</span>
+          <span>{{ ticket.contacts.map((c) => c.email ? `${c.name} <${c.email}>` : c.name).join(', ') || '—' }}</span>
+        </div>
+      </template>
+      <form v-else class="stack" @submit.prevent="saveText" @focusin="textFocused = true" @focusout="onTextFocusOut">
         <label>Short description <input v-model="title" required maxlength="200" /></label>
         <div class="field"><span>Long description</span>
           <MarkdownEditor v-model="description" :ticket-id="ticket.id" :rows="6" placeholder="Details, steps to reproduce, impact…" />
@@ -277,7 +298,7 @@ onUnmounted(stopLive)
           <button type="button" class="link" @click="syncText(true)">Load their version</button> (discards your edits)
         </p>
       </form>
-      <div class="field">
+      <div v-if="!closed" class="field">
         <span>Contacts (affected users / callers)</span>
         <ContactsPicker :model-value="ticket.contacts" @update:model-value="patch({ contact_ids: $event.map((c) => c.id) })" />
       </div>
@@ -300,7 +321,7 @@ onUnmounted(stopLive)
         </li>
         <li v-if="!notes.length" class="muted">No notes yet.</li>
       </ul>
-      <form class="stack" @submit.prevent="addNote">
+      <form v-if="!closed" class="stack" @submit.prevent="addNote">
         <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" placeholder="Add a note…" />
         <p v-if="othersWriting('note').length" class="hint presence-hint">{{ othersWriting('note').join(', ') }} {{ othersWriting('note').length === 1 ? 'is' : 'are' }} also writing a note.</p>
         <div class="row between">
@@ -331,12 +352,12 @@ onUnmounted(stopLive)
       <template v-if="tab === 'children'">
         <div class="rules">
           <label class="inline">
-            <input type="checkbox" :checked="ticket.resolve_children"
+            <input type="checkbox" :disabled="closed" :checked="ticket.resolve_children"
                    @change="patch({ resolve_children: $event.target.checked })" />
             When this ticket is resolved, resolve its child tickets
           </label>
           <label class="inline">
-            <input type="checkbox" :checked="ticket.resolve_when_children_done"
+            <input type="checkbox" :disabled="closed" :checked="ticket.resolve_when_children_done"
                    @change="patch({ resolve_when_children_done: $event.target.checked })" />
             When all child tickets are resolved or closed, resolve this ticket
           </label>
@@ -350,7 +371,7 @@ onUnmounted(stopLive)
           </li>
           <li v-if="!ticket.children.length" class="muted">No child tickets.</li>
         </ul>
-        <div><button type="button" @click="openNew('child')">Open new child ticket</button></div>
+        <div v-if="!closed"><button type="button" @click="openNew('child')">Open new child ticket</button></div>
       </template>
 
       <template v-else>
@@ -367,7 +388,7 @@ onUnmounted(stopLive)
           <template v-if="parents[0].resolve_children">Resolving {{ parents[0].id }} also resolves this ticket. </template>
           <template v-if="parents[0].resolve_when_children_done">{{ parents[0].id }} is resolved once all its child tickets, including this one, are resolved or closed.</template>
         </p>
-        <div><button type="button" @click="openNew('parent')">Open new parent ticket</button></div>
+        <div v-if="!closed && parents[0]?.status !== 'closed'"><button type="button" @click="openNew('parent')">Open new parent ticket</button></div>
       </template>
     </div>
 
