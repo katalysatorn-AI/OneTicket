@@ -16,6 +16,7 @@ Source: `/opt/stacks/oneticket`, managed as a Dockge stack, so the folder name m
 | [Installation and configuration](01-installation.md) | Docker setup, `.env` variables, reverse proxy, backups |
 | [Tickets](02-tickets.md) | Ticket fields, cascading, resolve rules, notes, markdown and images, assignment emails |
 | [Contacts](03-contacts.md) | The people a ticket is about, and how they differ from users |
+| [CIs](10-cis.md) | Configuration items: the services, servers and devices tickets are about; kinds, retiring, notes, health checks |
 | [Search](04-search.md) | Global fuzzy search and inline filters |
 | [Authentication and SSO](05-authentication.md) | Local accounts, OIDC / PocketID setup, how SSO sign-in and email adoption work |
 | [Users, groups and settings](06-users-groups-settings.md) | Admin rights, every settings page, stored secrets |
@@ -27,6 +28,7 @@ Source: `/opt/stacks/oneticket`, managed as a Dockge stack, so the folder name m
 
 - **Ticket IDs:** `TICK` plus a zero-padded number, at least five digits and always with at least one leading zero: `TICK00001` … `TICK09999`, then `TICK010000`.
 - **Statuses:** `open`, `in_progress`, `blocked`, `resolved`, `closed`.
+- **CI IDs:** `CI` plus a number, with the same padding rules: `CI00001`.
 - **Stack:** Rust (axum 0.8, sqlx 0.8 with SQLite, tokio), Vue 3 + vue-router + Vite, argon2id password hashing, XChaCha20-Poly1305 for stored secrets.
 - **Test instance:** the container on port 8470 on this host.
 - **License:** source-available under the OneTicket Noncommercial License 1.0.0 (`LICENSE.md` in the repository). Free for personal, hobby, study and research use, and for charities, schools, educational institutions and public research organizations. Commercial and government use needs a paid license.

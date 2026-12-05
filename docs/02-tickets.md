@@ -2,7 +2,7 @@
 
 OneTicket has deliberately **only one ticket type**, to keep things simple for both the people raising tickets and the people resolving them.
 
-Every ticket has a **short description**, a **long description**, any number of **contacts**, an optional **assignment group** and **assignee**, and a **status** (`open`, `in_progress`, `blocked`, `resolved`, `closed`). In the API these are `title`, `description`, `contacts` (`contact_ids` when saving), `assignment_group_id`, `assignee_id` and `status`. Nobody sets `closed` by hand; see [Resolved and closed](#resolved-and-closed). IDs look like `TICK00001`: at least five digits, always with at least one leading zero, so `TICK09999` is followed by `TICK010000`.
+Every ticket has a **short description**, a **long description**, any number of **contacts**, any number of **[CIs](10-cis.md)** (what the ticket is about), an optional **assignment group** and **assignee**, and a **status** (`open`, `in_progress`, `blocked`, `resolved`, `closed`). In the API these are `title`, `description`, `contacts` (`contact_ids` when saving), `assignment_group_id`, `assignee_id` and `status`. Nobody sets `closed` by hand; see [Resolved and closed](#resolved-and-closed). IDs look like `TICK00001`: at least five digits, always with at least one leading zero, so `TICK09999` is followed by `TICK010000`.
 
 ## Live updates
 

@@ -1,0 +1,51 @@
+# CIs (configuration items)
+
+A **CI** is a thing tickets are about: a service, an application, a server, a network device, a laptop. [Contacts](03-contacts.md) say *who* is affected; CIs say *what*. CIs are optional: without any, tickets work as before.
+
+There is **one CI type**, as there is one ticket type. What a CI is comes from its **kind**, picked from a list admins keep in *Settings › CI kinds* (it starts with Service, Application, Server, Network device and Laptop).
+
+## Fields
+
+- **ID:** `CI` plus a number, padded like ticket IDs: `CI00001`.
+- **Name**, **kind**, and **status**: *active*, *maintenance* or *retired*.
+- **Owner group:** its members can edit the CI.
+- **Contact:** an optional [contact](03-contacts.md), e.g. whoever the CI belongs to.
+- **Description** (markdown) and free **details**: name/value pairs such as IP address, serial number or location.
+
+The **CIs** page in the top bar lists them, with search by name or ID and filters for kind, status, owner group and top-level only.
+
+## Parents and children
+
+CIs cascade like tickets: a CI has at most one parent and any number of children, to any depth (a service, its servers, their disks). A CI page shows its breadcrumb and children, and *Add child CI* creates one under it. A CI can't be its own ancestor. Deleting a CI moves its children up to its parent.
+
+## Who can do what
+
+| | Who |
+|---|---|
+| See CIs | everyone signed in |
+| Create a CI | admins, or members of the owner group it is created with |
+| Edit a CI | admins, or members of its owner group. Handing a CI to a group you aren't in is refused |
+| Add a note | everyone signed in |
+| Delete a CI, manage kinds, reactivate | admins |
+
+## Tickets
+
+A ticket can be about any number of CIs. Pick them when creating a ticket (or a child or parent ticket), and change them on the ticket page. A CI page lists the tickets about it. Search with `ci:CI00003`, `ci:Plex` or `cikind:server` ([search](04-search.md#filters)); queues can use these filters too.
+
+## Retiring a CI
+
+Retire a CI once the work on it is done: decommissioning tickets come **before** retiring.
+
+- A CI can't be retired while **open tickets** are about it. The error names them; resolve them first.
+- A **retired CI is read-only** for everyone: no edits, no notes, no new child CIs.
+- It **can't be added to tickets** (the pickers don't offer it). Tickets it was already on keep it.
+- A new CI can't start out retired.
+- An admin can **Reactivate** a CI retired by mistake; it goes back to *active*.
+
+## Notes
+
+Each CI has a log of **notes**. Notes are internal and never emailed. OneTicket logs every status change there itself (*Status changed from active to retired*).
+
+## Health checks
+
+URL checks and webhook services can be linked to a CI, so the tickets they open come with it. Pangolin services link by name automatically. See [linking checks to CIs](07-health-checks.md#linking-checks-to-cis). A CI page lists the checks that watch it.

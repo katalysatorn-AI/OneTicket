@@ -20,13 +20,15 @@ Filters are written inline. Typing a filter name and a colon offers its values.
 
 | Filter | Example | Matches |
 |---|---|---|
-| `type:` | `type:note` | ticket, note, contact, user, group, monitor, page |
+| `type:` | `type:note` | ticket, note, contact, user, group, monitor, ci, page |
 | `status:` | `status:open,blocked` | ticket status (a comma means "or") |
 | `is:` | `is:open`, `is:done`, `is:mine`, `is:unassigned`, `is:public` | open = not resolved/closed; public/internal for notes |
 | `assigned:` | `assigned:blair`, `assigned:me`, `assigned:none` | the assignee, by username or (part of) their name or email |
 | `by:` | `by:sam` | who opened the ticket or wrote the note |
 | `contact:` | `contact:"Ann Lee"` | any of the ticket's contacts, by name or email |
 | `group:` | `group:"Service desk"`, `group:none` | the ticket's assignment group, by name (`team:` works too) |
+| `ci:` | `ci:CI00003`, `ci:Plex`, `ci:none` | any of the ticket's [CIs](10-cis.md), by ID or name (`asset:` works too) |
+| `cikind:` | `cikind:server` | tickets about a CI of that kind. (`kind:` is taken: it means `type:`) |
 | `parent:` | `parent:TICK00012`, `parent:none` | child tickets of a ticket; `none` for top-level tickets |
 | `after:` / `before:` | `after:2026-11-01`, `after:7d`, `before:today` | when it was created |
 
