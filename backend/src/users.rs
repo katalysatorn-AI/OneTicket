@@ -561,6 +561,8 @@ mod system_user_tests {
             admin_username: Some("admin".into()),
             admin_password: Some("a-long-enough-password".into()),
             secret_key: None,
+            old_secret_key: None,
+            encrypt_data: false,
             title: None,
         };
         bootstrap_admin(&db, &config).await.unwrap();

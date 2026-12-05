@@ -20,6 +20,7 @@ const NONCE_LEN: usize = 24;
 #[derive(Clone)]
 pub struct SecretBox {
     cipher: XChaCha20Poly1305,
+    key: [u8; 32],
 }
 
 impl SecretBox {
@@ -27,7 +28,25 @@ impl SecretBox {
         if key.len() != 32 {
             bail!("secret key must be 32 bytes, got {}", key.len());
         }
-        Ok(Self { cipher: XChaCha20Poly1305::new_from_slice(key).expect("length checked") })
+        Ok(Self {
+            cipher: XChaCha20Poly1305::new_from_slice(key).expect("length checked"),
+            key: key.try_into().expect("length checked"),
+        })
+    }
+
+    /// From a base64 key, e.g. OLD_SECRET_KEY.
+    pub fn from_base64(k: &str) -> anyhow::Result<Self> {
+        Self::from_key(&B64.decode(k.trim()).context("the key must be base64")?)
+    }
+
+    /// The database's SQLCipher key (ENCRYPT_DATA), as hex: derived from the
+    /// app key, so it is never the same key as the one sealing secrets.
+    pub fn database_key(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(b"oneticket database key v1\0");
+        h.update(self.key);
+        h.finalize().iter().map(|b| format!("{b:02x}")).collect()
     }
 
     /// Load the key from `SECRET_KEY`, or from (creating if needed) `key_path`.

@@ -61,12 +61,16 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let config = Config::from_env()?;
-    let db = db::connect(&config.db_path).await?;
-    users::bootstrap_admin(&db, &config).await?;
-    notes::fail_interrupted_sends(&db).await?;
-
+    // The key comes first: with ENCRYPT_DATA the database needs it to open.
     let key_path = std::path::Path::new(&config.db_path).with_file_name("secret.key");
     let secrets = crypto::SecretBox::load(config.secret_key.as_deref(), &key_path)?;
+    let old_secrets = config.old_secret_key.as_deref().map(crypto::SecretBox::from_base64).transpose()?;
+    let db = db::connect(&config.db_path, config.encrypt_data.then_some(&secrets), old_secrets.as_ref()).await?;
+    if let Some(old) = &old_secrets {
+        smtp::rekey(&db, old, &secrets).await?;
+    }
+    users::bootstrap_admin(&db, &config).await?;
+    notes::fail_interrupted_sends(&db).await?;
 
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))

@@ -16,6 +16,10 @@ pub struct Config {
     /// Base64 32-byte key for encrypting stored secrets. If unset, a key file
     /// next to the database is used (see crypto.rs).
     pub secret_key: Option<String>,
+    /// The previous SECRET_KEY, base64, for rotating the key (db.rs, smtp.rs).
+    pub old_secret_key: Option<String>,
+    /// Encrypt the whole database (SQLCipher) with a key from SECRET_KEY.
+    pub encrypt_data: bool,
     /// ONETICKET_TITLE: the instance's title, overriding the one set in
     /// Settings (see branding.rs).
     pub title: Option<String>,
@@ -37,6 +41,8 @@ impl Config {
             admin_username: std::env::var("ADMIN_USERNAME").ok().filter(|v| !v.is_empty()),
             admin_password: std::env::var("ADMIN_PASSWORD").ok().filter(|v| !v.is_empty()),
             secret_key: std::env::var("SECRET_KEY").ok().filter(|v| !v.is_empty()),
+            old_secret_key: std::env::var("OLD_SECRET_KEY").ok().filter(|v| !v.is_empty()),
+            encrypt_data: matches!(env_or("ENCRYPT_DATA", "false").as_str(), "1" | "true" | "yes"),
             title: std::env::var("ONETICKET_TITLE").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
         })
     }
