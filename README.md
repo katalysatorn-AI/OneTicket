@@ -72,3 +72,12 @@ migrations run automatically on start.
 The full documentation (tickets and resolve rules, search syntax, SSO
 setup, health checks and webhooks, the API reference and developer notes)
 is in the `oneticket` project of the docs hub.
+
+## License
+
+OneTicket is source-available under the [OneTicket Noncommercial License 1.0.0](LICENSE.md).
+
+- **Free:** personal use, hobby projects, study and research, and use by charities, schools and other educational institutions, and public research organizations.
+- **Needs a paid license:** any commercial use, including use by or for a business, and any use by government bodies or agencies.
+
+For commercial or government licensing, email me@katalysatorn.xyz.
