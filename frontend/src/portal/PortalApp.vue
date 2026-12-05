@@ -21,6 +21,7 @@ async function signOut() {
     <nav v-if="me.user" class="row portal-nav">
       <RouterLink to="/">Raise a request</RouterLink>
       <RouterLink to="/tickets">My tickets</RouterLink>
+      <RouterLink to="/kb">Help articles</RouterLink>
       <span class="muted small">{{ me.user.display_name || me.user.username }}</span>
       <button type="button" class="link" @click="signOut">Sign out</button>
     </nav>

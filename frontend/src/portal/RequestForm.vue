@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { portalApi } from './api'
 import { GENERAL, emptyValues, missing } from './forms'
@@ -12,6 +12,19 @@ const router = useRouter()
 const form = ref(null)
 const values = ref({})
 const general = ref({ title: '', description: '', impact: 'one', degradation: 'minor' })
+// Help articles that match what's being typed, before anyone raises a request.
+const suggestions = ref([])
+let suggestTimer
+watch(
+  () => general.value.title,
+  (t) => {
+    clearTimeout(suggestTimer)
+    if (t.trim().length < 3) return (suggestions.value = [])
+    suggestTimer = setTimeout(async () => {
+      suggestions.value = await portalApi.kbArticles(t, 3).catch(() => [])
+    }, 400)
+  },
+)
 const error = ref('')
 const busy = ref(false)
 const isGeneral = computed(() => props.id === GENERAL.id)
@@ -52,6 +65,10 @@ async function submit() {
       <p v-if="form.description" class="muted">{{ form.description }}</p>
       <template v-if="isGeneral">
         <label>Short description <input v-model="general.title" required maxlength="200" placeholder="e.g. Printer on floor 2 jams" /></label>
+        <div v-if="suggestions.length" class="card stack kb-suggest">
+          <span class="small">These help articles might solve it straight away:</span>
+          <RouterLink v-for="a in suggestions" :key="a.id" :to="`/kb/${a.id}`" target="_blank" class="small">{{ a.title }}</RouterLink>
+        </div>
         <label>Details <textarea v-model="general.description" rows="6" placeholder="What happened, what you need, anything you've tried" /></label>
         <div class="row">
           <label class="grow">Who is affected?
