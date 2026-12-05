@@ -41,6 +41,9 @@ users and resolvers.
   no groups. **Every user is also a contact** (`contacts.user_id`, kept in
   step with the user by triggers); contacts without a user are callers who
   never sign in. Public notes are emailed to the ticket's contact.
+  Staff can email a contact a **single-use link** (`contact_access.rs`)
+  that opens the ticket on the service portal for a day: public notes and
+  replies only, never anything else. Only token hashes are stored.
 - **Service portal** (`portal.rs`, `frontend/src/portal/`): a separate,
   simpler app on its own port where users (local or OIDC) raise tickets from
   admin-made forms or a general request, and follow their own tickets. It
