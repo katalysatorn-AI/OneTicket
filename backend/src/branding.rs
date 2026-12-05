@@ -3,8 +3,19 @@
 //! are easy to tell apart. Admins set it in Settings; `ONETICKET_TITLE` in
 //! the environment overrides it (and locks it in Settings), so an instance
 //! keeps its own title even when its database is a copy of another one's.
+//!
+//! Admins can also upload a logo, shown before the title. Without one the
+//! browser draws the default: a rounded square with the first letter of the
+//! site's domain.
 
-use axum::{extract::State, routing::get, Json, Router};
+use axum::{
+    body::Bytes,
+    extract::{DefaultBodyLimit, State},
+    http::header,
+    response::IntoResponse,
+    routing::get,
+    Json, Router,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -16,6 +27,8 @@ use crate::{
 
 pub const DEFAULT_TITLE: &str = "OneTicket";
 const MAX_TITLE: usize = 60;
+/// The largest logo accepted, in bytes. It shows at 24 px, so this is plenty.
+const MAX_LOGO_BYTES: usize = 1024 * 1024;
 
 #[derive(Serialize)]
 pub struct Branding {
@@ -26,17 +39,24 @@ pub struct Branding {
     pub default_title: &'static str,
     /// Set by ONETICKET_TITLE, so it can't be changed in Settings.
     pub locked: bool,
+    /// The uploaded logo's URL, or None for the default (the domain's
+    /// initial). The URL changes with every upload.
+    pub logo: Option<String>,
 }
 
 async fn load(state: &AppState) -> AppResult<Branding> {
-    let saved: Option<String> =
-        sqlx::query_scalar("SELECT title FROM branding WHERE id = 1").fetch_one(&state.db).await?;
+    let (saved, logo_updated_at): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT title, CASE WHEN logo IS NULL THEN NULL ELSE logo_updated_at END FROM branding WHERE id = 1",
+    )
+    .fetch_one(&state.db)
+    .await?;
     let env = state.config.title.clone();
     Ok(Branding {
         title: env.clone().or_else(|| saved.clone()).unwrap_or_else(|| DEFAULT_TITLE.into()),
         saved_title: saved,
         default_title: DEFAULT_TITLE,
         locked: env.is_some(),
+        logo: logo_updated_at.map(|v| format!("/api/branding/logo?v={}", v.replace([' ', ':'], ""))),
     })
 }
 
@@ -77,8 +97,59 @@ async fn put_branding(
     Ok(Json(load(&state).await?))
 }
 
+/// GET /api/branding/logo: no session needed, as the sign-in page shows it.
+async fn get_logo(State(state): State<AppState>) -> AppResult<impl IntoResponse> {
+    let row: Option<(Vec<u8>, String)> =
+        sqlx::query_as("SELECT logo, logo_type FROM branding WHERE id = 1 AND logo IS NOT NULL")
+            .fetch_optional(&state.db)
+            .await?;
+    let (data, content_type) = row.ok_or(AppError::NotFound)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, content_type),
+            // The URL carries ?v=<upload time>, so a new logo gets a new URL.
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable".into()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            (header::CONTENT_SECURITY_POLICY, "default-src 'none'".into()),
+        ],
+        data,
+    ))
+}
+
+/// PUT /api/branding/logo with the raw image as the body (admin). PNG, JPEG,
+/// GIF or WebP, as for note images; SVG is refused as it can carry scripts.
+async fn put_logo(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    body: Bytes,
+) -> AppResult<Json<Branding>> {
+    require_admin(&me)?;
+    let content_type = crate::images::sniff(&body)
+        .ok_or_else(|| AppError::BadRequest("the logo must be a PNG, JPEG, GIF or WebP image".into()))?;
+    sqlx::query(
+        "UPDATE branding SET logo = ?, logo_type = ?, \
+         logo_updated_at = strftime('%Y-%m-%dT%H:%M:%f', 'now') WHERE id = 1",
+    )
+    .bind(body.as_ref())
+    .bind(content_type)
+    .execute(&state.db)
+    .await?;
+    Ok(Json(load(&state).await?))
+}
+
+/// DELETE /api/branding/logo (admin): back to the default.
+async fn delete_logo(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> AppResult<Json<Branding>> {
+    require_admin(&me)?;
+    sqlx::query("UPDATE branding SET logo = NULL, logo_type = NULL, logo_updated_at = NULL WHERE id = 1")
+        .execute(&state.db)
+        .await?;
+    Ok(Json(load(&state).await?))
+}
+
 pub fn router() -> Router<AppState> {
-    Router::new().route("/", get(get_branding).put(put_branding))
+    Router::new()
+        .route("/", get(get_branding).put(put_branding))
+        .route("/logo", get(get_logo).put(put_logo).delete(delete_logo).layer(DefaultBodyLimit::max(MAX_LOGO_BYTES)))
 }
 
 #[cfg(test)]
