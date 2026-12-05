@@ -98,6 +98,7 @@ struct Candidate {
 struct TicketCtx {
     parent_id: Option<i64>,
     status: String,
+    priority: i64,
     assignee_id: Option<i64>,
     assignment_group_id: Option<i64>,
     contact_ids: Vec<i64>,
@@ -154,7 +155,15 @@ impl Resolved {
         let ticketish = matches!(kind, Kind::Ticket | Kind::Note);
         match self.key() {
             Key::Type => true,
-            Key::Status | Key::Assigned | Key::Contact | Key::Group | Key::Parent | Key::By | Key::Ci | Key::CiKind => {
+            Key::Status
+            | Key::Priority
+            | Key::Assigned
+            | Key::Contact
+            | Key::Group
+            | Key::Parent
+            | Key::By
+            | Key::Ci
+            | Key::CiKind => {
                 ticketish
             }
             Key::Is => match self {
@@ -197,6 +206,7 @@ fn value_matches(v: &Value, c: &Candidate, me: i64) -> bool {
     match v {
         Value::Kind(k) => c.kind == *k,
         Value::Status(s) => t.is_some_and(|t| t.status == *s),
+        Value::Priority(p) => t.is_some_and(|t| t.priority == *p),
         Value::Is(Is::Open) => t.is_some_and(|t| !DONE.contains(&t.status.as_str())),
         Value::Is(Is::Done) => t.is_some_and(|t| DONE.contains(&t.status.as_str())),
         Value::Is(Is::Unassigned) => t.is_some_and(|t| t.assignee_id.is_none()),
@@ -351,9 +361,10 @@ async fn load(
         for (t, c) in links {
             ticket_cis.entry(t).or_default().push(c);
         }
-        type Row = (i64, Option<i64>, String, String, String, Option<i64>, Option<i64>, Option<i64>, String, String);
+        type Row =
+            (i64, Option<i64>, String, String, String, i64, Option<i64>, Option<i64>, Option<i64>, String, String);
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT id, parent_id, title, description, status, created_by, assignee_id, assignment_group_id,
+            "SELECT id, parent_id, title, description, status, priority, created_by, assignee_id, assignment_group_id,
                     created_at, updated_at FROM tickets",
         )
         .fetch_all(&state.db)
@@ -364,6 +375,7 @@ async fn load(
             title,
             description,
             status,
+            priority,
             created_by,
             assignee_id,
             assignment_group_id,
@@ -377,7 +389,15 @@ async fn load(
             let ci_ids = ticket_cis.remove(&id).unwrap_or_default();
             let ci_list: Vec<&str> = ci_ids.iter().filter_map(|c| ci_names.get(c).copied()).collect();
             let ctx =
-                TicketCtx { parent_id, status: status.clone(), assignee_id, assignment_group_id, contact_ids, ci_ids };
+                TicketCtx {
+                parent_id,
+                status: status.clone(),
+                priority,
+                assignee_id,
+                assignment_group_id,
+                contact_ids,
+                ci_ids,
+            };
             tickets.insert(id, (ctx.clone(), title.clone()));
             if !kinds.contains(&Kind::Ticket) {
                 continue;
@@ -959,6 +979,7 @@ mod tests {
             ticket: Some(TicketCtx {
                 parent_id: None,
                 status: "open".into(),
+                priority: 4,
                 assignee_id: Some(2),
                 assignment_group_id: None,
                 contact_ids: vec![],

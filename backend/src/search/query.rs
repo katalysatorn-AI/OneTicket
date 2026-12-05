@@ -1,7 +1,7 @@
 //! Parsing a search query. Words are fuzzy-matched; `"quoted phrases"` must
 //! appear as written; `-word` excludes. `key:value` is a filter, written
 //! inline: `assigned:blair`, `status:open,blocked` (a comma means "or"),
-//! `contact:"Ann Lee"`, `ci:CI00001`, `cikind:server`, `-is:done`. Words that look like filters but use an
+//! `contact:"Ann Lee"`, `ci:CI00001`, `cikind:server`, `priority:1,2`, `-is:done`. Words that look like filters but use an
 //! unknown key (a URL's `https:`) are searched as text.
 
 use std::fmt;
@@ -16,6 +16,8 @@ use crate::tickets::{parse_id, STATUSES};
 pub enum Key {
     Type,
     Status,
+    /// P1 to P4.
+    Priority,
     Is,
     Assigned,
     By,
@@ -37,6 +39,7 @@ impl Key {
         Some(match s {
             "type" | "kind" | "in" => Key::Type,
             "status" | "state" => Key::Status,
+            "priority" | "prio" => Key::Priority,
             "is" => Key::Is,
             "assigned" | "assignee" | "assigned_to" | "to" => Key::Assigned,
             "by" | "author" | "creator" | "created_by" => Key::By,
@@ -55,6 +58,7 @@ impl Key {
         match self {
             Key::Type => "type",
             Key::Status => "status",
+            Key::Priority => "priority",
             Key::Is => "is",
             Key::Assigned => "assigned",
             Key::By => "by",
@@ -128,6 +132,8 @@ pub enum Is {
 pub enum Value {
     Kind(Kind),
     Status(&'static str),
+    /// 1 to 4.
+    Priority(i64),
     Is(Is),
     /// A user, contact or the like, looked up by the search.
     Name(String),
@@ -263,6 +269,10 @@ fn parse_value(key: Key, v: &str) -> Result<Value, String> {
         Key::Status => {
             need(status_value(&lower).map(Value::Status), "a status (open, in_progress, blocked, resolved, closed)")
         }
+        Key::Priority => need(
+            lower.strip_prefix('p').unwrap_or(&lower).parse::<i64>().ok().filter(|p| (1..=4).contains(p)).map(Value::Priority),
+            "a priority (1 to 4, or P1 to P4)",
+        ),
         Key::Is => need(is_value(&lower).map(Value::Is), "one of open, done, unassigned, mine, public, internal"),
         Key::Parent => match lower.as_str() {
             "none" | "top" => Ok(Value::NoParent),
@@ -349,6 +359,15 @@ mod tests {
         assert!(q.filters[1].negate);
         assert_eq!(q.filters[1].values, vec![Value::Is(Is::Done)]);
         assert!(q.terms.is_empty());
+    }
+
+    #[test]
+    fn priority_filter() {
+        let q = parse("priority:P1,2 prio:5");
+        assert_eq!(q.filters[0].key, Key::Priority);
+        assert_eq!(q.filters[0].values, vec![Value::Priority(1), Value::Priority(2)]);
+        assert_eq!(q.warnings.len(), 1);
+        assert!(q.warnings[0].contains("priority"));
     }
 
     #[test]
