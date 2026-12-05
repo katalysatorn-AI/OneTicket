@@ -78,6 +78,26 @@ Default matrix:
 
 Health-check outage tickets are *everyone, completely down*. Tickets from before 0.16.0 start as *one person, minor* (P4). The priority shows in ticket lists and queues, and `priority:` filters search.
 
+## SLAs and due dates
+
+Each priority has two targets, set by admins under **Settings → Tickets → SLAs** (empty means none):
+
+| Priority | Respond within | Resolve within |
+|---|---|---|
+| P1 | 15 min | 4 h |
+| P2 | 1 h | 8 h |
+| P3 | 4 h | 3 days |
+| P4 | 1 day | 5 days |
+
+These are the defaults. Times are calendar time from when the ticket was opened.
+
+- **Due date:** every ticket's due date comes from its priority's resolve target and moves when the priority changes. *Change due date* on the ticket sets one by hand, which then stays; *Use the target* goes back. Hand-set due dates show in the history.
+- **First response:** the first note, or the first move out of *open*.
+- **States:** *On track*, *Due soon* (past the warning share, default 80 % of the time to the due date), *Overdue*, and once done *Met* or *Missed*. The response has its own: *Awaiting response*, *Response overdue*, *Responded in time*, *Responded late*.
+- **Where:** a sortable **Due** column in ticket lists and queues; the due date under the priority; an **SLAs** table under the History (target, due, met at, time left or how early/late, state); search `is:overdue` and `is:due_soon`.
+- **Notifications:** the assignee, or else the assignment group's members, is notified once when a ticket is due soon and once when it is overdue. A new due date or reopening starts them again.
+- Saving the targets moves the dates of every ticket that isn't done, except due dates set by hand.
+
 ## Cascading
 
 A ticket has at most one parent and any number of children, to any depth. The *Child tickets* and *Parent tickets* tabs on a ticket list them, and each tab can open a new ticket on that side.
@@ -177,6 +197,8 @@ The **bell** in the top bar shows how many unread notifications you have, and op
 - assigns a ticket to one of your groups, with no assignee;
 - adds a note to a ticket you opened or are assigned to (the list shows its first line);
 - changes the status of a ticket you opened or are assigned to.
+
+OneTicket also notifies the assignee (or the group's members, with no assignee) when a ticket is [due soon or overdue](#slas-and-due-dates).
 
 Your own changes never notify you, and deactivated users get nothing. Changes made by health checks and resolve rules don't notify anyone.
 
