@@ -226,6 +226,7 @@ struct ServiceRow {
     ticket_id: Option<i64>,
     ci_id: Option<i64>,
     ci_source: Option<String>,
+    ci_task_ticket_id: Option<i64>,
 }
 
 async fn ticket_open(tx: &mut sqlx::SqliteConnection, id: Option<i64>) -> AppResult<Option<i64>> {
@@ -259,7 +260,7 @@ async fn apply(
         return Ok((None, format!("ignored: '{}' is neither down nor up", ev.status), None));
     };
     let existing: Option<ServiceRow> = sqlx::query_as(
-        "SELECT state, last_status, ticket_id, ci_id, ci_source FROM webhook_services
+        "SELECT state, last_status, ticket_id, ci_id, ci_source, ci_task_ticket_id FROM webhook_services
          WHERE webhook_id = ? AND service_key = ?",
     )
     .bind(hook.id)
@@ -342,6 +343,17 @@ async fn apply(
     };
 
     let mut outcome = outcome;
+    // The CI task: done once the service has a CI (e.g. one with its name
+    // was created since); opened on an outage while it has none, unless an
+    // admin said "no CI", and only once per service.
+    let mut ci_task = existing.as_ref().and_then(|s| s.ci_task_ticket_id);
+    if let Some(ci) = ci_id {
+        finish_ci_task(tx, ci_task, Some(ci), None, &format!("{} now matches its CI by name.", ev.name)).await?;
+    } else if signal == Signal::Down && ci_source.as_deref() != Some("manual") && ci_task.is_none() {
+        let task = open_ci_task(tx, hook, ev, ticket_id).await?;
+        outcome.push_str(&format!("; no CI, so opened {} to create one", format_id(task)));
+        ci_task = Some(task);
+    }
     if let (Signal::Down, Some(tid), Some(ci)) = (signal, ticket_id, ci_id) {
         let linked: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ticket_cis WHERE ticket_id = ? AND ci_id = ?)")
@@ -360,11 +372,13 @@ async fn apply(
 
     sqlx::query(
         "INSERT INTO webhook_services
-            (webhook_id, service_key, name, state, last_status, last_message, ticket_id, ci_id, ci_source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (webhook_id, service_key, name, state, last_status, last_message, ticket_id, ci_id, ci_source,
+             ci_task_ticket_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (webhook_id, service_key) DO UPDATE SET
             name = excluded.name, last_status = excluded.last_status, last_message = excluded.last_message,
-            ticket_id = excluded.ticket_id, ci_id = excluded.ci_id, ci_source = excluded.ci_source, last_event_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+            ticket_id = excluded.ticket_id, ci_id = excluded.ci_id, ci_source = excluded.ci_source,
+            ci_task_ticket_id = excluded.ci_task_ticket_id, last_event_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
             state_changed_at = CASE WHEN state = excluded.state THEN state_changed_at
                                     ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END,
             state = excluded.state",
@@ -378,9 +392,168 @@ async fn apply(
     .bind(ticket_id)
     .bind(ci_id)
     .bind(&ci_source)
+    .bind(ci_task)
     .execute(&mut *tx)
     .await?;
     Ok((Some(state), outcome, ticket_id))
+}
+
+/// Opens the task "Create a CI for <service>", in the system user's name.
+async fn open_ci_task(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event, outage: Option<i64>) -> AppResult<i64> {
+    let title = format!("Create a CI for {}", ev.name);
+    let outage = outage.map(|t| format!(" ({})", format_id(t))).unwrap_or_default();
+    let description = format!(
+        "The webhook \"{hook}\" reported **{name}** as {status}{outage}, but no CI matches it, so its outage \
+         tickets can't say what is affected.\n\n\
+         Use **CI for this service** on this ticket to create a CI for {name}, or to link an existing one. \
+         That links the service to the CI, adds the CI to its open outage ticket and resolves this task. \
+         If {name} shouldn't have a CI, an admin can choose *No CI* there instead.",
+        hook = hook.name,
+        name = ev.name,
+        status = ev.status,
+    );
+    let id = sqlx::query(&format!(
+        "INSERT INTO tickets (title, description, created_by, assignment_group_id) VALUES (?, ?, ({}), {})",
+        crate::users::SYSTEM_USER_SQL,
+        crate::tickets::DEFAULT_GROUP_SQL
+    ))
+    .bind(title)
+    .bind(description)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    Ok(id)
+}
+
+/// Resolves a service's open CI task, adding the CI to it (if any) and a
+/// note: `by` writes it, or the system ("Health check") if None.
+async fn finish_ci_task(
+    tx: &mut sqlx::SqliteConnection,
+    task: Option<i64>,
+    ci: Option<i64>,
+    by: Option<i64>,
+    note: &str,
+) -> AppResult<()> {
+    let Some(task) = ticket_open(tx, task).await? else { return Ok(()) };
+    if let Some(ci) = ci {
+        crate::cis::link_to_ticket(tx, task, ci).await?;
+    }
+    tickets::resolve(tx, task).await?;
+    let body = format!("{note} Resolved automatically, as the service's CI is settled.");
+    match by {
+        Some(user) => {
+            sqlx::query("INSERT INTO ticket_notes (ticket_id, author_id, body) VALUES (?, ?, ?)")
+                .bind(task)
+                .bind(user)
+                .bind(&body)
+                .execute(&mut *tx)
+                .await?;
+        }
+        None => add_note(tx, task, &body).await?,
+    }
+    Ok(())
+}
+
+/// What a CI task ticket is about (GET /api/tickets/{id}/ci-task).
+#[derive(Serialize, sqlx::FromRow)]
+pub struct CiTask {
+    pub webhook_id: i64,
+    pub webhook: String,
+    pub service_id: i64,
+    pub service: String,
+    pub state: String,
+    #[sqlx(skip)]
+    pub ci: Option<String>,
+    #[serde(skip)]
+    pub ci_id: Option<i64>,
+    pub ci_name: Option<String>,
+    pub ci_source: Option<String>,
+    #[sqlx(skip)]
+    pub outage_ticket: Option<String>,
+    #[serde(skip)]
+    pub ticket_id: Option<i64>,
+}
+
+async fn ci_task_for(db: &sqlx::SqlitePool, ticket: i64) -> AppResult<Option<CiTask>> {
+    let task: Option<CiTask> = sqlx::query_as(
+        "SELECT s.webhook_id, w.name AS webhook, s.id AS service_id, s.name AS service, s.state,
+                s.ci_id, c.name AS ci_name, s.ci_source, s.ticket_id
+         FROM webhook_services s JOIN webhooks w ON w.id = s.webhook_id LEFT JOIN cis c ON c.id = s.ci_id
+         WHERE s.ci_task_ticket_id = ?",
+    )
+    .bind(ticket)
+    .fetch_optional(db)
+    .await?;
+    Ok(task.map(|t| CiTask { ci: t.ci_id.map(crate::cis::format_id), outage_ticket: t.ticket_id.map(format_id), ..t }))
+}
+
+fn ticket_path_id(id: &str) -> AppResult<i64> {
+    crate::tickets::parse_id(id).ok_or(AppError::NotFound)
+}
+
+/// GET /api/tickets/{id}/ci-task: the service this ticket is the CI task
+/// for, or null.
+pub async fn get_ci_task(
+    State(state): State<AppState>,
+    _u: CurrentUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Option<CiTask>>> {
+    Ok(Json(ci_task_for(&state.db, ticket_path_id(&id)?).await?))
+}
+
+#[derive(Deserialize)]
+pub struct CiTaskChoice {
+    /// The CI to link the service to ("CI00003"), e.g. one just created;
+    /// null: the service gets no CI (admins only).
+    pub ci_id: Option<String>,
+}
+
+/// POST /api/tickets/{id}/ci-task: settle the service's CI from its task
+/// ticket. Links the service to the CI (as an admin's choice, so it sticks),
+/// adds the CI to the service's open outage ticket and resolves the task.
+/// Anyone can link a CI (creating one has its own rules); only admins can
+/// say the service gets none.
+pub async fn do_ci_task(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<String>,
+    Json(req): Json<CiTaskChoice>,
+) -> AppResult<Json<Option<CiTask>>> {
+    let tid = ticket_path_id(&id)?;
+    let task = ci_task_for(&state.db, tid).await?.ok_or(AppError::NotFound)?;
+    let ci = match req.ci_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => {
+            require_admin(&me)?;
+            None
+        }
+        Some(raw) => {
+            let ci = crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a CI ID")))?;
+            let status: Option<String> =
+                sqlx::query_scalar("SELECT status FROM cis WHERE id = ?").bind(ci).fetch_optional(&state.db).await?;
+            match status.as_deref() {
+                None => return Err(AppError::BadRequest(format!("{raw} does not exist"))),
+                Some("retired") => return Err(AppError::BadRequest(format!("{raw} is retired"))),
+                _ => Some(ci),
+            }
+        }
+    };
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE webhook_services SET ci_id = ?, ci_source = 'manual' WHERE id = ?")
+        .bind(ci)
+        .bind(task.service_id)
+        .execute(&mut *tx)
+        .await?;
+    if let (Some(ci), Some(outage)) = (ci, ticket_open(&mut tx, task.ticket_id).await?) {
+        crate::cis::link_to_ticket(&mut tx, outage, ci).await?;
+    }
+    let note = match ci {
+        Some(ci) => format!("Linked the service {} to {}.", task.service, crate::cis::format_id(ci)),
+        None => format!("Set the service {} to have no CI.", task.service),
+    };
+    // (A task that's already resolved or closed is left as it is.)
+    finish_ci_task(&mut tx, Some(tid), ci, Some(me.id), &note).await?;
+    tx.commit().await?;
+    Ok(Json(ci_task_for(&state.db, tid).await?))
 }
 
 async fn open_ticket(tx: &mut sqlx::SqliteConnection, hook: &Hook, ev: &Event) -> AppResult<i64> {
@@ -741,13 +914,14 @@ async fn set_service_ci(
 ) -> AppResult<Json<WebhookView>> {
     require_admin(&me)?;
     let mut tx = state.db.begin().await?;
-    let (name, ticket): (String, Option<i64>) =
-        sqlx::query_as("SELECT name, ticket_id FROM webhook_services WHERE id = ? AND webhook_id = ?")
-            .bind(service_id)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(AppError::NotFound)?;
+    let (name, ticket, task): (String, Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT name, ticket_id, ci_task_ticket_id FROM webhook_services WHERE id = ? AND webhook_id = ?",
+    )
+    .bind(service_id)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
     let (ci, source) = if req.match_by_name {
         let found = crate::cis::match_by_name(&mut tx, &name).await?;
         (found, found.map(|_| "name"))
@@ -779,6 +953,14 @@ async fn set_service_ci(
         .await?;
     if let (Some(ci), Some(tid)) = (ci, ticket_open(&mut tx, ticket).await?) {
         crate::cis::link_to_ticket(&mut tx, tid, ci).await?;
+    }
+    // A CI (or "no CI") chosen in Settings settles its CI task too.
+    if ci.is_some() || source == Some("manual") {
+        let note = match ci {
+            Some(ci) => format!("Linked the service {name} to {} in Settings.", crate::cis::format_id(ci)),
+            None => format!("Set the service {name} to have no CI in Settings."),
+        };
+        finish_ci_task(&mut tx, task, ci, Some(me.id), &note).await?;
     }
     tx.commit().await?;
     Ok(Json(view(&state, id).await?))
@@ -935,9 +1117,42 @@ mod tests {
                 .unwrap();
         assert_eq!((ci, source.as_deref()), (Some(1), Some("name")));
 
-        // Two CIs share the name: no guess.
+        // Plex has a CI, so no CI task was opened for it.
+        assert!(!outcome.contains("to create one"), "{outcome}");
+
+        // Two CIs share the name: no guess, so a CI task is opened, once.
         let (_, outcome, _) = apply(&mut tx, &hook, &down("Jellyfin")).await.unwrap();
         assert!(!outcome.contains("linked"), "{outcome}");
+        assert!(outcome.contains("to create one"), "{outcome}");
+        let task: i64 = sqlx::query_scalar("SELECT ci_task_ticket_id FROM webhook_services WHERE name = 'Jellyfin'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        let title: String =
+            sqlx::query_scalar("SELECT title FROM tickets WHERE id = ?").bind(task).fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(title, "Create a CI for Jellyfin");
+        let up = read(
+            br#"{"event":"resource_healthy","status":"healthy","data":{"resourceName":"Jellyfin"}}"#,
+            &HashMap::new(),
+        )
+        .unwrap();
+        apply(&mut tx, &hook, &up).await.unwrap();
+        let (_, outcome, _) = apply(&mut tx, &hook, &down("Jellyfin")).await.unwrap();
+        assert!(!outcome.contains("to create one"), "{outcome}");
+
+        // Once a CI with the name is the only one, it matches and the task
+        // is resolved with the CI on it.
+        sqlx::query("UPDATE cis SET name = 'Jellyfin (old)' WHERE id = 3").execute(&mut *tx).await.unwrap();
+        let (_, outcome, _) = apply(&mut tx, &hook, &down("Jellyfin")).await.unwrap();
+        assert!(outcome.contains("linked CI00002"), "{outcome}");
+        let (status, cis): (String, i64) = sqlx::query_as(
+            "SELECT status, (SELECT COUNT(*) FROM ticket_cis WHERE ticket_id = t.id AND ci_id = 2) FROM tickets t WHERE id = ?",
+        )
+        .bind(task)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!((status.as_str(), cis), ("resolved", 1));
 
         // An admin's "never link" sticks, even though the name matches.
         sqlx::query(
