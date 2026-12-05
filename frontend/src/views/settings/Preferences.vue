@@ -1,5 +1,6 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
+import { api } from '../../api'
 import { getPref, setPref } from '../../prefs'
 import { ACCENTS, normalizeHex } from '../../theme'
 
@@ -9,6 +10,9 @@ const THEMES = [
   { value: 'dark', label: 'Dark' },
 ]
 const error = ref('')
+// Home queue: what the logo and the base URL open.
+const queues = ref([])
+onMounted(async () => (queues.value = await api.queues().catch(() => [])))
 // The hex field is edited locally and saved on change, when it's valid.
 const customText = ref(getPref('accent.custom'))
 
@@ -60,6 +64,17 @@ async function saveCustom(input) {
         <input type="color" aria-label="Pick a custom colour" :value="normalizeHex(customText) || getPref('accent.custom')" @change="saveCustom($event.target.value)" />
         <input v-model="customText" class="mono hex" aria-label="Custom colour hex code" placeholder="#2f6fde" maxlength="7" @change="saveCustom(customText)" />
       </div>
+    </fieldset>
+    <fieldset class="stack plain">
+      <legend>Home</legend>
+      <label>
+        Home queue
+        <select :value="getPref('home.queue') ?? ''" @change="save('home.queue', $event.target.value ? Number($event.target.value) : null)">
+          <option value="">All tickets</option>
+          <option v-for="q in queues" :key="q.id" :value="q.id">{{ q.name }}</option>
+        </select>
+        <span class="hint">What the logo and the site's address open. Queues are made beside the ticket list.</span>
+      </label>
     </fieldset>
     <fieldset class="stack plain">
       <legend>Email</legend>

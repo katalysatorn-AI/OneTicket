@@ -13,6 +13,8 @@ export const DEFAULTS = {
   'ticketList.filters': { status: '', topLevelOnly: true },
   // Email me when a ticket is assigned to me (read by the server too).
   'email.assigned': true,
+  // Queue ID the logo and the base URL open, or null for all tickets.
+  'home.queue': null,
 }
 
 // Only the keys the user has changed; everything else comes from DEFAULTS.
