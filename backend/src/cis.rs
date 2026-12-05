@@ -246,6 +246,16 @@ pub struct CiDetail {
     pub attributes: Vec<Attribute>,
     /// Oldest first.
     pub notes: Vec<CiNote>,
+    /// Tickets about this CI, newest first.
+    pub tickets: Vec<CiTicket>,
+}
+
+#[derive(Serialize)]
+pub struct CiTicket {
+    /// e.g. "TICK00001".
+    pub id: String,
+    pub title: String,
+    pub status: String,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -291,7 +301,18 @@ async fn detail(db: &SqlitePool, me: &User, id: i64) -> AppResult<CiDetail> {
     .bind(id)
     .fetch_all(db)
     .await?;
+    let tickets: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT t.id, t.title, t.status FROM ticket_cis tc JOIN tickets t ON t.id = tc.ticket_id
+         WHERE tc.ci_id = ? ORDER BY t.id DESC",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
     Ok(CiDetail {
+        tickets: tickets
+            .into_iter()
+            .map(|(id, title, status)| CiTicket { id: crate::tickets::format_id(id), title, status })
+            .collect(),
         ci,
         ancestors: ancestors.into_iter().map(|r| access.ci(r)).collect(),
         children: children.into_iter().map(|r| access.ci(r)).collect(),
@@ -536,6 +557,9 @@ async fn update(
     if c.owner_group_id != current.owner_group_id && !access.manages(c.owner_group_id) {
         return Err(not_owner());
     }
+    if c.status == "retired" {
+        ensure_no_open_tickets(&state.db, id).await?;
+    }
     let mut tx = state.db.begin().await?;
     sqlx::query(
         "UPDATE cis SET parent_id = ?, name = ?, kind_id = ?, status = ?, owner_group_id = ?, contact_id = ?,
@@ -558,6 +582,28 @@ async fn update(
     }
     tx.commit().await?;
     Ok(Json(detail(&state.db, &me, id).await?))
+}
+
+/// Refuses to retire a CI that open tickets are about (409): finish the
+/// work (e.g. decommissioning) first.
+async fn ensure_no_open_tickets(db: &SqlitePool, id: i64) -> AppResult<()> {
+    let open: Vec<i64> = sqlx::query_scalar(
+        "SELECT t.id FROM ticket_cis tc JOIN tickets t ON t.id = tc.ticket_id
+         WHERE tc.ci_id = ? AND t.status NOT IN ('resolved', 'closed') ORDER BY t.id",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
+    if open.is_empty() {
+        return Ok(());
+    }
+    let list: Vec<String> = open.iter().take(5).map(|t| crate::tickets::format_id(*t)).collect();
+    let more = if open.len() > 5 { format!(" and {} more", open.len() - 5) } else { String::new() };
+    Err(AppError::Conflict(format!(
+        "{} can't be retired while open tickets are about it: {}{more}. Resolve them first.",
+        format_id(id),
+        list.join(", ")
+    )))
 }
 
 /// Refuses any change to a retired CI (409).

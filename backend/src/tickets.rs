@@ -95,6 +95,8 @@ pub struct Ticket {
     /// The affected users / callers, in the order they were added. Public
     /// notes are emailed to all of them.
     pub contacts: Vec<TicketContact>,
+    /// The CIs the ticket is about, in the order they were added.
+    pub cis: Vec<TicketCi>,
     /// Resolving this ticket also resolves its open children.
     pub resolve_children: bool,
     /// This ticket is resolved once all its children are resolved or closed.
@@ -124,6 +126,7 @@ impl From<TicketRow> for Ticket {
             assignment_group_id: r.assignment_group_id,
             assignment_group: r.assignment_group,
             contacts: Vec::new(), // filled in by `with_contacts`
+            cis: Vec::new(),      // and so are these
             resolve_children: r.resolve_children,
             resolve_when_children_done: r.resolve_when_children_done,
             created_at: r.created_at,
@@ -150,7 +153,16 @@ const SELECT: &str = "
     LEFT JOIN users a ON a.id = t.assignee_id
     LEFT JOIN groups ag ON ag.id = t.assignment_group_id";
 
-/// Turns rows into tickets with their contacts (one query for all of them).
+#[derive(Serialize)]
+pub struct TicketCi {
+    /// e.g. "CI00001".
+    pub id: String,
+    pub name: String,
+    pub status: String,
+}
+
+/// Turns rows into tickets with their contacts and CIs (one query each for
+/// all of them).
 async fn with_contacts(db: &sqlx::SqlitePool, rows: Vec<TicketRow>) -> AppResult<Vec<Ticket>> {
     let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let links: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as(
@@ -164,11 +176,23 @@ async fn with_contacts(db: &sqlx::SqlitePool, rows: Vec<TicketRow>) -> AppResult
     for (tid, id, name, email) in links {
         by_ticket.entry(tid).or_default().push(TicketContact { id, name, email });
     }
+    let ci_links: Vec<(i64, i64, String, String)> = sqlx::query_as(
+        "SELECT tc.ticket_id, c.id, c.name, c.status FROM ticket_cis tc JOIN cis c ON c.id = tc.ci_id
+         WHERE tc.ticket_id IN (SELECT value FROM json_each(?)) ORDER BY tc.ticket_id, tc.position, c.id",
+    )
+    .bind(serde_json::to_string(&ids).unwrap_or_default())
+    .fetch_all(db)
+    .await?;
+    let mut cis_by_ticket: std::collections::HashMap<i64, Vec<TicketCi>> = std::collections::HashMap::new();
+    for (tid, id, name, status) in ci_links {
+        cis_by_ticket.entry(tid).or_default().push(TicketCi { id: crate::cis::format_id(id), name, status });
+    }
     Ok(rows
         .into_iter()
         .map(|r| {
             let contacts = by_ticket.remove(&r.id).unwrap_or_default();
-            Ticket { contacts, ..Ticket::from(r) }
+            let cis = cis_by_ticket.remove(&r.id).unwrap_or_default();
+            Ticket { contacts, cis, ..Ticket::from(r) }
         })
         .collect())
 }
@@ -319,6 +343,9 @@ pub struct CreateTicket {
     /// The affected users / callers (contact ids), in order.
     #[serde(default)]
     pub contact_ids: Vec<i64>,
+    /// The CIs the ticket is about ("CI00001"), in order.
+    #[serde(default)]
+    pub ci_ids: Vec<String>,
 }
 
 /// The default assignment group, as a SQL expression for INSERTs: the group
@@ -427,6 +454,46 @@ async fn check_contacts(state: &AppState, ids: &[i64]) -> AppResult<Vec<i64>> {
     Ok(out)
 }
 
+/// Parses CI IDs, drops repeats (keeping the first) and checks each CI
+/// exists and isn't retired. A retired CI already on the ticket (`keep`)
+/// may stay: it was linked before it was retired.
+async fn check_cis(db: &sqlx::SqlitePool, ids: &[String], keep: &[i64]) -> AppResult<Vec<i64>> {
+    let mut out: Vec<i64> = Vec::new();
+    for raw in ids {
+        let id = crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a CI ID")))?;
+        if out.contains(&id) {
+            continue;
+        }
+        let status: Option<String> =
+            sqlx::query_scalar("SELECT status FROM cis WHERE id = ?").bind(id).fetch_optional(db).await?;
+        match status.as_deref() {
+            None => return Err(AppError::BadRequest(format!("{} does not exist", crate::cis::format_id(id)))),
+            Some("retired") if !keep.contains(&id) => {
+                return Err(AppError::BadRequest(format!(
+                    "{} is retired and can't be added to tickets",
+                    crate::cis::format_id(id)
+                )))
+            }
+            _ => out.push(id),
+        }
+    }
+    Ok(out)
+}
+
+/// Replaces a ticket's CIs with `ids`, in that order.
+async fn set_cis(tx: &mut sqlx::SqliteConnection, ticket_id: i64, ids: &[i64]) -> AppResult<()> {
+    sqlx::query("DELETE FROM ticket_cis WHERE ticket_id = ?").bind(ticket_id).execute(&mut *tx).await?;
+    for (position, id) in ids.iter().enumerate() {
+        sqlx::query("INSERT INTO ticket_cis (ticket_id, ci_id, position) VALUES (?, ?, ?)")
+            .bind(ticket_id)
+            .bind(id)
+            .bind(position as i64)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Replaces a ticket's contacts with `ids`, in that order.
 async fn set_contacts(tx: &mut sqlx::SqliteConnection, ticket_id: i64, ids: &[i64]) -> AppResult<()> {
     sqlx::query("DELETE FROM ticket_contacts WHERE ticket_id = ?").bind(ticket_id).execute(&mut *tx).await?;
@@ -460,6 +527,7 @@ async fn create(
         None => None,
     };
     let contacts = check_contacts(&state, &req.contact_ids).await?;
+    let cis = check_cis(&state.db, &req.ci_ids, &[]).await?;
     let group = group_for_new(&state.db, req.assignment_group_id, req.assignee_id).await?;
     check_assignment(&state.db, group, req.assignee_id, None).await?;
     let mut tx = state.db.begin().await?;
@@ -477,6 +545,7 @@ async fn create(
     .await?;
     let id = res.last_insert_rowid();
     set_contacts(&mut tx, id, &contacts).await?;
+    set_cis(&mut tx, id, &cis).await?;
     tx.commit().await?;
     notify_assignment(&state, id, &me, (None, None), (group, req.assignee_id));
     Ok(Json(fetch(&state, id).await?))
@@ -493,6 +562,8 @@ pub struct NewParent {
     pub assignment_group_id: Option<Option<i64>>,
     #[serde(default)]
     pub contact_ids: Vec<i64>,
+    #[serde(default)]
+    pub ci_ids: Vec<String>,
 }
 
 /// Creates a ticket and makes it this ticket's parent. A ticket has only one
@@ -510,6 +581,7 @@ async fn create_parent(
         return Err(AppError::BadRequest("title is required".into()));
     }
     let contacts = check_contacts(&state, &req.contact_ids).await?;
+    let cis = check_cis(&state.db, &req.ci_ids, &[]).await?;
     let group = group_for_new(&state.db, req.assignment_group_id, req.assignee_id).await?;
     check_assignment(&state.db, group, req.assignee_id, None).await?;
 
@@ -539,6 +611,7 @@ async fn create_parent(
     .await?
     .last_insert_rowid();
     set_contacts(&mut tx, new_id, &contacts).await?;
+    set_cis(&mut tx, new_id, &cis).await?;
     sqlx::query("UPDATE tickets SET parent_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
         .bind(new_id)
         .bind(id)
@@ -565,6 +638,8 @@ pub struct UpdateTicket {
     /// Replaces the contacts (affected users / callers), in order; `[]`
     /// removes them all.
     pub contact_ids: Option<Vec<i64>>,
+    /// Replaces the CIs ("CI00001"), in order; `[]` removes them all.
+    pub ci_ids: Option<Vec<String>>,
     pub resolve_children: Option<bool>,
     pub resolve_when_children_done: Option<bool>,
 }
@@ -624,6 +699,16 @@ async fn update(
         Some(ids) => Some(check_contacts(&state, ids).await?),
         None => None,
     };
+    let cis = match &req.ci_ids {
+        Some(ids) => {
+            let linked: Vec<i64> = sqlx::query_scalar("SELECT ci_id FROM ticket_cis WHERE ticket_id = ?")
+                .bind(id)
+                .fetch_all(&state.db)
+                .await?;
+            Some(check_cis(&state.db, ids, &linked).await?)
+        }
+        None => None,
+    };
 
     let resolve_children = req.resolve_children.unwrap_or(current.resolve_children);
     let resolve_when_done = req.resolve_when_children_done.unwrap_or(current.resolve_when_children_done);
@@ -659,6 +744,9 @@ async fn update(
     .await?;
     if let Some(ids) = &contacts {
         set_contacts(&mut tx, id, ids).await?;
+    }
+    if let Some(ids) = &cis {
+        set_cis(&mut tx, id, ids).await?;
     }
     apply_resolve_rules(&mut tx, work).await?;
     tx.commit().await?;
@@ -1001,5 +1089,35 @@ mod default_group_tests {
                 .await
                 .unwrap();
         assert_eq!(set, None);
+    }
+}
+
+#[cfg(test)]
+mod ci_link_tests {
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn retired_cis_only_stay_if_already_linked() {
+        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        for (name, status) in [("live", "active"), ("old", "retired")] {
+            sqlx::query("INSERT INTO cis (name, status) VALUES (?, ?)")
+                .bind(name)
+                .bind(status)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // IDs in any accepted form; repeats dropped.
+        assert_eq!(check_cis(&db, &ids(&["CI00001", "ci1", "1"]), &[]).await.unwrap(), vec![1]);
+        // A retired CI can't be added...
+        assert!(check_cis(&db, &ids(&["CI00002"]), &[]).await.is_err());
+        // ...but may stay on a ticket it was already linked to.
+        assert_eq!(check_cis(&db, &ids(&["CI00001", "CI00002"]), &[2]).await.unwrap(), vec![1, 2]);
+        assert!(check_cis(&db, &ids(&["CI00009"]), &[]).await.is_err());
+        assert!(check_cis(&db, &ids(&["TICK00001"]), &[]).await.is_err());
     }
 }
