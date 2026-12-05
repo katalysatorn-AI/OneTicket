@@ -49,3 +49,15 @@ The email on the OneTicket side must be trustworthy too. Otherwise a user could 
 Once a user signs in with SSO, the provider manages their **name** and **email** (each only if the provider supplies it; the email only if verified). Managed fields are refreshed on every sign-in and are read-only in OneTicket for everyone, administrators included; the profile pages show *Managed by &lt;provider&gt;*. If the provider sends a verified email that another user already has, the email isn't synced (and stays editable by admins) and a warning is logged. Unlinking the managing provider's identity makes the fields editable again.
 
 > **For developers:** never loosen the `email_verified` requirement, and never adopt by an email the user set themselves (`users.email_self_set`).
+
+## API tokens
+
+Scripts and integrations use an **API token** instead of a session cookie: send `Authorization: Bearer ot_…` to any staff API endpoint. The request then acts as the token's user, with that user's rights. The service portal ignores tokens.
+
+- **Personal tokens** act as the person who made them. Only admins and members of a group with *Members can create API tokens* can make them. Everyone can see and revoke the tokens they already have; removing the permission doesn't revoke them (admins do that from *All tokens*).
+- **Service tokens** act as a **service account**: a user admins make that can't sign in. It has no password, SSO never adopts it by email, it isn't a contact and it doesn't count as an active admin left. Its groups decide what it may do; deactivating it stops all its tokens.
+- Every token **expires**, after 1 to 730 days (the UI offers 30 days to 2 years). Owners revoke their own tokens; admins see and revoke every token.
+- Tokens are stored as SHA-256 hashes with a short prefix (`ot_abc123…`) to recognise them. The token itself is shown once, when it's made. Last use is recorded at most once a minute.
+- A token **can't make tokens** or service accounts (403); only a signed-in session can.
+
+Manage them in *Settings → API tokens*: make a token (shown once, with a curl example) and list or revoke yours. Admins also see **Service accounts** and **All tokens** there.

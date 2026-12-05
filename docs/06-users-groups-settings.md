@@ -6,6 +6,8 @@ Admin rights come from groups. Members of any group marked **Members are adminis
 
 OneTicket refuses any change that would leave no active administrator: removing a member, disabling or deleting a user, or deleting a provider.
 
+Groups can also grant **Members can create API tokens** (see [API tokens](05-authentication.md#api-tokens)); admins always can. Users have `is_service` (service accounts) and `can_create_tokens`.
+
 ## Settings pages
 
 Everything is under `/settings` in the UI. *My profile* and *Preferences* come first; the admin-only pages follow under an **Administration** heading, which non-admins don't see.
