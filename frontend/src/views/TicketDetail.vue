@@ -8,6 +8,7 @@ import CisPicker from '../components/CisPicker.vue'
 import CiTaskCard from '../components/CiTaskCard.vue'
 import HistoryChange from '../components/HistoryChange.vue'
 import { timeline } from '../history'
+import { IMPACTS, DEGRADATIONS, PRIORITIES, priorityLabel, lookup } from '../priority'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
@@ -129,6 +130,13 @@ async function saveText() {
     saved.value = 'Saved.'
   }
 }
+
+// --- Priority: mode and matrix from Settings. ---
+const prioSettings = ref(null)
+api.priority().then((s) => (prioSettings.value = s)).catch(() => {})
+const prioMode = computed(() => prioSettings.value?.mode ?? 'suggested')
+// What the matrix says for this ticket (shown when someone picked another).
+const matrixPriority = computed(() => ticket.value && lookup(prioSettings.value?.matrix, ticket.value.impact, ticket.value.degradation))
 
 // --- Notes ---
 const notes = ref([])
@@ -293,6 +301,30 @@ onUnmounted(stopLive)
           </label>
         </div>
       </div>
+      <div class="row ticket-priority">
+        <label class="inline">Users affected
+          <select :disabled="closed" :value="ticket.impact" @change="patch({ impact: $event.target.value })">
+            <option v-for="i in IMPACTS" :key="i.value" :value="i.value">{{ i.label }}</option>
+          </select>
+        </label>
+        <label class="inline">Degradation
+          <select :disabled="closed" :value="ticket.degradation" @change="patch({ degradation: $event.target.value })">
+            <option v-for="d in DEGRADATIONS" :key="d.value" :value="d.value">{{ d.label }}</option>
+          </select>
+        </label>
+        <label v-if="prioMode === 'suggested' && !closed" class="inline">Priority
+          <select :class="['prio', `p${ticket.priority}`]" :value="ticket.priority" @change="patch({ priority: Number($event.target.value) })">
+            <option v-for="p in PRIORITIES" :key="p" :value="p">{{ priorityLabel(p) }}</option>
+          </select>
+          <span v-if="matrixPriority && matrixPriority !== ticket.priority" class="hint">
+            set by hand; the matrix says {{ priorityLabel(matrixPriority) }}
+          </span>
+        </label>
+        <span v-else class="inline">Priority
+          <span :class="['badge', 'prio', `p${ticket.priority}`]">{{ priorityLabel(ticket.priority) }}</span>
+          <span v-if="prioMode === 'automatic'" class="hint">from the matrix</span>
+        </span>
+      </div>
       <p v-if="closed" class="notice small closed-notice">
         Closed {{ when(ticket.closed_at) }}. Closed tickets can't be changed; if the problem comes back, open a new ticket.
       </p>
@@ -409,6 +441,7 @@ onUnmounted(stopLive)
           <li v-for="c in ticket.children" :key="c.id">
             <RouterLink :to="`/tickets/${c.id}`" class="mono">{{ c.id }}</RouterLink>
             {{ c.title }}
+            <span :class="['badge', 'prio', `p${c.priority}`]">{{ priorityLabel(c.priority) }}</span>
             <span :class="['badge', c.status]">{{ statusLabel(c.status) }}</span>
             <span v-if="c.child_count" class="muted small">+{{ c.child_count }}</span>
           </li>
@@ -422,6 +455,7 @@ onUnmounted(stopLive)
           <li v-for="(p, i) in parents" :key="p.id">
             <RouterLink :to="`/tickets/${p.id}`" class="mono">{{ p.id }}</RouterLink>
             {{ p.title }}
+            <span :class="['badge', 'prio', `p${p.priority}`]">{{ priorityLabel(p.priority) }}</span>
             <span :class="['badge', p.status]">{{ statusLabel(p.status) }}</span>
             <span class="muted small">{{ i === 0 ? 'direct parent' : `${i + 1} levels up` }}</span>
           </li>

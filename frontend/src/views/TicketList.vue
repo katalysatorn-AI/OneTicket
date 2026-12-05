@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { api, STATUSES, statusLabel } from '../api'
+import { priorityLabel } from '../priority'
 import { getPref, setPref } from '../prefs'
 import { onTicketsChanged } from '../live'
 import Modal from '../components/Modal.vue'
@@ -152,19 +153,20 @@ async function create(fields) {
   <p v-if="error" class="error">{{ error }}</p>
   <table class="tickets">
     <thead>
-      <tr><th>ID</th><th>Short description</th><th>Status</th><th>Contacts</th><th>Group</th><th>Assignee</th><th>Children</th></tr>
+      <tr><th>ID</th><th>Short description</th><th>Priority</th><th>Status</th><th>Contacts</th><th>Group</th><th>Assignee</th><th>Children</th></tr>
     </thead>
     <tbody>
       <tr v-for="t in tickets" :key="t.id">
         <td><RouterLink :to="`/tickets/${t.id}`" class="mono">{{ t.id }}</RouterLink></td>
         <td>{{ t.title }}</td>
+        <td><span :class="['badge', 'prio', `p${t.priority}`]">{{ priorityLabel(t.priority) }}</span></td>
         <td><span :class="['badge', t.status]">{{ statusLabel(t.status) }}</span></td>
         <td>{{ t.contacts.map((c) => c.name).join(', ') || '—' }}</td>
         <td>{{ t.assignment_group || '—' }}</td>
         <td>{{ t.assignee || '—' }}</td>
         <td>{{ t.child_count || '' }}</td>
       </tr>
-      <tr v-if="!tickets.length"><td colspan="7" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
+      <tr v-if="!tickets.length"><td colspan="8" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
     </tbody>
   </table>
   </div>

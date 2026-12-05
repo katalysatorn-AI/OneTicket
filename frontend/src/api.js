@@ -62,6 +62,10 @@ export const api = {
   // Settle it: link the service to ciId ("CI00003"), or null for no CI (admin).
   doCiTask: (ticketId, ciId) => request('POST', `/tickets/${ticketId}/ci-task`, { ci_id: ciId }),
   ticketSettings: () => request('GET', '/ticket-settings'),
+  // { mode: 'automatic' | 'suggested', matrix: [{ impact, degradation, priority }] }
+  priority: () => request('GET', '/priority'),
+  // Admin. In automatic mode, every ticket that isn't closed follows the matrix.
+  savePriority: (settings) => request('PUT', '/priority', settings),
   updateTicketSettings: (s) => request('PUT', '/ticket-settings', s),
   // Queues: saved ticket queries, shared with users and groups.
   queues: () => request('GET', '/queues'),
