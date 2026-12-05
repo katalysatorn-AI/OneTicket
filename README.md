@@ -20,17 +20,25 @@ port, meant to sit behind a reverse proxy.
 
 ## Quick start
 
+OneTicket is published as a Docker image, `ghcr.io/katalysatorn/oneticket`.
+You only need `compose.yml` and `.env.example` from this repository:
+
 ```sh
 git clone <this repository> oneticket && cd oneticket
 cp .env.example .env                      # set ADMIN_PASSWORD at least
 mkdir -p data && sudo chown 10001 data    # the container runs as UID 10001
-docker compose up -d --build
+docker compose up -d
 ```
 
 Open `http://localhost:8470` and sign in with the admin from `.env`. The
 admin is only created when the database is empty; you can remove
 `ADMIN_PASSWORD` from `.env` afterwards. To try it over plain HTTP, set
 `COOKIE_SECURE=false`.
+
+`ONETICKET_TAG` in `.env` picks the version: `latest` (the newest release,
+the default), a release such as `0.3` or `0.3.0`, or `edge` (unreleased
+`main`). To build from source instead, set
+`COMPOSE_FILE=compose.yml:compose.build.yml`.
 
 ## Configuration
 
@@ -66,8 +74,13 @@ Back up the data directory: `oneticket.db` and, unless you set
 `SECRET_KEY`, `secret.key`. Without the key, stored secrets such as the
 SMTP password can't be decrypted and have to be entered again.
 
-To upgrade, pull and run `docker compose up -d --build`. Database
-migrations run automatically on start.
+To upgrade, run `docker compose pull && docker compose up -d`. Database
+migrations run automatically on start and can't be undone, so back up first.
+
+To upgrade automatically, add `compose.autoupdate.yml`
+(`COMPOSE_FILE=compose.yml:compose.autoupdate.yml` and `ONETICKET_DIR` in
+`.env`). A small container then checks for a new image every few minutes,
+backs up the database to `data/backups/`, and redeploys.
 
 ## Documentation
 
