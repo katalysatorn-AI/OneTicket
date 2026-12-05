@@ -552,16 +552,9 @@ mod system_user_tests {
         assert!(User::by_id(&db, system).await.unwrap().is_none());
         // A fresh install still creates its first admin.
         let config = Config {
-            port: 0,
-            db_path: String::new(),
-            static_dir: String::new(),
-            cookie_secure: false,
-            session_days: 1,
-            public_url: None,
             admin_username: Some("admin".into()),
             admin_password: Some("a-long-enough-password".into()),
-            secret_key: None,
-            title: None,
+            ..Config::for_tests()
         };
         bootstrap_admin(&db, &config).await.unwrap();
         let all: Vec<User> = sqlx::query_as(USER_SELECT).fetch_all(&db).await.unwrap();

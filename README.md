@@ -53,11 +53,22 @@ Set these in `.env`:
 | `COOKIE_SECURE` | `true` | Keep `true` behind HTTPS; `false` only for plain-HTTP testing |
 | `SESSION_DAYS` | `30` | How long a sign-in lasts |
 | `ONETICKET_TITLE` | – | This instance's title (browser tab and top-left), e.g. `OneTicket (non-prod)`. Overrides **Settings → Personalisation** |
-| `SECRET_KEY` | generated | Base64 32-byte key (`openssl rand -base64 32`) that encrypts stored secrets. If unset, one is generated into `secret.key` in the data directory |
+| `SECRET_KEY` | generated | Base64 32-byte key (`openssl rand -base64 32`) that encrypts stored secrets (the SMTP password and the OIDC provider settings). If unset, one is generated into `secret.key` in the data directory |
+| `ENCRYPT_DATA` | – | Encryption of the whole database (tickets, notes, images, settings). Unset: new installs are encrypted, and an admin of an existing unencrypted one is asked on sign-in. `true`: encrypt an existing database on the next start. `false`: don't encrypt (**not supported**, see below). **Lose the key and the data is gone** |
+| `DATA_KEY` | generated | Base64 32-byte key for the encrypted database, separate from `SECRET_KEY`. If unset, one is generated into `data.key` in the data directory |
+| `OLD_DATA_KEY` | – | To rotate the database key: the old key here, the new one in `DATA_KEY`; start once, then remove it |
+| `OLD_SECRET_KEY` | – | To rotate `SECRET_KEY`: the old key here, the new one in `SECRET_KEY`; stored secrets are re-encrypted on start. Remove it afterwards |
 | `RUST_LOG` | `info` | Log level |
 
 Everything else (SMTP, SSO providers, groups, health checks) is set up in
 the app under **Settings**.
+
+### Encryption
+
+Only encrypted installs are supported. New installs are encrypted by
+default. On an existing unencrypted install, an admin is asked on sign-in
+to encrypt it: do so. `ENCRYPT_DATA=false` still starts OneTicket
+unencrypted, but such installs are unsupported.
 
 ## Reverse proxy
 
@@ -73,7 +84,10 @@ tickets.example.com {
 
 Back up the data directory: `oneticket.db` and, unless you set
 `SECRET_KEY`, `secret.key`. Without the key, stored secrets such as the
-SMTP password can't be decrypted and have to be entered again.
+SMTP password can't be decrypted and have to be entered again. If the
+database is encrypted, also keep `data.key` (or `DATA_KEY`): without it the
+database and its backups can't be read at all. Keep a copy somewhere other
+than the data directory, or anyone with the directory has both.
 
 To upgrade, run `docker compose pull && docker compose up -d`. Database
 migrations run automatically on start and can't be undone, so back up first.

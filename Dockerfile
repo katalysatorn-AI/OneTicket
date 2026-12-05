@@ -7,7 +7,8 @@ COPY frontend/ ./
 RUN npm run build
 
 # --- Backend build ---
-FROM rust:1-slim-bookworm AS backend
+# Not -slim: building the bundled OpenSSL (for SQLCipher) needs make and perl.
+FROM rust:1-bookworm AS backend
 WORKDIR /app
 # Cache dependencies separately from source.
 COPY backend/Cargo.toml backend/Cargo.lock ./

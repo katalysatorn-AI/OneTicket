@@ -9,6 +9,7 @@ mod config;
 mod contacts;
 mod crypto;
 mod db;
+mod encryption;
 mod error;
 mod groups;
 mod images;
@@ -50,6 +51,8 @@ pub struct AppState {
     pub live: live::Live,
     /// Who is viewing or writing on which ticket (`/api/presence`).
     pub presence: presence::Presence,
+    /// Whether the database is encrypted (db.rs).
+    pub encrypted: bool,
     /// Failed password sign-ins, to rate-limit them.
     pub login_limiter: auth::ratelimit::LoginLimiter,
 }
@@ -61,12 +64,18 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let config = Config::from_env()?;
-    let db = db::connect(&config.db_path).await?;
-    users::bootstrap_admin(&db, &config).await?;
-    notes::fail_interrupted_sends(&db).await?;
-
+    // The key comes first: with ENCRYPT_DATA the database needs it to open.
     let key_path = std::path::Path::new(&config.db_path).with_file_name("secret.key");
     let secrets = crypto::SecretBox::load(config.secret_key.as_deref(), &key_path)?;
+    let old_secrets = config.old_secret_key.as_deref().map(crypto::SecretBox::from_base64).transpose()?;
+    let (db, encrypted) = db::connect(&config).await?;
+    if let Some(old) = &old_secrets {
+        smtp::rekey(&db, old, &secrets).await?;
+        auth::oidc::rekey(&db, old, &secrets).await?;
+    }
+    auth::oidc::seal_existing(&db, &secrets).await?;
+    users::bootstrap_admin(&db, &config).await?;
+    notes::fail_interrupted_sends(&db).await?;
 
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
@@ -82,6 +91,7 @@ async fn main() -> anyhow::Result<()> {
         live: live::Live::new(),
         presence: presence::Presence::default(),
         login_limiter: auth::ratelimit::LoginLimiter::default(),
+        encrypted,
     };
     monitors::spawn(state.clone());
     presence::spawn_sweeper(state.clone());
@@ -107,6 +117,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/note-email", notes::settings_router())
         .nest("/ticket-settings", autoclose::settings_router())
         .nest("/priority", priority::router())
+        .nest("/encryption", encryption::router())
         .nest("/monitors", monitors::router())
         .nest("/webhook-checks", webhooks::router())
         .nest("/webhooks", webhooks::receiver())

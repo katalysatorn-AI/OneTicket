@@ -64,6 +64,12 @@ export const api = {
   ticketSettings: () => request('GET', '/ticket-settings'),
   // { mode: 'automatic' | 'suggested', matrix: [{ impact, degradation, priority }] }
   priority: () => request('GET', '/priority'),
+  // { encrypted, can_encrypt, prompt, key_source }
+  encryption: () => request('GET', '/encryption'),
+  // Admin: "Encrypt now". OneTicket restarts to do it (202).
+  encryptNow: () => request('POST', '/encryption'),
+  // Admin: 'never' (don't ask again) or 'ask'.
+  setEncryptionPrompt: (prompt) => request('PUT', '/encryption/prompt', { prompt }),
   // Admin. In automatic mode, every ticket that isn't closed follows the matrix.
   savePriority: (settings) => request('PUT', '/priority', settings),
   updateTicketSettings: (s) => request('PUT', '/ticket-settings', s),

@@ -37,7 +37,7 @@ backend() {
     (cd backend && cargo test --locked --quiet)
   else
     docker run --rm -v "$root/backend":/src -v ot-cargo-registry:/usr/local/cargo/registry \
-      -v ot-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-slim-bookworm \
+      -v ot-cargo-target:/target -e CARGO_TARGET_DIR=/target -w /src rust:1-bookworm \
       cargo test --locked --quiet
   fi
 }

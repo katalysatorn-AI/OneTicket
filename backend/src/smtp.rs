@@ -317,6 +317,22 @@ async fn send_test(
     Ok(Json(TestResult { sent_to: to }))
 }
 
+/// Key rotation (OLD_SECRET_KEY): re-seals the stored SMTP password under
+/// the new key. A password that the new key already opens is left alone, so
+/// this is safe to run on every start while OLD_SECRET_KEY is set.
+pub async fn rekey(db: &sqlx::SqlitePool, old: &crate::crypto::SecretBox, new: &crate::crypto::SecretBox) -> anyhow::Result<()> {
+    let sealed: Option<String> =
+        sqlx::query_scalar("SELECT password_enc FROM smtp_settings WHERE id = 1").fetch_optional(db).await?.flatten();
+    let Some(sealed) = sealed else { return Ok(()) };
+    if new.decrypt(&sealed).is_ok() {
+        return Ok(());
+    }
+    let plain = old.decrypt(&sealed).map_err(|_| anyhow::anyhow!("the SMTP password opens with neither SECRET_KEY nor OLD_SECRET_KEY"))?;
+    sqlx::query("UPDATE smtp_settings SET password_enc = ? WHERE id = 1").bind(new.encrypt(&plain)?).execute(db).await?;
+    tracing::info!("re-encrypted the SMTP password with the new SECRET_KEY");
+    Ok(())
+}
+
 pub fn router() -> Router<AppState> {
     Router::new().route("/", get(get_settings).put(put_settings)).route("/test", post(send_test))
 }
