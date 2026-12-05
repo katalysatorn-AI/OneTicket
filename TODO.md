@@ -3,12 +3,6 @@
 Planned work, roughly in order of interest. Remove an item when its PR merges.
 
 
-## Before 1.0
-
-1.0.0 promises a stable API, configuration and data model: after it, breaking changes need 2.0.0. These settle what is still moving and make changes safe to ship.
-
-- [ ] **Release 1.0.0.** Once the items above are done: bump to `1.0.0`, tag and release, and pin docs-hub to it.
-
 ## After 1.0
 
 - [ ] **Clearer separation in the UI.** Pages are sometimes hard to follow because sections run into each other. Make the boundaries more obvious: between cards on the ticket page (details, History, related tickets), between entries in History (notes vs. changes, who and when), and between fields and groups in forms and settings. Stronger headings, spacing, borders or background tints, consistently in light and dark themes.
