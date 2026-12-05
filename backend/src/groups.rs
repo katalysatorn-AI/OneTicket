@@ -1,5 +1,6 @@
 //! Groups: named sets of users. A group with `grants_admin` makes its members
-//! administrators (the built-in "Administrators" group). Groups can be mapped
+//! administrators (the built-in "Administrators" group). A group with
+//! `is_assignment` is an assignment group: tickets can be assigned to it. Groups can be mapped
 //! to OIDC groups/roles, so membership follows the identity provider.
 
 use axum::{
@@ -24,6 +25,8 @@ pub struct Group {
     pub name: String,
     pub description: String,
     pub grants_admin: bool,
+    /// Tickets can be assigned to this group.
+    pub is_assignment: bool,
     pub is_system: bool,
     pub created_at: String,
     pub member_count: i64,
@@ -54,7 +57,7 @@ pub struct GroupDetail {
     pub oidc_mappings: Vec<Mapping>,
 }
 
-const SELECT: &str = "SELECT g.id, g.name, g.description, g.grants_admin, g.is_system, g.created_at,
+const SELECT: &str = "SELECT g.id, g.name, g.description, g.grants_admin, g.is_assignment, g.is_system, g.created_at,
     (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS member_count
     FROM groups g";
 
@@ -104,6 +107,7 @@ pub struct GroupInput {
     pub name: Option<String>,
     pub description: Option<String>,
     pub grants_admin: Option<bool>,
+    pub is_assignment: Option<bool>,
 }
 
 async fn create(
@@ -116,10 +120,11 @@ async fn create(
     if name.is_empty() {
         return Err(AppError::BadRequest("name is required".into()));
     }
-    let res = sqlx::query("INSERT INTO groups (name, description, grants_admin) VALUES (?, ?, ?)")
+    let res = sqlx::query("INSERT INTO groups (name, description, grants_admin, is_assignment) VALUES (?, ?, ?, ?)")
         .bind(name)
         .bind(req.description.unwrap_or_default().trim())
         .bind(req.grants_admin.unwrap_or(false))
+        .bind(req.is_assignment.unwrap_or(false))
         .execute(&state.db)
         .await
         .map_err(|e| unique_name(e, name))?;
@@ -143,10 +148,13 @@ async fn update(
     }
     let description = req.description.map(|d| d.trim().to_string()).unwrap_or(current.description);
     let mut tx = state.db.begin().await?;
-    sqlx::query("UPDATE groups SET name = ?, description = ?, grants_admin = ? WHERE id = ?")
+    // Turning is_assignment off leaves tickets already assigned to the group
+    // as they are; it just can't be picked for tickets any more.
+    sqlx::query("UPDATE groups SET name = ?, description = ?, grants_admin = ?, is_assignment = ? WHERE id = ?")
         .bind(&name)
         .bind(description)
         .bind(req.grants_admin.unwrap_or(current.grants_admin))
+        .bind(req.is_assignment.unwrap_or(current.is_assignment))
         .bind(id)
         .execute(&mut *tx)
         .await
