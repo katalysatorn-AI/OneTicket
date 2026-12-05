@@ -43,10 +43,14 @@ BEGIN
     INSERT INTO ticket_events (ticket_id, actor_id, actor_label, field, old_value, new_value) VALUES (NEW.ticket_id, NULL, NULL, 'email_' || NEW.email_status, NULL, COALESCE(NEW.email_to, '') || CASE WHEN NEW.email_status = 'failed' THEN COALESCE(': ' || NEW.email_error, '') ELSE '' END);
 END;
 
--- Children so far, on their parents, as of when each child was created.
+-- Children so far, on their parents: as of when the child was created, or
+-- the parent if that is later (a parent inserted above an older ticket);
+-- who did it is known only in the first case.
 INSERT INTO ticket_events (ticket_id, actor_id, field, new_value, created_at)
-SELECT parent_id, created_by, 'child', (CASE WHEN id < 10000 THEN printf('TICK%05d', id) ELSE 'TICK0' || id END) || ' ' || title, created_at
-FROM tickets WHERE parent_id IS NOT NULL;
+SELECT c.parent_id, CASE WHEN c.created_at >= p.created_at THEN c.created_by END, 'child',
+       (CASE WHEN c.id < 10000 THEN printf('TICK%05d', c.id) ELSE 'TICK0' || c.id END) || ' ' || c.title,
+       MAX(c.created_at, p.created_at)
+FROM tickets c JOIN tickets p ON p.id = c.parent_id;
 
 -- Public notes' emails so far, as of when each note was added.
 INSERT INTO ticket_events (ticket_id, field, new_value, created_at)
