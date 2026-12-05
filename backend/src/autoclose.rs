@@ -96,6 +96,7 @@ pub fn settings_router() -> Router<AppState> {
 pub async fn close_due(state: &AppState) -> AppResult<usize> {
     let days = load(&state.db).await?.close_after_days;
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::System("Auto-close")).await?;
     let due: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM tickets WHERE status = 'resolved'
          AND resolved_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-' || ? || ' days')",
@@ -120,6 +121,7 @@ pub async fn close_due(state: &AppState) -> AppResult<usize> {
         .execute(&mut *tx)
         .await?;
     }
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     if !due.is_empty() {
         tracing::info!("closed {} resolved ticket(s) after {days} {plural}", due.len());

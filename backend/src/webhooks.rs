@@ -539,6 +539,7 @@ pub async fn do_ci_task(
         }
     };
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     sqlx::query("UPDATE webhook_services SET ci_id = ?, ci_source = 'manual' WHERE id = ?")
         .bind(ci)
         .bind(task.service_id)
@@ -553,6 +554,7 @@ pub async fn do_ci_task(
     };
     // (A task that's already resolved or closed is left as it is.)
     finish_ci_task(&mut tx, Some(tid), ci, Some(me.id), &note).await?;
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     Ok(Json(ci_task_for(&state.db, tid).await?))
 }
@@ -616,6 +618,7 @@ async fn receive(
         .ok_or(AppError::NotFound)?;
 
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::System(&format!("Webhook \"{}\"", hook.name))).await?;
     let parsed = read(&body, &query);
     let (status, result) = match &parsed {
         Err(why) => (
@@ -672,6 +675,7 @@ async fn receive(
         .bind(hook.id)
         .execute(&mut *tx)
         .await?;
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     // POSTs are announced by the API middleware; GET calls change tickets too.
     if result.state.is_some() {
@@ -916,6 +920,7 @@ async fn set_service_ci(
 ) -> AppResult<Json<WebhookView>> {
     require_admin(&me)?;
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     let (name, ticket, task): (String, Option<i64>, Option<i64>) = sqlx::query_as(
         "SELECT name, ticket_id, ci_task_ticket_id FROM webhook_services WHERE id = ? AND webhook_id = ?",
     )
@@ -964,6 +969,7 @@ async fn set_service_ci(
         };
         finish_ci_task(&mut tx, task, ci, Some(me.id), &note).await?;
     }
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     Ok(Json(view(&state, id).await?))
 }

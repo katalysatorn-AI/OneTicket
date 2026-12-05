@@ -6,6 +6,8 @@ import { api, SETTABLE_STATUSES, statusLabel } from '../api'
 import ContactsPicker from '../components/ContactsPicker.vue'
 import CisPicker from '../components/CisPicker.vue'
 import CiTaskCard from '../components/CiTaskCard.vue'
+import HistoryChange from '../components/HistoryChange.vue'
+import { timeline } from '../history'
 import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 // CodeMirror is large, so the editor loads only when a page shows it.
@@ -130,6 +132,25 @@ async function saveText() {
 
 // --- Notes ---
 const notes = ref([])
+
+// --- History: the notes and every other change to the ticket. "Show
+// changes" (on unless unticked, remembered in this browser) can hide all
+// but the notes. ---
+const showChanges = ref(localStorage.getItem('oneticket.showChanges') !== '0')
+const changes = ref(null)
+async function loadChanges() {
+  if (!showChanges.value || !ticket.value) return
+  changes.value = await api.ticketHistory(ticket.value.id).catch(() => changes.value)
+}
+watch(showChanges, (on) => {
+  localStorage.setItem('oneticket.showChanges', on ? '1' : '0')
+  loadChanges()
+})
+// Any change to the ticket (here or elsewhere) moves updated_at.
+watch(() => [ticket.value?.id, ticket.value?.updated_at], loadChanges)
+// A public note's email being sent or failing doesn't, but its note's status does.
+watch(() => notes.value.map((n) => n.email_status).join(), loadChanges)
+const historyRows = computed(() => timeline(notes.value, showChanges.value ? changes.value : null))
 const noteBody = ref('')
 const notePublic = ref(false)
 const noteError = ref('')
@@ -322,21 +343,10 @@ onUnmounted(stopLive)
     <CiTaskCard :ticket-id="ticket.id" :updated-at="ticket.updated_at" @done="load(); loadNotes()" />
 
     <div class="card stack">
-      <h2 class="card-title">Notes</h2>
-      <ul class="notes">
-        <li v-for="n in notes" :id="`note-${n.id}`" :key="n.id" :class="{ public: n.is_public, target: route.hash === `#note-${n.id}` }">
-          <div class="row small">
-            <strong>{{ n.author || 'Deleted user' }}</strong>
-            <span class="muted">{{ n.created_at }}</span>
-            <span :class="['badge', n.is_public ? 'public' : 'internal']">{{ n.is_public ? 'Public' : 'Internal' }}</span>
-            <span v-if="n.email_status" :class="['email-status', n.email_status]">
-              {{ EMAIL_LABELS[n.email_status] }}<template v-if="n.email_to && n.email_status !== 'skipped'"> to {{ n.email_to }}</template><template v-if="n.email_error">: {{ n.email_error }}</template>
-            </span>
-          </div>
-          <div class="markdown note-body" v-html="renderMarkdown(n.body)" />
-        </li>
-        <li v-if="!notes.length" class="muted">No notes yet.</li>
-      </ul>
+      <div class="row between">
+        <h2 class="card-title">History</h2>
+        <label class="inline small"><input v-model="showChanges" type="checkbox" /> Show changes</label>
+      </div>
       <form v-if="!closed" class="stack" @submit.prevent="addNote">
         <MarkdownEditor v-model="noteBody" :ticket-id="ticket.id" :rows="4" placeholder="Add a note…" />
         <p v-if="othersWriting('note').length" class="hint presence-hint">{{ othersWriting('note').join(', ') }} {{ othersWriting('note').length === 1 ? 'is' : 'are' }} also writing a note.</p>
@@ -353,6 +363,23 @@ onUnmounted(stopLive)
         </div>
         <p v-if="noteError" class="error small">{{ noteError }}</p>
       </form>
+      <ul class="notes">
+        <template v-for="r in historyRows" :key="r.key">
+        <li v-if="r.kind === 'change'" class="change-row"><HistoryChange :e="r.item" /></li>
+        <li v-else :id="`note-${r.item.id}`" :class="{ public: r.item.is_public, target: route.hash === `#note-${r.item.id}` }">
+          <div class="row small">
+            <strong>{{ r.item.author || 'Deleted user' }}</strong>
+            <span class="muted">{{ r.item.created_at }}</span>
+            <span :class="['badge', r.item.is_public ? 'public' : 'internal']">{{ r.item.is_public ? 'Public' : 'Internal' }}</span>
+            <span v-if="r.item.email_status" :class="['email-status', r.item.email_status]">
+              {{ EMAIL_LABELS[r.item.email_status] }}<template v-if="r.item.email_to && r.item.email_status !== 'skipped'"> to {{ r.item.email_to }}</template><template v-if="r.item.email_error">: {{ r.item.email_error }}</template>
+            </span>
+          </div>
+          <div class="markdown note-body" v-html="renderMarkdown(r.item.body)" />
+        </li>
+        </template>
+        <li v-if="!historyRows.length" class="muted">No notes yet.</li>
+      </ul>
     </div>
 
     <div class="card stack related">

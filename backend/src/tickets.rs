@@ -488,28 +488,47 @@ async fn check_cis(db: &sqlx::SqlitePool, ids: &[String], keep: &[i64]) -> AppRe
 
 /// Replaces a ticket's CIs with `ids`, in that order.
 async fn set_cis(tx: &mut sqlx::SqliteConnection, ticket_id: i64, ids: &[i64]) -> AppResult<()> {
-    sqlx::query("DELETE FROM ticket_cis WHERE ticket_id = ?").bind(ticket_id).execute(&mut *tx).await?;
+    // Only what changed is removed or added (history records each), the
+    // rest just get their new position.
+    sqlx::query("DELETE FROM ticket_cis WHERE ticket_id = ? AND ci_id NOT IN (SELECT value FROM json_each(?))")
+        .bind(ticket_id)
+        .bind(serde_json::to_string(ids).unwrap_or_default())
+        .execute(&mut *tx)
+        .await?;
     for (position, id) in ids.iter().enumerate() {
-        sqlx::query("INSERT INTO ticket_cis (ticket_id, ci_id, position) VALUES (?, ?, ?)")
-            .bind(ticket_id)
-            .bind(id)
-            .bind(position as i64)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO ticket_cis (ticket_id, ci_id, position) VALUES (?, ?, ?)
+             ON CONFLICT (ticket_id, ci_id) DO UPDATE SET position = excluded.position",
+        )
+        .bind(ticket_id)
+        .bind(id)
+        .bind(position as i64)
+        .execute(&mut *tx)
+        .await?;
     }
     Ok(())
 }
 
 /// Replaces a ticket's contacts with `ids`, in that order.
 async fn set_contacts(tx: &mut sqlx::SqliteConnection, ticket_id: i64, ids: &[i64]) -> AppResult<()> {
-    sqlx::query("DELETE FROM ticket_contacts WHERE ticket_id = ?").bind(ticket_id).execute(&mut *tx).await?;
+    // As for CIs: only changes are removed or added.
+    sqlx::query(
+        "DELETE FROM ticket_contacts WHERE ticket_id = ? AND contact_id NOT IN (SELECT value FROM json_each(?))",
+    )
+    .bind(ticket_id)
+    .bind(serde_json::to_string(ids).unwrap_or_default())
+    .execute(&mut *tx)
+    .await?;
     for (position, id) in ids.iter().enumerate() {
-        sqlx::query("INSERT INTO ticket_contacts (ticket_id, contact_id, position) VALUES (?, ?, ?)")
-            .bind(ticket_id)
-            .bind(id)
-            .bind(position as i64)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO ticket_contacts (ticket_id, contact_id, position) VALUES (?, ?, ?)
+             ON CONFLICT (ticket_id, contact_id) DO UPDATE SET position = excluded.position",
+        )
+        .bind(ticket_id)
+        .bind(id)
+        .bind(position as i64)
+        .execute(&mut *tx)
+        .await?;
     }
     Ok(())
 }
@@ -537,6 +556,7 @@ async fn create(
     let group = group_for_new(&state.db, req.assignment_group_id, req.assignee_id).await?;
     check_assignment(&state.db, group, req.assignee_id, None).await?;
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     let res = sqlx::query(
         "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id)
          VALUES (?, ?, ?, ?, ?, ?)",
@@ -553,6 +573,7 @@ async fn create(
     set_contacts(&mut tx, id, &contacts).await?;
     set_cis(&mut tx, id, &cis).await?;
     let assignee = crate::groups::auto_assign(&mut tx, id).await?.or(req.assignee_id);
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     notify_assignment(&state, id, &me, (None, None), (group, assignee));
     Ok(Json(fetch(&state, id).await?))
@@ -593,6 +614,7 @@ async fn create_parent(
     check_assignment(&state.db, group, req.assignee_id, None).await?;
 
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     let old_parent: Option<i64> = sqlx::query_scalar::<_, Option<i64>>("SELECT parent_id FROM tickets WHERE id = ?")
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -625,6 +647,7 @@ async fn create_parent(
         .execute(&mut *tx)
         .await?;
     let assignee = crate::groups::auto_assign(&mut tx, new_id).await?.or(req.assignee_id);
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     notify_assignment(&state, new_id, &me, (None, None), (group, assignee));
     Ok(Json(fetch(&state, new_id).await?))
@@ -734,6 +757,7 @@ async fn update(
     }
 
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     sqlx::query(
         "UPDATE tickets SET title = ?, description = ?, status = ?, assignee_id = ?, assignment_group_id = ?,
                 resolve_children = ?, resolve_when_children_done = ?,
@@ -764,6 +788,7 @@ async fn update(
             assignee = Some(picked);
         }
     }
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     // Tell a new assignee, or a newly set group (not on unassigning, or a
     // re-save that changes nothing).
@@ -847,7 +872,19 @@ enum Rule {
 /// tree: resolving a child can resolve its parent, which can resolve the
 /// grandparent, and resolving a parent can resolve its children's children.
 /// Tickets that are already resolved or closed are never changed.
-async fn apply_resolve_rules(tx: &mut sqlx::SqliteConnection, mut work: Vec<Rule>) -> AppResult<()> {
+async fn apply_resolve_rules(tx: &mut sqlx::SqliteConnection, work: Vec<Rule>) -> AppResult<()> {
+    if work.is_empty() {
+        return Ok(());
+    }
+    // History shows these changes as made by the resolve rules, on behalf of
+    // whoever set them off.
+    let label = crate::audit::push_label(tx, "Resolve rules").await?;
+    let r = run_resolve_rules(tx, work).await;
+    crate::audit::restore_label(tx, label).await?;
+    r
+}
+
+async fn run_resolve_rules(tx: &mut sqlx::SqliteConnection, mut work: Vec<Rule>) -> AppResult<()> {
     const SET_RESOLVED: &str = "UPDATE tickets SET status = 'resolved',
         updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?";
     // Tickets form a tree, so this ends; the cap is a guard against bad data.
@@ -924,6 +961,7 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/parent", post(create_parent))
         .route("/{id}/notes", get(notes::list).post(notes::create))
         .route("/{id}/images", images::upload_route())
+        .route("/{id}/history", get(crate::audit::history))
         .route("/{id}/ci-task", get(crate::webhooks::get_ci_task).post(crate::webhooks::do_ci_task))
 }
 

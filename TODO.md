@@ -7,7 +7,6 @@ Planned work, roughly in order of interest. Remove an item when its PR merges.
 
 1.0.0 promises a stable API, configuration and data model: after it, breaking changes need 2.0.0. These settle what is still moving and make changes safe to ship.
 
-- [ ] **Ticket history (audit log).** Record every change to a ticket (field, old and new value, who, when), including changes made by the system user and resolve rules, and show it on a separate **History** tab on the ticket page, leaving the main tab as it is.
 - [ ] **Priority from users affected and degradation.** Every ticket has two fields, *users affected* (e.g. one person, a team, a site or department, everyone) and *degradation* (e.g. minor inconvenience, degraded or slow, partly unusable, completely down), and a priority P1–P4. A matrix in Settings maps each pair to a priority. A site-wide setting, chosen by an admin, decides how the priority is set:
   - **Automatic:** the priority always follows the matrix and can't be edited.
   - **Suggested:** the matrix sets the priority, and whoever works the ticket can still change the P-value directly.

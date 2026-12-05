@@ -1,4 +1,5 @@
 mod auth;
+mod audit;
 mod autoclose;
 mod branding;
 mod cis;

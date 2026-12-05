@@ -27,7 +27,7 @@ step() { # name, command...
   else
     echo "FAIL  $name"
     # The useful part only: failing tests, panics, errors and the summary.
-    grep -E 'FAILED|panicked|^error|^---- |test result|FAIL|AssertionError|Error:|✗|×|expected|received' "$log" | head -60
+    grep -E 'FAILED|panicked|^error|^---- |test result|FAIL|AssertionError|Error:|✗|×|expected|received|^  left|^ right|assertion' "$log" | head -60
     failed=1
   fi
 }
