@@ -27,11 +27,8 @@ pub fn format_id(id: i64) -> String {
 /// Accepts "TICK00042", "tick42" or "42".
 pub fn parse_id(s: &str) -> Option<i64> {
     let s = s.trim();
-    let digits = if s.len() >= PREFIX.len() && s[..PREFIX.len()].eq_ignore_ascii_case(PREFIX) {
-        &s[PREFIX.len()..]
-    } else {
-        s
-    };
+    let digits =
+        if s.len() >= PREFIX.len() && s[..PREFIX.len()].eq_ignore_ascii_case(PREFIX) { &s[PREFIX.len()..] } else { s };
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -201,10 +198,8 @@ async fn get_one(
     let id = path_id(&id)?;
     let ticket = fetch(&state, id).await?;
 
-    let children: Vec<TicketRow> = sqlx::query_as(&format!("{SELECT} WHERE t.parent_id = ? ORDER BY t.id"))
-        .bind(id)
-        .fetch_all(&state.db)
-        .await?;
+    let children: Vec<TicketRow> =
+        sqlx::query_as(&format!("{SELECT} WHERE t.parent_id = ? ORDER BY t.id")).bind(id).fetch_all(&state.db).await?;
 
     let ancestors: Vec<TicketRow> = sqlx::query_as(&format!(
         "WITH RECURSIVE chain(id, depth) AS (
@@ -242,10 +237,8 @@ pub struct CreateTicket {
 /// foreign key error would give.
 async fn check_contact(state: &AppState, contact_id: Option<i64>) -> AppResult<()> {
     if let Some(cid) = contact_id {
-        let found: Option<i64> = sqlx::query_scalar("SELECT id FROM contacts WHERE id = ?")
-            .bind(cid)
-            .fetch_optional(&state.db)
-            .await?;
+        let found: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM contacts WHERE id = ?").bind(cid).fetch_optional(&state.db).await?;
         if found.is_none() {
             return Err(AppError::BadRequest("unknown contact".into()));
         }
@@ -334,13 +327,11 @@ async fn create_parent(
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
-    sqlx::query(
-        "UPDATE tickets SET parent_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
-    )
-    .bind(new_id)
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE tickets SET parent_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+        .bind(new_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     if let Some(a) = req.assignee_id {
         notify::assigned(&state, new_id, a, &me);

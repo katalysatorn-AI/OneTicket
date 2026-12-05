@@ -33,16 +33,15 @@ pub fn assigned(state: &AppState, ticket_id: i64, assignee_id: i64, by: &User) {
         match send_assigned(&state, ticket_id, assignee_id, &by).await {
             Ok(Some(to)) => tracing::info!("emailed {to} that {} was assigned to them", format_id(ticket_id)),
             Ok(None) => {}
-            Err(e) => tracing::warn!(
-                "couldn't email the assignee of {}: {}",
-                format_id(ticket_id),
-                smtp::error_chain(&e)
-            ),
+            Err(e) => {
+                tracing::warn!("couldn't email the assignee of {}: {}", format_id(ticket_id), smtp::error_chain(&e))
+            }
         }
     });
 }
 
 /// What the email says about the ticket.
+#[derive(sqlx::FromRow)]
 struct TicketInfo {
     title: String,
     description: String,
@@ -75,18 +74,21 @@ async fn send_assigned(state: &AppState, ticket_id: i64, assignee_id: i64, by: &
         anyhow::bail!("'{email}' is not a valid email address");
     };
 
-    let row: Option<(String, String, String, Option<String>, Option<i64>)> = sqlx::query_as(
-        "SELECT t.title, t.description, t.status, c.name, t.parent_id
+    let row: Option<TicketInfo> = sqlx::query_as(
+        "SELECT t.title, t.description, t.status, c.name AS contact, t.parent_id
          FROM tickets t LEFT JOIN contacts c ON c.id = t.contact_id WHERE t.id = ?",
     )
     .bind(ticket_id)
     .fetch_optional(&state.db)
     .await?;
-    let Some((title, description, status, contact, parent_id)) = row else { return Ok(None) };
-    let t = TicketInfo { title, description, status, contact, parent_id };
+    let Some(t) = row else { return Ok(None) };
 
     let name = display_name.filter(|d| !d.is_empty()).unwrap_or(username);
-    let link = state.config.public_url.as_deref().map(|u| format!("{}/tickets/{}", u.trim_end_matches('/'), format_id(ticket_id)));
+    let link = state
+        .config
+        .public_url
+        .as_deref()
+        .map(|u| format!("{}/tickets/{}", u.trim_end_matches('/'), format_id(ticket_id)));
     let (desc_html, tokens) = markdown_html(&t.description);
     let message = smtp::Email {
         to: Mailbox::new(Some(name.clone()), address),

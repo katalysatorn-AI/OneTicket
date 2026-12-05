@@ -166,19 +166,12 @@ struct Outcome {
 
 async fn probe(http: &reqwest::Client, m: &Monitor) -> Outcome {
     let started = Instant::now();
-    let res = http
-        .get(&m.url)
-        .timeout(Duration::from_secs(m.timeout_secs as u64))
-        .send()
-        .await;
+    let res = http.get(&m.url).timeout(Duration::from_secs(m.timeout_secs as u64)).send().await;
     let ms = started.elapsed().as_millis() as i64;
     match res {
-        Err(e) if e.is_timeout() => Outcome {
-            ok: false,
-            status: None,
-            ms,
-            error: Some(format!("no response within {} s", m.timeout_secs)),
-        },
+        Err(e) if e.is_timeout() => {
+            Outcome { ok: false, status: None, ms, error: Some(format!("no response within {} s", m.timeout_secs)) }
+        }
         Err(e) => Outcome { ok: false, status: None, ms, error: Some(describe(&e)) },
         Ok(r) => {
             let code = r.status().as_u16() as i64;
@@ -224,10 +217,8 @@ async fn record(state: &AppState, id: i64, o: &Outcome) -> AppResult<()> {
     let mut tx = state.db.begin().await?;
     // Re-read inside the transaction: the monitor may have been edited or
     // deleted while the request was out.
-    let Some(m) = sqlx::query_as::<_, Monitor>(&format!("{SELECT} WHERE id = ?"))
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
+    let Some(m) =
+        sqlx::query_as::<_, Monitor>(&format!("{SELECT} WHERE id = ?")).bind(id).fetch_optional(&mut *tx).await?
     else {
         return Ok(());
     };
@@ -292,12 +283,7 @@ async fn record(state: &AppState, id: i64, o: &Outcome) -> AppResult<()> {
 
 /// Opens the outage ticket, unless the monitor's last one is somehow still
 /// open, in which case that one is kept: never two open tickets per monitor.
-async fn open_ticket(
-    tx: &mut sqlx::SqliteConnection,
-    m: &Monitor,
-    o: &Outcome,
-    failures: i64,
-) -> AppResult<i64> {
+async fn open_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, o: &Outcome, failures: i64) -> AppResult<i64> {
     if let Some(tid) = m.ticket_id {
         let open: Option<i64> =
             sqlx::query_scalar("SELECT id FROM tickets WHERE id = ? AND status NOT IN ('resolved', 'closed')")
@@ -316,10 +302,8 @@ async fn open_ticket(
         url = m.url,
         error = o.error.as_deref().unwrap_or("unknown"),
     );
-    let created_by: Option<i64> = sqlx::query_scalar("SELECT created_by FROM monitors WHERE id = ?")
-        .bind(m.id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let created_by: Option<i64> =
+        sqlx::query_scalar("SELECT created_by FROM monitors WHERE id = ?").bind(m.id).fetch_one(&mut *tx).await?;
     let id = sqlx::query("INSERT INTO tickets (title, description, created_by) VALUES (?, ?, ?)")
         .bind(title)
         .bind(description)
@@ -365,16 +349,15 @@ fn validate(interval: i64, timeout: i64, expected: Option<i64>, threshold: i64) 
         }
     }
     if !(1..=MAX_THRESHOLD).contains(&threshold) {
-        return Err(AppError::BadRequest(format!(
-            "failures before down must be between 1 and {MAX_THRESHOLD}"
-        )));
+        return Err(AppError::BadRequest(format!("failures before down must be between 1 and {MAX_THRESHOLD}")));
     }
     Ok(Checked { interval, timeout, expected, threshold })
 }
 
 /// Trims and checks a URL; only http and https can be checked.
 fn parse_url(s: &str) -> AppResult<url::Url> {
-    let u = url::Url::parse(s.trim()).map_err(|_| AppError::BadRequest(format!("'{}' is not a valid URL", s.trim())))?;
+    let u =
+        url::Url::parse(s.trim()).map_err(|_| AppError::BadRequest(format!("'{}' is not a valid URL", s.trim())))?;
     if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {
         return Err(AppError::BadRequest(format!("'{u}' must be an http:// or https:// URL")));
     }
@@ -392,9 +375,8 @@ fn default_name(u: &url::Url) -> String {
 
 async fn list(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> AppResult<Json<Vec<Monitor>>> {
     require_admin(&me)?;
-    let rows: Vec<Monitor> = sqlx::query_as(&format!("{SELECT} ORDER BY name COLLATE NOCASE, id"))
-        .fetch_all(&state.db)
-        .await?;
+    let rows: Vec<Monitor> =
+        sqlx::query_as(&format!("{SELECT} ORDER BY name COLLATE NOCASE, id")).fetch_all(&state.db).await?;
     Ok(Json(rows.into_iter().map(with_ticket).collect()))
 }
 
@@ -530,11 +512,7 @@ async fn update(
 }
 
 /// Deleting a monitor leaves its ticket as it is.
-async fn delete(
-    State(state): State<AppState>,
-    CurrentUser(me): CurrentUser,
-    Path(id): Path<i64>,
-) -> AppResult<()> {
+async fn delete(State(state): State<AppState>, CurrentUser(me): CurrentUser, Path(id): Path<i64>) -> AppResult<()> {
     require_admin(&me)?;
     let r = sqlx::query("DELETE FROM monitors WHERE id = ?").bind(id).execute(&state.db).await?;
     if r.rows_affected() == 0 {

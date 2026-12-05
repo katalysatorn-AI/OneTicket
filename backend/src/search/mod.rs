@@ -21,6 +21,10 @@ use serde::{Deserialize, Serialize};
 use crate::{auth::CurrentUser, error::AppResult, tickets::format_id, users::User, AppState};
 use query::{Is, Key, Kind, Value};
 
+/// A ticket_notes row: id, ticket_id, body, is_public, author_id,
+/// author_label, created_at.
+type NoteRow = (i64, i64, String, bool, Option<i64>, Option<String>, String);
+
 #[derive(Deserialize)]
 pub struct Params {
     #[serde(default)]
@@ -115,7 +119,13 @@ enum Field {
 enum Resolved {
     Plain(query::Filter),
     /// assigned/by/contact: any of these ids; `none` allowed for assigned.
-    Ids { key: Key, ids: HashSet<i64>, none: bool, negate: bool, raw: String },
+    Ids {
+        key: Key,
+        ids: HashSet<i64>,
+        none: bool,
+        negate: bool,
+        raw: String,
+    },
 }
 
 const DONE: [&str; 2] = ["resolved", "closed"];
@@ -222,11 +232,7 @@ fn snippet(text: &str, terms: &[&query::Term]) -> String {
     // show the start.
     let at = if lower.len() == chars.len() {
         let hay: String = lower.iter().collect();
-        terms
-            .iter()
-            .filter_map(|t| hay.find(&t.text).map(|b| hay[..b].chars().count()))
-            .min()
-            .unwrap_or(0)
+        terms.iter().filter_map(|t| hay.find(&t.text).map(|b| hay[..b].chars().count())).min().unwrap_or(0)
     } else {
         0
     };
@@ -288,7 +294,12 @@ const PAGES: &[(&str, &str, &str, bool)] = &[
     ("Health checks", "/settings/health-checks", "settings monitors uptime urls webhooks pangolin", true),
 ];
 
-async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMap<i64, User>) -> AppResult<Vec<Candidate>> {
+async fn load(
+    state: &AppState,
+    kinds: &HashSet<Kind>,
+    me: &User,
+    users: &HashMap<i64, User>,
+) -> AppResult<Vec<Candidate>> {
     let mut out = Vec::new();
     let low = |s: &str| s.to_lowercase();
     let name_of = |id: Option<i64>| id.and_then(|id| users.get(&id)).map(user_label);
@@ -306,7 +317,9 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
         )
         .fetch_all(&state.db)
         .await?;
-        for (id, parent_id, title, description, status, created_by, assignee_id, contact_id, created_at, updated_at) in rows {
+        for (id, parent_id, title, description, status, created_by, assignee_id, contact_id, created_at, updated_at) in
+            rows
+        {
             let description = plain_text(&description);
             let ctx = TicketCtx { parent_id, status: status.clone(), assignee_id, contact_id };
             tickets.insert(id, (ctx.clone(), title.clone()));
@@ -316,7 +329,8 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
             let tid = format_id(id);
             let assignee = name_of(assignee_id);
             let contact = contact_id.and_then(|c| contact_names.get(&c)).map(|s| s.to_string());
-            let mut fields = vec![(low(&tid), 5, Field::Id), (low(&title), 3, Field::Short), (low(&description), 1, Field::Long)];
+            let mut fields =
+                vec![(low(&tid), 5, Field::Id), (low(&title), 3, Field::Short), (low(&description), 1, Field::Long)];
             fields.extend(assignee.iter().map(|a| (low(a), 1, Field::Short)));
             fields.extend(contact.iter().map(|c| (low(c), 1, Field::Short)));
             let subtitle = match (&assignee, &contact) {
@@ -345,7 +359,7 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
     }
 
     if kinds.contains(&Kind::Note) {
-        let rows: Vec<(i64, i64, String, bool, Option<i64>, Option<String>, String)> = sqlx::query_as(
+        let rows: Vec<NoteRow> = sqlx::query_as(
             "SELECT id, ticket_id, body, is_public, author_id, author_label, created_at FROM ticket_notes",
         )
         .fetch_all(&state.db)
@@ -359,7 +373,11 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
                 kind: Kind::Note,
                 id: id.to_string(),
                 title: format!("{tid} · {ticket_title}"),
-                subtitle: Some(format!("{} note by {author} · {}", if is_public { "Public" } else { "Internal" }, &created_at[..10])),
+                subtitle: Some(format!(
+                    "{} note by {author} · {}",
+                    if is_public { "Public" } else { "Internal" },
+                    &created_at[..10]
+                )),
                 status: Some(ctx.status.clone()),
                 url: format!("/tickets/{tid}#note-{id}"),
                 sort_time: created_at.clone(),
@@ -458,7 +476,9 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
 
     if me.is_admin && kinds.contains(&Kind::Monitor) {
         let rows: Vec<(i64, String, String, String, String, String)> =
-            sqlx::query_as("SELECT id, name, url, state, created_at, updated_at FROM monitors").fetch_all(&state.db).await?;
+            sqlx::query_as("SELECT id, name, url, state, created_at, updated_at FROM monitors")
+                .fetch_all(&state.db)
+                .await?;
         for (id, name, url, mstate, created_at, updated_at) in rows {
             out.push(Candidate {
                 kind: Kind::Monitor,
@@ -558,7 +578,9 @@ fn plain_text(markdown: &str) -> String {
                 None => out.push_str(&t),
             },
             Event::SoftBreak | Event::HardBreak | Event::Rule => out.push('\n'),
-            Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::CodeBlock | TagEnd::TableCell) => out.push('\n'),
+            Event::End(
+                TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::CodeBlock | TagEnd::TableCell,
+            ) => out.push('\n'),
             _ => {}
         }
     }
@@ -577,9 +599,8 @@ async fn search(
     let limit = p.limit.unwrap_or(20).clamp(1, 100);
     let mut q = query::parse(&p.q);
 
-    let users: Vec<User> = sqlx::query_as(&format!("{} ORDER BY u.username", crate::users::USER_SELECT))
-        .fetch_all(&state.db)
-        .await?;
+    let users: Vec<User> =
+        sqlx::query_as(&format!("{} ORDER BY u.username", crate::users::USER_SELECT)).fetch_all(&state.db).await?;
     let users_by_id: HashMap<i64, User> = users.iter().map(|u| (u.id, u.clone())).collect();
 
     // Look up the people and contacts that filters name.
@@ -610,7 +631,8 @@ async fn search(
                             users
                                 .iter()
                                 .filter(|u| {
-                                    let texts = [Some(u.username.as_str()), u.display_name.as_deref(), u.email.as_deref()];
+                                    let texts =
+                                        [Some(u.username.as_str()), u.display_name.as_deref(), u.email.as_deref()];
                                     name_matches(name, &texts.into_iter().flatten().collect::<Vec<_>>())
                                 })
                                 .map(|u| u.id),
@@ -619,12 +641,18 @@ async fn search(
                 }
                 _ => {
                     if contacts.is_none() {
-                        contacts = Some(sqlx::query_as("SELECT id, name, email FROM contacts").fetch_all(&state.db).await?);
+                        contacts =
+                            Some(sqlx::query_as("SELECT id, name, email FROM contacts").fetch_all(&state.db).await?);
                     }
                     let list = contacts.as_ref().unwrap();
                     ids.extend(
                         list.iter()
-                            .filter(|(_, n, e)| name_matches(name, &[Some(n.as_str()), e.as_deref()].into_iter().flatten().collect::<Vec<_>>()))
+                            .filter(|(_, n, e)| {
+                                name_matches(
+                                    name,
+                                    &[Some(n.as_str()), e.as_deref()].into_iter().flatten().collect::<Vec<_>>(),
+                                )
+                            })
                             .map(|(id, _, _)| *id),
                     );
                 }
@@ -649,7 +677,8 @@ async fn search(
     for f in &resolved {
         if let Resolved::Plain(f) = f {
             if f.key == Key::Type {
-                let named: HashSet<Kind> = f.values.iter().filter_map(|v| if let Value::Kind(k) = v { Some(*k) } else { None }).collect();
+                let named: HashSet<Kind> =
+                    f.values.iter().filter_map(|v| if let Value::Kind(k) = v { Some(*k) } else { None }).collect();
                 kinds.retain(|k| named.contains(k) != f.negate);
             }
         }
@@ -691,7 +720,16 @@ async fn search(
                 (Some(text), _) if in_long => Some(snippet(text, &positive)),
                 _ => None,
             };
-            Hit { kind: c.kind, id: c.id, title: c.title, subtitle: c.subtitle, snippet, status: c.status, url: c.url, score }
+            Hit {
+                kind: c.kind,
+                id: c.id,
+                title: c.title,
+                subtitle: c.subtitle,
+                snippet,
+                status: c.status,
+                url: c.url,
+                score,
+            }
         })
         .collect();
 
@@ -724,7 +762,11 @@ mod tests {
             url: String::new(),
             created_at: Some("2026-12-01T00:00:00Z".into()),
             sort_time: String::new(),
-            fields: vec![(format_id(n).to_lowercase(), 5, Field::Id), (title.to_lowercase(), 3, Field::Short), (description.to_lowercase(), 1, Field::Long)],
+            fields: vec![
+                (format_id(n).to_lowercase(), 5, Field::Id),
+                (title.to_lowercase(), 3, Field::Short),
+                (description.to_lowercase(), 1, Field::Long),
+            ],
             long_text: Some(description.into()),
             ticket_number: Some(n),
             ticket: Some(TicketCtx { parent_id: None, status: "open".into(), assignee_id: Some(2), contact_id: None }),
@@ -761,7 +803,13 @@ mod tests {
         assert!(f("is:open").matches(&t, 9));
         assert!(f("is:mine").matches(&t, 2));
         assert!(!f("is:unassigned").matches(&t, 2));
-        let ids = Resolved::Ids { key: Key::Assigned, ids: HashSet::from([2]), none: false, negate: false, raw: "blair".into() };
+        let ids = Resolved::Ids {
+            key: Key::Assigned,
+            ids: HashSet::from([2]),
+            none: false,
+            negate: false,
+            raw: "blair".into(),
+        };
         assert!(ids.matches(&t, 9));
     }
 

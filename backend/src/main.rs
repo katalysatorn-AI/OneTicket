@@ -44,9 +44,7 @@ pub struct AppState {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,tower_http=info")),
-        )
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,tower_http=info")))
         .init();
 
     let config = Config::from_env()?;
@@ -62,7 +60,14 @@ async fn main() -> anyhow::Result<()> {
         .redirect(reqwest::redirect::Policy::limited(3))
         .user_agent(concat!("OneTicket/", env!("CARGO_PKG_VERSION")))
         .build()?;
-    let state = AppState { db, config: Arc::new(config), http, secrets, monitors: monitors::Checker::new()?, live: live::Live::new() };
+    let state = AppState {
+        db,
+        config: Arc::new(config),
+        http,
+        secrets,
+        monitors: monitors::Checker::new()?,
+        live: live::Live::new(),
+    };
     monitors::spawn(state.clone());
 
     let api = Router::new()

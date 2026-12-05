@@ -112,13 +112,12 @@ pub async fn ensure_email_free<'e, E: sqlx::SqliteExecutor<'e>>(
     except: Option<i64>,
 ) -> AppResult<()> {
     let Some(email) = email else { return Ok(()) };
-    let taken: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND id IS NOT ?)",
-    )
-    .bind(email)
-    .bind(except)
-    .fetch_one(db)
-    .await?;
+    let taken: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND id IS NOT ?)")
+            .bind(email)
+            .bind(except)
+            .fetch_one(db)
+            .await?;
     if taken {
         return Err(AppError::Conflict(format!("another user already has the email '{email}'")));
     }
@@ -132,15 +131,10 @@ pub async fn users_can_change_email<'e, E: sqlx::SqliteExecutor<'e>>(db: E) -> s
 
 async fn hash_password(p: &str) -> AppResult<String> {
     if p.len() < password::MIN_LENGTH {
-        return Err(AppError::BadRequest(format!(
-            "password must be at least {} characters",
-            password::MIN_LENGTH
-        )));
+        return Err(AppError::BadRequest(format!("password must be at least {} characters", password::MIN_LENGTH)));
     }
     let pw = p.to_string();
-    Ok(tokio::task::spawn_blocking(move || password::hash(&pw))
-        .await
-        .map_err(|e| AppError::Internal(e.into()))??)
+    Ok(tokio::task::spawn_blocking(move || password::hash(&pw)).await.map_err(|e| AppError::Internal(e.into()))??)
 }
 
 /// Insert a user. `password_plain` None creates an SSO-only user.
@@ -268,11 +262,7 @@ async fn list(State(state): State<AppState>, _u: CurrentUser) -> AppResult<Json<
     Ok(Json(users))
 }
 
-async fn get_one(
-    State(state): State<AppState>,
-    _u: CurrentUser,
-    Path(id): Path<i64>,
-) -> AppResult<Json<UserDetail>> {
+async fn get_one(State(state): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<UserDetail>> {
     Ok(Json(detail(&state.db, id).await?))
 }
 
@@ -430,10 +420,8 @@ async fn set_password(
     Path(id): Path<i64>,
     Json(req): Json<ChangePassword>,
 ) -> AppResult<StatusCode> {
-    let phc: Option<Option<String>> = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?;
+    let phc: Option<Option<String>> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
     let phc = phc.ok_or(AppError::NotFound)?;
     if me.id == id {
         if let Some(phc) = phc {
@@ -451,11 +439,7 @@ async fn set_password(
     let new_phc = hash_password(&req.new_password).await?;
     sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(new_phc).bind(id).execute(&state.db).await?;
     let keep = jar.get(COOKIE_NAME).map(|c| c.value().to_string()).unwrap_or_default();
-    sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token != ?")
-        .bind(id)
-        .bind(keep)
-        .execute(&state.db)
-        .await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token != ?").bind(id).bind(keep).execute(&state.db).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
