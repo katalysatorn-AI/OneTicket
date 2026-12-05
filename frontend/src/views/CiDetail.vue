@@ -6,6 +6,8 @@ import { session } from '../session'
 import { renderMarkdown } from '../markdown'
 import CiPicker from '../components/CiPicker.vue'
 import ContactPicker from '../components/ContactPicker.vue'
+import HistoryChange from '../components/HistoryChange.vue'
+import { timeline } from '../history'
 // CodeMirror is large, so the editor loads only when the form shows.
 const MarkdownEditor = defineAsyncComponent(() => import('../components/MarkdownEditor.vue'))
 
@@ -102,6 +104,26 @@ async function save() {
 }
 
 const note = ref('')
+
+// --- History: the notes and every other change to the CI. "Show changes"
+// (on unless unticked, shared with tickets, remembered in this browser) can
+// hide all but the notes. The old "Status changed" log lines are left out:
+// status changes are in the changes. ---
+const showChanges = ref(localStorage.getItem('oneticket.showChanges') !== '0')
+const changes = ref(null)
+async function loadChanges() {
+  if (!showChanges.value || !ci.value?.id) return
+  changes.value = await api.ciHistory(ci.value.id).catch(() => changes.value)
+}
+watch(showChanges, (on) => {
+  localStorage.setItem('oneticket.showChanges', on ? '1' : '0')
+  loadChanges()
+})
+// The CI is reloaded after every save, note and reactivation.
+watch(ci, loadChanges)
+const historyRows = computed(() =>
+  timeline((ci.value?.notes || []).filter((n) => !n.is_system), showChanges.value ? changes.value : null),
+)
 async function addNote() {
   error.value = ''
   try {
@@ -255,20 +277,25 @@ async function remove() {
     </div>
 
     <div class="card stack">
-      <h2>Notes</h2>
-      <p class="muted small">A log for this CI. Notes are internal and never emailed. Status changes are logged here too.</p>
-      <ul v-if="ci.notes.length" class="notes">
-        <li v-for="n in ci.notes" :key="n.id" :class="{ system: n.is_system }">
-          <div class="muted small">{{ n.author || 'deleted user' }} · {{ new Date(n.created_at).toLocaleString() }}</div>
-          <div v-if="n.is_system" class="muted">{{ n.body }}</div>
-          <div v-else class="markdown note-body" v-html="renderMarkdown(n.body)" />
-        </li>
-      </ul>
-      <p v-else class="muted">No notes yet.</p>
+      <div class="row between">
+        <h2>History</h2>
+        <label class="inline small"><input v-model="showChanges" type="checkbox" /> Show changes</label>
+      </div>
+      <p class="muted small">Notes and every change to this CI, newest first. Notes are internal and never emailed.</p>
       <form v-if="ci.status !== 'retired'" class="stack" @submit.prevent="addNote">
         <textarea v-model="note" rows="3" placeholder="Add a note (markdown)…" required />
         <div><button>Add note</button></div>
       </form>
+      <ul v-if="historyRows.length" class="notes">
+        <template v-for="r in historyRows" :key="r.key">
+          <li v-if="r.kind === 'change'" class="change-row"><HistoryChange :e="r.item" of="ci" /></li>
+          <li v-else>
+            <div class="muted small">{{ r.item.author || 'deleted user' }} · {{ new Date(r.item.created_at).toLocaleString() }}</div>
+            <div class="markdown note-body" v-html="renderMarkdown(r.item.body)" />
+          </li>
+        </template>
+      </ul>
+      <p v-else class="muted">No notes yet.</p>
     </div>
   </template>
 </template>

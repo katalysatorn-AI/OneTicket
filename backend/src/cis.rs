@@ -513,15 +513,24 @@ async fn creates_cycle(db: &SqlitePool, id: i64, parent: i64) -> AppResult<bool>
 }
 
 async fn save_attributes(tx: &mut sqlx::SqliteConnection, id: i64, attrs: &[Attribute]) -> AppResult<()> {
-    sqlx::query("DELETE FROM ci_attributes WHERE ci_id = ?").bind(id).execute(&mut *tx).await?;
+    // Only what changed is removed, added or updated (history records each).
+    let keys: Vec<&str> = attrs.iter().map(|a| a.key.as_str()).collect();
+    sqlx::query("DELETE FROM ci_attributes WHERE ci_id = ? AND key NOT IN (SELECT value FROM json_each(?))")
+        .bind(id)
+        .bind(serde_json::to_string(&keys).unwrap_or_default())
+        .execute(&mut *tx)
+        .await?;
     for (position, a) in attrs.iter().enumerate() {
-        sqlx::query("INSERT INTO ci_attributes (ci_id, key, value, position) VALUES (?, ?, ?, ?)")
-            .bind(id)
-            .bind(&a.key)
-            .bind(&a.value)
-            .bind(position as i64)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO ci_attributes (ci_id, key, value, position) VALUES (?, ?, ?, ?)
+             ON CONFLICT (ci_id, key) DO UPDATE SET value = excluded.value, position = excluded.position",
+        )
+        .bind(id)
+        .bind(&a.key)
+        .bind(&a.value)
+        .bind(position as i64)
+        .execute(&mut *tx)
+        .await?;
     }
     Ok(())
 }
@@ -543,6 +552,7 @@ async fn create(
         return Err(not_owner());
     }
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     let id = sqlx::query(
         "INSERT INTO cis (parent_id, name, kind_id, status, owner_group_id, contact_id, description)
          VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -558,6 +568,7 @@ async fn create(
     .await?
     .last_insert_rowid();
     save_attributes(&mut tx, id, &c.attributes).await?;
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     Ok(Json(detail(&state.db, &me, id).await?))
 }
@@ -585,6 +596,7 @@ async fn update(
         ensure_no_open_tickets(&state.db, id).await?;
     }
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     sqlx::query(
         "UPDATE cis SET parent_id = ?, name = ?, kind_id = ?, status = ?, owner_group_id = ?, contact_id = ?,
                 description = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -602,8 +614,8 @@ async fn update(
     .await?;
     save_attributes(&mut tx, id, &c.attributes).await?;
     if c.status != current.status {
-        log_status(&mut tx, id, &me, &current.status, &c.status).await?;
     }
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     Ok(Json(detail(&state.db, &me, id).await?))
 }
@@ -638,16 +650,6 @@ fn ensure_not_retired(ci: &CiRow) -> AppResult<()> {
     Ok(())
 }
 
-async fn log_status(tx: &mut sqlx::SqliteConnection, id: i64, me: &User, from: &str, to: &str) -> AppResult<()> {
-    sqlx::query("INSERT INTO ci_notes (ci_id, author_id, body, is_system) VALUES (?, ?, ?, 1)")
-        .bind(id)
-        .bind(me.id)
-        .bind(format!("Status changed from {from} to {to}."))
-        .execute(&mut *tx)
-        .await?;
-    Ok(())
-}
-
 /// POST /api/cis/{id}/reactivate (admin): undoes a retirement made by
 /// mistake, back to active, and logs it.
 async fn reactivate(
@@ -662,11 +664,12 @@ async fn reactivate(
         return Err(AppError::BadRequest(format!("{} isn't retired", format_id(id))));
     }
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     sqlx::query("UPDATE cis SET status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    log_status(&mut tx, id, &me, "retired", "active").await?;
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     Ok(Json(detail(&state.db, &me, id).await?))
 }
@@ -739,6 +742,7 @@ async fn delete(State(state): State<AppState>, CurrentUser(me): CurrentUser, Pat
     require_admin(&me)?;
     let id = path_id(&id)?;
     let mut tx = state.db.begin().await?;
+    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     let parent: Option<i64> = sqlx::query_scalar::<_, Option<i64>>("SELECT parent_id FROM cis WHERE id = ?")
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -746,6 +750,7 @@ async fn delete(State(state): State<AppState>, CurrentUser(me): CurrentUser, Pat
         .ok_or(AppError::NotFound)?;
     sqlx::query("UPDATE cis SET parent_id = ? WHERE parent_id = ?").bind(parent).bind(id).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM cis WHERE id = ?").bind(id).execute(&mut *tx).await?;
+    crate::audit::clear(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -756,6 +761,7 @@ pub fn router() -> Router<AppState> {
         .route("/{id}", get(get_one).put(update).delete(delete))
         .route("/{id}/notes", axum::routing::post(add_note))
         .route("/{id}/reactivate", axum::routing::post(reactivate))
+        .route("/{id}/history", get(crate::audit::ci_history))
 }
 
 // ---------------------------------------------------------------------------
