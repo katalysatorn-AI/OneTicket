@@ -59,13 +59,21 @@ const bulk = ref({ status: '', priority: '', group: '', assignee: '' })
 const bulkGroups = ref([])
 const bulkUsers = ref([])
 const bulkMembers = ref(null) // ids in the chosen group
+// In automatic priority mode the matrix sets every priority, so the bar has none.
+const bulkPriority = ref(true)
 const bulkBusy = ref(false)
 const bulkResult = ref('')
 watch(
   () => selected.value.length > 0,
   async (on) => {
     if (on && !bulkGroups.value.length) {
-      ;[bulkGroups.value, bulkUsers.value] = await Promise.all([api.groups().catch(() => []), api.users().catch(() => [])])
+      let prio
+      ;[bulkGroups.value, bulkUsers.value, prio] = await Promise.all([
+        api.groups().catch(() => []),
+        api.users().catch(() => []),
+        api.priority().catch(() => null),
+      ])
+      bulkPriority.value = prio?.mode !== 'automatic'
     }
   },
 )
@@ -270,7 +278,7 @@ async function create(fields) {
       <option value="">Status: unchanged</option>
       <option v-for="s in SETTABLE_STATUSES" :key="s" :value="s">{{ statusLabel(s) }}</option>
     </select>
-    <select v-model="bulk.priority" aria-label="Priority">
+    <select v-if="bulkPriority" v-model="bulk.priority" aria-label="Priority">
       <option value="">Priority: unchanged</option>
       <option v-for="p in 4" :key="p" :value="String(p)">P{{ p }}</option>
     </select>
