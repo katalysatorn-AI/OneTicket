@@ -32,13 +32,15 @@ input[type=color] { width: 36px; height: 30px; padding: 2px; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); text-decoration: none; }
-.topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px 24px; background: var(--card); border-bottom: 1px solid var(--border); }
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px max(8px, 2vw); background: var(--card); border-bottom: 1px solid var(--border); }
 .brand { font-weight: 700; font-size: 18px; color: var(--fg); display: inline-flex; align-items: center; gap: 8px; }
 .brand-mark { width: 26px; height: 26px; border-radius: 7px; flex: none; object-fit: contain; }
 .brand-mark.initial { display: inline-grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 15px; line-height: 1; }
 .brand-mark.large { width: 48px; height: 48px; border-radius: 12px; font-size: 26px; }
 .who { display: flex; gap: 12px; align-items: center; }
-.container { max-width: 1600px; margin: 0 auto; padding: 16px 12px; box-sizing: border-box; }
+/* The page fills the window; the side padding is a share of its width
+   (2%, at least 8 px on small screens), the same on both sides. */
+.container { width: 100%; margin: 0 auto; padding: 16px max(8px, 2vw); box-sizing: border-box; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 16px; }
 .narrow { max-width: 360px; margin: 60px auto; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
