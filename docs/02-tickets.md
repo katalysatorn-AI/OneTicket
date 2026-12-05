@@ -211,6 +211,18 @@ Saved note texts, kept in *Settings → Canned responses*. Everyone can keep **p
 
 Placeholders are filled in the browser; the API stores plain text.
 
+## Reports
+
+**Reports** in the main menu, for any signed-in staff user. Pick a period (two dates, both included, UTC) or a quick pick (last 7 or 30 days, this or last month, last 12 months):
+
+- **Totals:** tickets opened and resolved, and mean and median time to resolve.
+- **Open tickets by group and priority**, as of now. Each number links to the matching search (`is:open group:"…" priority:N`).
+- **Time to resolve by priority**, for tickets resolved in the period.
+- **Tickets and outages per CI** for tickets opened in the period, the 25 busiest CIs. Outages are tickets marked *down*, as health checks open them.
+- **Export tickets (CSV):** the period's tickets with number, title, status, priority, users affected, degradation, group, assignee, opener, opened, resolved and closed times, and hours to resolve. Fields starting with `= + - @` get a leading `'`, so spreadsheets don't run them as formulas.
+
+Reports are computed on request.
+
 ## Notifications
 
 The **bell** in the top bar shows how many unread notifications you have, and opens the latest 30. You are notified when someone else:
