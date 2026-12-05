@@ -195,6 +195,18 @@ pub async fn rekey(db: &SqlitePool, old: &SecretBox, new: &SecretBox) -> anyhow:
     Ok(())
 }
 
+/// Opens every provider's sealed settings (`oneticket verify`); returns how
+/// many there are.
+pub async fn open_all(db: &SqlitePool, secrets: &SecretBox) -> anyhow::Result<usize> {
+    let rows: Vec<Row> = sqlx::query_as(SELECT_ROW).fetch_all(db).await?;
+    let n = rows.len();
+    for r in rows {
+        let (id, slug) = (r.id, r.slug.clone());
+        r.open(secrets).map_err(|e| anyhow::anyhow!("provider {id} ({slug}) doesn't open: {e}"))?;
+    }
+    Ok(n)
+}
+
 /// What the sign-in page lists.
 #[derive(sqlx::FromRow)]
 pub struct PublicProvider {
