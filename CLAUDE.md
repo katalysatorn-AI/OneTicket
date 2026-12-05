@@ -137,9 +137,21 @@ cd frontend && npm run build                  # production build into dist/
 If `cargo` is not available, a full `docker compose build` is the check that
 the backend and frontend compile. `GET /api/health` returns `ok`.
 
-The container on port **8470** is a test instance for now. It can be
-rebuilt or redeployed from a branch to show changes; check nobody else is
-using it for another branch first.
+The container on port **8470** serves the real database in `./data`
+(`ONETICKET_DATA_DIR`). Treat that data as live:
+
+- **Never run a branch build against `./data`.** Migrations run on start and
+  can't be undone, so a branch that adds one breaks `main` with
+  `migration N was previously applied but is missing in the resolved
+  migrations` until the branch merges. This took OneTicket down once.
+- **Test branches on a throwaway instance:** a copy of the database in a
+  scratch directory, another port and another container name, e.g.
+  `mkdir -p /tmp/ot-e2e && cp data/oneticket.db /tmp/ot-e2e/ && sudo chown -R 10001 /tmp/ot-e2e`,
+  then `docker run --rm -d --name oneticket-e2e -p 8471:8470 --env-file .env -e DB_PATH=/data/oneticket.db -v /tmp/ot-e2e:/data <image>`.
+  Copy `secret.key` too if the test needs stored secrets.
+- Deploy to 8470 only from `main`, after the PR is merged. Back up the
+  database first (`sqlite3 data/oneticket.db ".backup data/backup-<date>.db"`).
+- Never remove or replace the `oneticket` container for a test.
 
 ## Working rules
 
