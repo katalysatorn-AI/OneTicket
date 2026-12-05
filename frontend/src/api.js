@@ -80,6 +80,13 @@ export const api = {
   // description_template, note_template, assignment_group_id, impact, degradation, enabled,
   // position, group_ids, ci_ids, variables: [{ key, label, kind, required, options, help }] }
   portalForms: () => request('GET', '/portal-forms'),
+  // API tokens: yours, or every token for admins (all = true).
+  tokens: (all = false) => request('GET', `/tokens${all ? '?all=true' : ''}`),
+  // { name, expires_in_days, service_account_id? } -> { token (shown once), ...info }
+  createToken: (t) => request('POST', '/tokens', t),
+  revokeToken: (id) => request('DELETE', `/tokens/${id}`),
+  serviceAccounts: () => request('GET', '/service-accounts'),
+  createServiceAccount: (a) => request('POST', '/service-accounts', a),
   portalInfo: () => request('GET', '/portal-forms/info'),
   createPortalForm: (f) => request('POST', '/portal-forms', f),
   updatePortalForm: (id, f) => request('PUT', `/portal-forms/${id}`, f),
