@@ -8,7 +8,7 @@ const router = useRouter()
 const group = ref(null)
 const users = ref([])
 const providers = ref([])
-const form = ref({ name: '', description: '', grants_admin: false, is_assignment: false, auto_assign: 'off' })
+const form = ref({ name: '', description: '', grants_admin: false, grants_tokens: false, is_assignment: false, auto_assign: 'off' })
 const toAdd = ref('')
 const mapping = ref({ provider_id: '', oidc_group: '' })
 const msg = ref('')
@@ -20,6 +20,7 @@ function show(g) {
     name: g.name,
     description: g.description,
     grants_admin: g.grants_admin,
+    grants_tokens: g.grants_tokens,
     is_assignment: g.is_assignment,
     auto_assign: g.auto_assign,
   }
@@ -72,6 +73,11 @@ async function destroy() {
           <input type="checkbox" v-model="form.grants_admin" :disabled="group.is_system" />
           Members are administrators
           <span v-if="group.is_system" class="hint">(always on for the built-in Administrators group)</span>
+        </label>
+        <label class="inline">
+          <input type="checkbox" v-model="form.grants_tokens" :disabled="form.grants_admin" />
+          Members can create API tokens
+          <span class="hint">(personal tokens for scripts; administrators always can)</span>
         </label>
         <label class="inline">
           <input type="checkbox" v-model="form.is_assignment" />

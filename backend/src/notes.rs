@@ -194,10 +194,8 @@ pub async fn create(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    {
-        use crate::notifications::{notify, snippet, Kind, Who};
-        notify(&state, Who::Followers, tid, Kind::Note, &me, snippet(body));
-    }
+    let mentions = crate::watchers::mentioned_users(&state.db, body).await?;
+    crate::watchers::notify_note(&state, tid, &me, body, mentions);
 
     if let Some(r) = send {
         let state = state.clone();

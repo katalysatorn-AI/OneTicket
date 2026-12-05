@@ -380,6 +380,31 @@ table.tickets th { background: var(--tint); }
 .row.wrap { flex-wrap: wrap; }
 .chip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; }
 .badge.maintenance { background: color-mix(in srgb, #d4a017 30%, transparent); color: inherit; }
+.tokens th, .tokens td { padding: 8px 12px; }
+.token-value { word-break: break-all; padding: 6px 10px; background: var(--tint); border-radius: 6px; }
+
+.attachments { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.attachments li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.file-button { cursor: pointer; }
+.watch-row { align-items: center; gap: 10px; }
+button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--border); }
+button.secondary[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+button.small { padding: 4px 10px; font-size: 13px; }
+
+/* @mention dropdown in the note editor (CodeMirror autocomplete). */
+.md-editor .cm-tooltip.cm-tooltip-autocomplete { background: var(--card); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.md-editor .cm-tooltip-autocomplete > ul > li { padding: 4px 10px; }
+.md-editor .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--accent); color: #fff; }
+.md-editor .cm-completionDetail { margin-left: 8px; font-style: normal; opacity: 0.75; }
+
+.canned-preview { max-width: 40em; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.canned-select { width: auto; }
+
+.report-period { flex-wrap: wrap; align-items: center; gap: 10px; }
+.report-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 12px 0; }
+.tile-value { font-size: 1.8em; font-weight: 600; }
+.report-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.report-table { margin-bottom: 18px; }
 
 .bulk-bar { flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 2; }
 .bulk-bar select { width: auto; }

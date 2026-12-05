@@ -903,7 +903,7 @@ async fn resolve_user(db: &SqlitePool, p: &Provider, info: &ClaimInfo) -> Result
             let matches: Vec<(i64, bool, bool, bool)> = sqlx::query_as(
                 "SELECT id, is_active, email_self_set,
                         EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = users.id AND i.provider_id = ?)
-                 FROM users WHERE email = ? COLLATE NOCASE",
+                 FROM users WHERE email = ? COLLATE NOCASE AND NOT is_service",
             )
             .bind(p.id)
             .bind(email)
