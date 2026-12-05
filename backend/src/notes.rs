@@ -179,13 +179,7 @@ async fn deliver(state: AppState, note_id: i64, ticket_id: i64, r: Recipient, bo
         let s = load_settings(&state.db).await.map_err(|e| anyhow::anyhow!("{e}"))?;
         let greeting = s.greeting.replace("{name}", &r.name);
         let (html_body, tokens) = markdown_html(&body);
-        let mut inline = Vec::new();
-        for token in tokens {
-            // An image that no longer exists just shows as missing.
-            if let Some(img) = images::load(&state.db, &token).await.map_err(|e| anyhow::anyhow!("{e}"))? {
-                inline.push(smtp::InlineImage { content_id: token, content_type: img.content_type, data: img.data });
-            }
-        }
+        let inline = inline_images(&state.db, tokens).await?;
         let email = smtp::Email {
             to: r.mailbox,
             subject: r.subject,
@@ -233,6 +227,18 @@ pub async fn fail_interrupted_sends(db: &sqlx::SqlitePool) -> anyhow::Result<()>
     Ok(())
 }
 
+/// The pasted images `markdown_html` found, loaded to send inline. An image
+/// that no longer exists just shows as missing.
+pub(crate) async fn inline_images(db: &sqlx::SqlitePool, tokens: Vec<String>) -> anyhow::Result<Vec<smtp::InlineImage>> {
+    let mut inline = Vec::new();
+    for token in tokens {
+        if let Some(img) = images::load(db, &token).await.map_err(|e| anyhow::anyhow!("{e}"))? {
+            inline.push(smtp::InlineImage { content_id: token, content_type: img.content_type, data: img.data });
+        }
+    }
+    Ok(inline)
+}
+
 fn plain_email(greeting: &str, body: &str, signature: &str, ticket_id: i64) -> String {
     format!("{greeting}\n\n{body}\n\n{signature}\n\n--\nReference: {}\n", format_id(ticket_id))
 }
@@ -270,7 +276,7 @@ fn paragraphs(text: &str) -> String {
 /// come from the email's inline parts. Raw HTML in the markdown is shown as
 /// text, single line breaks are kept (as in the app), and the result is
 /// cleaned with ammonia as a second line of defence.
-fn markdown_html(markdown: &str) -> (String, Vec<String>) {
+pub(crate) fn markdown_html(markdown: &str) -> (String, Vec<String>) {
     use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
 
     let mut tokens = Vec::new();
