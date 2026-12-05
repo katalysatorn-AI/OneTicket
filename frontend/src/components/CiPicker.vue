@@ -4,11 +4,13 @@ import { api } from '../api'
 
 // Picks one CI. v-model is a CI object ({ id, name, kind, status }) or null.
 // Typing searches CIs by name, or by ID ("CI00001"). `exclude` hides one CI
-// (e.g. the CI being edited, which can't be its own parent).
+// (e.g. the CI being edited, which can't be its own parent). Retired CIs
+// are left out with `hide-retired`: they can't get new tickets or children.
 const model = defineModel({ default: null })
 const props = defineProps({
   exclude: { type: String, default: '' },
   placeholder: { type: String, default: 'Search CIs by name or ID…' },
+  hideRetired: { type: Boolean, default: false },
 })
 
 const query = ref('')
@@ -27,7 +29,9 @@ watch(query, (q) => {
   timer = setTimeout(async () => {
     const found = await api.cis({ q }).catch(() => [])
     if (q !== query.value) return // a newer search is on its way
-    results.value = found.filter((c) => c.id !== props.exclude).slice(0, 8)
+    results.value = found
+      .filter((c) => c.id !== props.exclude && !(props.hideRetired && c.status === 'retired'))
+      .slice(0, 8)
     searched.value = q
   }, 200)
 })

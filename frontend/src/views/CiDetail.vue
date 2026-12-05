@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from '../api'
+import { api, statusLabel } from '../api'
 import { session } from '../session'
 import { renderMarkdown } from '../markdown'
 import CiPicker from '../components/CiPicker.vue'
@@ -172,7 +172,7 @@ async function remove() {
       </label>
       <div class="field"><span>Contact</span><ContactPicker v-model="form.contact" /></div>
     </div>
-    <div class="field"><span>Parent CI</span><CiPicker v-model="form.parent" :exclude="isNew ? '' : props.id" /></div>
+    <div class="field"><span>Parent CI</span><CiPicker v-model="form.parent" :exclude="isNew ? '' : props.id" hide-retired /></div>
     <div class="field"><span>Description</span><MarkdownEditor v-model="form.description" :rows="4" /></div>
     <div class="field">
       <span>Details <span class="hint">e.g. IP address, serial number, location</span></span>
@@ -227,6 +227,19 @@ async function remove() {
         </li>
       </ul>
       <p v-else class="muted">No child CIs.</p>
+    </div>
+
+    <div class="card stack">
+      <h2>Tickets</h2>
+      <ul v-if="ci.tickets.length" class="children">
+        <li v-for="t in ci.tickets" :key="t.id">
+          <RouterLink :to="`/tickets/${t.id}`" class="mono">{{ t.id }}</RouterLink>
+          <span>{{ t.title }}</span>
+          <span class="badge" :class="t.status">{{ statusLabel(t.status) }}</span>
+        </li>
+      </ul>
+      <p v-else class="muted">No tickets are about this CI.</p>
+      <p v-if="ci.status !== 'retired'" class="muted small">A CI can't be retired while open tickets are about it.</p>
     </div>
 
     <div class="card stack">
