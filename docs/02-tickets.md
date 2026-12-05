@@ -4,6 +4,15 @@ OneTicket has deliberately **only one ticket type**, to keep things simple for b
 
 Every ticket has a **short description**, a **long description**, any number of **contacts**, any number of **[CIs](10-cis.md)** (what the ticket is about), an optional **assignment group** and **assignee**, and a **status** (`open`, `in_progress`, `blocked`, `resolved`, `closed`). In the API these are `title`, `description`, `contacts` (`contact_ids` when saving), `assignment_group_id`, `assignee_id` and `status`. Nobody sets `closed` by hand; see [Resolved and closed](#resolved-and-closed). IDs look like `TICK00001`: at least five digits, always with at least one leading zero, so `TICK09999` is followed by `TICK010000`.
 
+## The ticket list
+
+The list loads one page at a time from the server, so it stays fast with tens of thousands of tickets.
+
+- **Pager** under the table: `1–50 of 10,041`, first / previous / next / last page, and 25, 50, 100 or 200 per page.
+- **Sorting:** click the ID, Short description, Priority or Status column header. Click it again to turn the order round.
+- **Filters:** status, priority, *Top-level only*, and a filter box that takes [search syntax](04-search.md), for example `group:"Service Desk" assigned:me Berlin`. It applies once you stop typing. Problems with the filter (an unknown group, say) show above the table.
+- Your filters, sort and page size are saved and come back next time. A new filter or sort starts at page 1.
+
 ## Live updates
 
 The ticket list and the ticket page update by themselves. New tickets and changes appear without a page refresh, whether another user made them or a webhook or health check did.

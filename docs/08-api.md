@@ -41,7 +41,7 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status) and `
 | PUT / DELETE | `/api/ci-kinds/{id}` | Rename `{name}` / delete (admin; 409 while in use) |
 | GET / POST | `/api/contacts?q=` | List contacts (`q` searches name and email) / create `{name, email?}` |
 | GET / PUT / DELETE | `/api/contacts/{id}` | Contact / update `{name, email?}` / delete (admin) |
-| GET | `/api/tickets?status=&parent=` | `parent=none` for top-level, or a ticket ID for its children |
+| GET | `/api/tickets` | One page of tickets: `{tickets, total, limit, offset, sort, warnings}`. See [Paging](#paging). Filters: `status` and `priority` (comma lists, e.g. `status=open,blocked&priority=1,2`), `parent` (`none` for top-level, or a ticket ID for its children), `q` ([search syntax](04-search.md), e.g. `group:"Service Desk" assigned:me Berlin`; problems with it come back in `warnings`) |
 | POST | `/api/tickets` | `{title, impact?, degradation?, priority?, description?, parent_id?, assignment_group_id?, assignee_id?, contact_ids?, ci_ids?}`. `ci_ids` are CI IDs (`"CI00003"`); retired CIs give 400. Responses include `contacts: [{id, name, email}]` and `cis: [{id, name, status}]` (in order), `assignment_group_id` and `assignment_group` (name). The group must be an assignment group and the assignee an active user who is a member of it; otherwise 400. Leaving `assignment_group_id` out (with no `assignee_id`) gives the ticket the default assignment group, if one is set; `null` means no group. Repeated contact ids are dropped; unknown ones give 400 |
 | GET | `/api/tickets/TICK00001` | Ticket plus `ancestors` and `children` |
 | PATCH | `/api/tickets/TICK00001` | Any of `impact` (`one`, `team`, `site`, `everyone`), `degradation` (`minor`, `degraded`, `partial`, `down`), `priority` (1–4; send it only to change it: a new impact or degradation otherwise resets it from the matrix; refused in automatic mode unless it equals the matrix's), `title`, `description`, `status` (not `closed`), `assignment_group_id` (null removes; a new group unassigns an assignee who isn't a member, unless `assignee_id` is in the same request), `assignee_id` (null unassigns), `contact_ids` (replaces the list; `[]` removes all), `ci_ids` (replaces the list; a retired CI already on the ticket may stay, others give 400), `resolve_children`, `resolve_when_children_done` |
@@ -65,8 +65,8 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status) and `
 | PATCH | `/api/webhook-checks/{id}/services/{service_id}` | Link the service to a CI `{ci_id: "CI00003"}`, never link `{ci_id: null}`, or match by name again `{match_by_name: true}` (admin). Services carry `ci`, `ci_name` and `ci_source` (`name`, `manual` or null) |
 | GET / POST | `/api/queues` | Queues you own or that are shared with you / create one: `{name, query, user_ids?, group_ids?}`. Each queue has `id`, `name`, `query`, `owner_id`, `owner`, `can_edit`, `shared_users` and `shared_groups` (`[{id, name}]`), `count` (tickets matching now) and `warnings` (e.g. a name that matches nobody) |
 | GET / PATCH / DELETE | `/api/queues/{id}` | One queue / change `name`, `query`, `user_ids`, `group_ids` (each list replaces the shares) / delete. Owner or admin only, otherwise 403; a queue you can't see gives 404 |
-| GET | `/api/queues/{id}/tickets` | `{tickets, warnings}`: the queue's tickets for you, most recently updated first |
-| GET | `/api/queues/preview?q=` | `{tickets, warnings}` for a query, without saving it |
+| GET | `/api/queues/{id}/tickets` | One page of the queue's tickets for you, same shape as `GET /api/tickets`. Default sort `-updated` (most recently updated first). See [Paging](#paging) |
+| GET | `/api/queues/preview?q=` | One page of the tickets a query matches, without saving it; `total` is how many |
 | GET / POST | `/api/presence/TICK00001` | Who else is on the ticket: `[{user_id, name, activity, field}]`, one entry per person, never yourself / report this tab: `{tab, activity: "viewing" \| "writing" \| "gone", field?: "description" \| "note"}` (`tab` is any id unique to the page). Pages report every 15 s; a tab that stops is dropped after 40 s. Returns 204 |
 | GET | `/api/notifications?unread=&limit=` | Your notifications, newest first (default 30, at most 200; `unread=true` for unread only): `{unread, notifications: [{id, ticket, ticket_title, kind, actor, detail, created_at, read}]}`. `kind` is `assigned`, `assigned_group` (`detail`: the group), `note` (`detail`: its first line) or `status` (`detail`: the new status) |
 | POST | `/api/notifications/read` | Mark your notifications read: `{ids: [...]}`, `{ticket: "TICK00001"}` or `{all: true}`. Returns `{unread}` |
@@ -77,3 +77,17 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status) and `
 | POST | `/api/monitors/{id}/check` | Check now and return the result (admin) |
 
 OIDC sign-in uses `/api/auth/oidc/<slug>/login` and `/api/auth/oidc/<slug>/callback`; see [Authentication and SSO](05-authentication.md#how-an-oidc-sign-in-works).
+
+## Paging
+
+Lists of tickets (`GET /api/tickets`, `GET /api/queues/{id}/tickets`, `GET /api/queues/preview`) return one page at a time:
+
+| Parameter | Default | |
+|---|---|---|
+| `limit` | `50` | Tickets per page, 1 to 500 |
+| `offset` | `0` | How many tickets to skip |
+| `sort` | `-id` (queues: `-updated`) | `id`, `updated`, `priority`, `status` (open → closed) or `title`. A leading `-` sorts descending. Ties go by ticket ID |
+
+The response is `{tickets, total, limit, offset, sort, warnings}`. `total` counts the matching tickets on all pages. An offset past the end gives an empty `tickets` with the right `total`. Invalid values are refused with `400`.
+
+Before 0.20.0, `GET /api/tickets` returned a plain array of every ticket, and the queue endpoints returned `{tickets, warnings}` with all of them.
