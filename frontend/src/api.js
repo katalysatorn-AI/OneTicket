@@ -188,6 +188,14 @@ export const api = {
   updateMailIn: (s) => request('PUT', '/mail-in', s),
   // Check the mailbox now: { handled, error }.
   checkMailIn: () => request('POST', '/mail-in/check'),
+  // Outgoing webhooks (admin): [{ id, name, enabled, format, url_hint, has_secret, events, group_id, max_priority,
+  // last_sent_at, last_status, last_error }]. url and secret are write-only.
+  outgoingWebhooks: () => request('GET', '/outgoing-webhooks'),
+  createOutgoingWebhook: (h) => request('POST', '/outgoing-webhooks', h),
+  updateOutgoingWebhook: (id, h) => request('PUT', `/outgoing-webhooks/${id}`, h),
+  deleteOutgoingWebhook: (id) => request('DELETE', `/outgoing-webhooks/${id}`),
+  // Sends a made-up event once: { ok, status, error }.
+  testOutgoingWebhook: (id) => request('POST', `/outgoing-webhooks/${id}/test`),
   contacts: (q = '') => request('GET', `/contacts${q ? `?${new URLSearchParams({ q })}` : ''}`),
   contact: (id) => request('GET', `/contacts/${id}`),
   createContact: (c) => request('POST', '/contacts', c),
