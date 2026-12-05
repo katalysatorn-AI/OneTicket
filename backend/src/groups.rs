@@ -102,8 +102,33 @@ async fn list(State(state): State<AppState>, _u: CurrentUser) -> AppResult<Json<
     Ok(Json(sqlx::query_as(&format!("{SELECT} ORDER BY g.is_system DESC, g.name")).fetch_all(&state.db).await?))
 }
 
-async fn get_one(State(state): State<AppState>, _u: CurrentUser, Path(id): Path<i64>) -> AppResult<Json<GroupDetail>> {
-    Ok(Json(detail(&state.db, id).await?))
+/// GET /api/groups/{id}: admins also get members' sign-in details and the
+/// group's OIDC mappings.
+async fn get_one(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<i64>,
+) -> AppResult<Json<serde_json::Value>> {
+    let d = detail(&state.db, id).await?;
+    let v = if me.is_admin {
+        serde_json::to_value(d)
+    } else {
+        #[derive(Serialize)]
+        struct PublicMember {
+            #[serde(flatten)]
+            user: crate::users::PublicUser,
+            source: String,
+        }
+        #[derive(Serialize)]
+        struct Public {
+            #[serde(flatten)]
+            group: Group,
+            members: Vec<PublicMember>,
+        }
+        let members = d.members.into_iter().map(|m| PublicMember { user: m.user.into(), source: m.source }).collect();
+        serde_json::to_value(Public { group: d.group, members })
+    };
+    Ok(Json(v.map_err(anyhow::Error::from)?))
 }
 
 #[derive(Deserialize)]
