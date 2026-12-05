@@ -155,6 +155,21 @@ Add notes at the top of a ticket's History card.
   - Without it, it is **one email with every contact in To**, so they can see who else got it; `{name}` becomes e.g. "Ann and Bob".
   Contacts without a usable email address are left out, and the note names them. The note is always saved; the email is sent in the background and the note shows whether it was *Emailed*, *Email failed* (with the mail server's error) or *Not emailed* (no contacts, none with an email address, or SMTP turned off). The hint next to *Public note* says who the email will go to before you post.
 
+## Email in
+
+With *Settings › Email in*, OneTicket reads a mailbox over IMAP (TLS, or none on a trusted network), every 1–60 minutes. Only unread emails are read; each is marked read once handled, and recorded by Message-ID so it is never handled twice (at most 50 per check).
+
+- **A new email opens a ticket:** the subject is its title, the text its description, the sender its contact, and its files the ticket's files. It goes to the group chosen there, or the default group.
+- **A reply with a ticket number in the subject** (`TICK00001`, as OneTicket's own emails have) adds a note to that ticket, with its files:
+  - from a contact on the ticket: a public note from the contact ("Name (contact)"), not emailed; followers are notified;
+  - from anyone else: an internal note saying who sent it;
+  - to a closed ticket: a new ticket that starts "Follow-up to TICK…".
+- Quoted text ("On … wrote:", "-----Original Message-----", Outlook's From/Sent block, `>` lines) is left out of replies.
+- **Senders who aren't contacts** become contacts, unless that's turned off; then their emails are ignored.
+- **Ignored:** auto-replies (`Auto-Submitted`, `X-Autoreply`), bulk and list mail (`Precedence`, `List-Id`), bounces, and email from OneTicket's own SMTP from address. Files over the attachment limit are skipped and named.
+
+The settings page lists the last 20 emails read and what came of each. STARTTLS and mail servers with a private CA aren't supported.
+
 ## Markdown and images
 
 Notes and the long description are written in **markdown** (bold, italics, lists, links, code, tables; single line breaks are kept) in a single box that formats as you type, Obsidian-style: the markup (`**`, `#`, a link's URL) shows only on the line you're editing.

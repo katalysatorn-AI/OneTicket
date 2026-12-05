@@ -23,6 +23,7 @@ Everything is under `/settings` in the UI. *My profile* and *Preferences* come f
 | **Tickets** | admins | *Close resolved tickets after* N days (default 7, 1–365), see [resolved and closed](02-tickets.md#resolved-and-closed); and the *Default assignment group* new tickets get when none is chosen, see [assignment groups](02-tickets.md#assignment-groups); and the [priority](02-tickets.md#priority) mode (suggested or automatic) and matrix |
 | **OIDC providers** | admins | Add and configure single sign-on providers; see [Authentication and SSO](05-authentication.md) |
 | **Email (SMTP)** | admins | The outgoing mail server (host, port, STARTTLS / TLS / none, login, from address) and a *Send test email* button. Public notes and assignment emails are sent through it |
+| **Email in** | admins | The IMAP mailbox OneTicket reads (host, port, TLS or none, login, folder, how often), the group new tickets go to, and whether unknown senders become contacts. *Check now* and the latest emails read; see [Email in](02-tickets.md#email-in) |
 | **Public note email** | admins | The greeting (`{name}` is the contacts' names, e.g. "Ann and Bob") and signature around public notes |
 | **Health checks** | admins | URL monitors and webhooks; see [Health checks and webhooks](07-health-checks.md) |
 
