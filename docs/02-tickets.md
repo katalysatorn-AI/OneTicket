@@ -63,9 +63,24 @@ On a ticket's *Child tickets* tab, two tickboxes set how it resolves with its ch
 
 Both are off by default. Turning one on applies it straight away, and tickets that are already resolved or closed are left alone.
 
+## History and notes
+
+The **History** card on a ticket shows its notes and every change to it, **newest first**, with the box for adding a note at the top. *Show changes* (on by default, remembered per browser) can hide everything but the notes.
+
+Each change shows who made it, when, and the old and new value. Recorded:
+
+- opening the ticket, its short description and description (*Show change* shows the text before and after), status, assignment group, assignee, parent, and both resolve rules,
+- contacts and CIs added, removed or moved in the list,
+- child tickets added or removed (on the parent),
+- whether a public note's email was sent or failed.
+
+Who: the user who made the change. Changes OneTicket makes itself say how: e.g. *Webhook "Pangolin"*, *URL check "Plex"*, *Auto-close*. Changes made by the [resolve rules](#resolve-rules) show the user whose change set them off, *via Resolve rules*. Changes with no one behind them (e.g. a deleted user taken off tickets) show as *OneTicket*.
+
+History is recorded from 0.14.0 on. For older tickets it starts with when they were opened, their notes, children and note emails; earlier field changes weren't recorded.
+
 ## Notes
 
-Add notes at the bottom of a ticket.
+Add notes at the top of a ticket's History card.
 
 - **Internal notes** stay inside OneTicket.
 - A **public note** is also emailed to the ticket's [contacts](03-contacts.md), as plain text and HTML, between the greeting and signature set in *Settings › Public note email*. It is **one email with every contact in To**, so they can see who else got it; `{name}` in the greeting becomes e.g. "Ann and Bob". Contacts without a usable email address are left out, and the note names them. The note is always saved; the email is sent in the background and the note shows whether it was *Emailed*, *Email failed* (with the mail server's error) or *Not emailed* (no contacts, none with an email address, or SMTP turned off). The hint next to *Public note* says who the email will go to before you post.
