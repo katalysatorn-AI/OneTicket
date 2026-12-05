@@ -1,0 +1,44 @@
+# Authentication and SSO
+
+Auth is pluggable (`backend/src/auth/`). Every sign-in method ends by calling `session::start(user_id)`, which sets an HttpOnly session cookie, so the rest of the app only ever sees a logged-in user.
+
+- **Local** (`local.rs`): username + password, hashed with **argon2id** and a random per-user salt. Users created through SSO have no password unless an admin sets one.
+- **OIDC** (`oidc.rs`): any OpenID Connect provider (PocketID, Authentik, Keycloak, Entra ID…), configured under **Settings → OIDC providers**.
+
+## Setting up PocketID (or any OIDC provider)
+
+1. Set `PUBLIC_URL` in `.env` to the address users reach OneTicket on, e.g. `https://tickets.example.com`, and restart.
+2. In OneTicket, open **Settings → OIDC providers → Add provider**. Enter a name and the issuer URL (PocketID: its base URL, e.g. `https://id.example.com`), and save. Copy the **callback URL** it shows.
+3. In PocketID, create an OIDC client with that callback URL. Copy its client ID and secret back into OneTicket and save. **Test connection** checks the issuer.
+4. Optional: in **Settings → Groups**, open a group and add an OIDC mapping, e.g. PocketID group `oneticket-admins` → Administrators.
+
+Defaults: scopes `openid email profile groups`, groups claim `groups`. For Keycloak-style roles use a dotted path such as `realm_access.roles`.
+
+## How an OIDC sign-in works
+
+1. The login button goes to `/api/auth/oidc/<slug>/login`. OneTicket reads the provider's `/.well-known/openid-configuration`, stores a single-use `state`, a `nonce` and a PKCE verifier, and redirects to the provider.
+2. The provider sends the browser back to `/api/auth/oidc/<slug>/callback` with a code. OneTicket checks the `state` (single use, 10 minutes), then swaps the code for tokens server to server, using the client secret and PKCE verifier.
+3. It verifies the ID token: signature against the provider's published keys (JWKS), issuer, audience (your client ID), expiry and nonce. Missing claims such as groups are filled from the userinfo endpoint.
+4. It finds the OneTicket user, in this order:
+   - a user already linked to this provider + subject (`sub`);
+   - **adoption**: if allowed for the provider (on by default), the existing user whose email matches, *only if the provider says `email_verified` is true*, and only if that email was set by an administrator or a provider (see below). A user already linked to the same provider under a different `sub` is not adopted. The identity is then linked, so later sign-ins use `sub`, not email;
+   - **auto-create**: if allowed, a new SSO-only user, named from `preferred_username` (or the email) with a number added if taken. The email is kept only if the provider verified it.
+5. The provider's profile data is synced: the user's name (if the provider sends one) and email (if verified and not used by another user) are copied over on every sign-in, and those fields become **managed by the provider**.
+6. Group mappings for that provider are applied: the user is added to mapped groups they have at the provider and removed from ones they've lost. Memberships added by hand are never removed, and a sync never removes the last administrator.
+7. A normal session starts and the user lands where they were going.
+
+## Email adoption trade-off
+
+Anyone who controls an email address at the provider gets the OneTicket account with that email. That's why adoption requires `email_verified`, and why it can be turned off per provider. With adoption off, an SSO sign-in whose email already belongs to an account is refused rather than creating a duplicate. Keep it on only for providers you control, such as your own PocketID.
+
+The email on the OneTicket side must be trustworthy too. Otherwise a user could set their email to a colleague's address and capture that colleague's first SSO sign-in, together with the groups (possibly admin) mapped from the colleague's provider groups. So:
+
+- **Emails are unique** per user (case-insensitive).
+- **Only administrators change user emails**, unless the *Let users change their own email* setting (Settings → Users) is on.
+- An email a user sets themselves is marked **self-set** and is **never used for adoption**. The sign-in is refused with a message to ask an administrator. An admin can **Confirm email** on the user's page (or change the email) to make it trusted.
+
+## Fields managed by the provider
+
+Once a user signs in with SSO, the provider manages their **name** and **email** (each only if the provider supplies it; the email only if verified). Managed fields are refreshed on every sign-in and are read-only in OneTicket for everyone, administrators included; the profile pages show *Managed by &lt;provider&gt;*. If the provider sends a verified email that another user already has, the email isn't synced (and stays editable by admins) and a warning is logged. Unlinking the managing provider's identity makes the fields editable again.
+
+> **For developers:** never loosen the `email_verified` requirement, and never adopt by an email the user set themselves (`users.email_self_set`).
