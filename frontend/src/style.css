@@ -53,6 +53,7 @@ table.tickets { width: 100%; border-collapse: collapse; background: var(--card);
 .side { display: flex; flex-direction: column; gap: 4px; }
 .side a { padding: 8px 12px; border-radius: 6px; color: var(--fg); }
 .side a.router-link-active { background: var(--card); border: 1px solid var(--border); color: var(--accent); }
+.side-section { margin: 10px 12px 2px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .pane h2 { margin-top: 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .ok { color: #17803d; }
@@ -63,6 +64,7 @@ tr.inactive td { opacity: .55; }
 @media (max-width: 640px) {
   .settings, .grid2 { grid-template-columns: 1fr; }
   .side { flex-direction: row; flex-wrap: wrap; }
+  .side-section { flex-basis: 100%; margin: 6px 0 0; padding: 8px 12px 0; }
 }
 a.button { display: block; text-align: center; margin-top: 12px; }
 .button.sso { background: var(--fg); color: var(--bg); }

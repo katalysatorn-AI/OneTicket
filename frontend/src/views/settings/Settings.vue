@@ -9,6 +9,8 @@ import { session } from '../../session'
       <RouterLink to="/settings/profile">My profile</RouterLink>
       <RouterLink to="/settings/preferences">Preferences</RouterLink>
       <template v-if="session.user?.is_admin">
+        <!-- Admin-only pages, set apart from your own settings. -->
+        <div class="side-section" role="separator">Administration</div>
         <RouterLink to="/settings/users">Users</RouterLink>
         <RouterLink to="/settings/groups">Groups</RouterLink>
         <RouterLink to="/settings/oidc">OIDC providers</RouterLink>
