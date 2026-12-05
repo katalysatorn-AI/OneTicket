@@ -189,6 +189,17 @@ Nothing is sent to someone when:
 
 The email is sent in the background and never holds up or fails saving the ticket.
 
+## Attachments
+
+Attach any file (logs, PDFs, …) to a ticket in its **Attachments** card (*Add files*, several at once), or to a note with **📎 Attach files** in the note form; a note's files are shown under it.
+
+- Files are always **downloaded**, never shown inline (`Content-Disposition: attachment`, `nosniff`, a sandboxing CSP), so an uploaded HTML or SVG file can't run in OneTicket.
+- File names are cleaned: no path, no control characters, at most 200 characters.
+- Admins set the **size limit** in *Settings → Tickets* (1–100 MB, default 25), checked in the browser and on the server.
+- Files are stored in the database, so they are encrypted and backed up with it.
+- The uploader or an admin can remove a file, except on a closed ticket. Adding and removing files show in the history as *Attachment* changes.
+- Public note emails don't carry a note's files, and the service portal doesn't show them.
+
 ## Notifications
 
 The **bell** in the top bar shows how many unread notifications you have, and opens the latest 30. You are notified when someone else:
