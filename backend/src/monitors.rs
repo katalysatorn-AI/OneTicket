@@ -57,17 +57,25 @@ pub struct Monitor {
     pub ticket: Option<String>,
     #[serde(skip)]
     pub ticket_id: Option<i64>,
+    /// The CI this check watches, e.g. "CI00003": its tickets get it.
+    #[sqlx(skip)]
+    pub ci: Option<String>,
+    #[serde(skip)]
+    pub ci_id: Option<i64>,
+    pub ci_name: Option<String>,
     pub created_at: String,
 }
 
 const SELECT: &str = "
     SELECT id, name, url, enabled, interval_secs, timeout_secs, expected_status, failure_threshold,
            state, consecutive_failures, last_checked_at, last_status_code, last_response_ms,
-           last_error, state_changed_at, ticket_id, created_at
+           last_error, state_changed_at, ticket_id, ci_id,
+           (SELECT name FROM cis WHERE cis.id = monitors.ci_id) AS ci_name, created_at
     FROM monitors";
 
 fn with_ticket(mut m: Monitor) -> Monitor {
     m.ticket = m.ticket_id.map(format_id);
+    m.ci = m.ci_id.map(crate::cis::format_id);
     m
 }
 
@@ -293,14 +301,27 @@ async fn outage_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, o: &Outcome
         tickets::Outage::Reopened(tid) => {
             (tid, format!("{} is down again: {error}. Reopened by the health check.", m.url))
         }
-        tickets::Outage::New => return new_ticket(tx, m, error, failures).await,
+        tickets::Outage::New => {
+            let tid = new_ticket(tx, m, error, failures).await?;
+            link_ci(tx, m, tid).await?;
+            return Ok(tid);
+        }
     };
+    link_ci(tx, m, tid).await?;
     sqlx::query("INSERT INTO ticket_notes (ticket_id, author_label, body) VALUES (?, 'Health check', ?)")
         .bind(tid)
         .bind(text)
         .execute(&mut *tx)
         .await?;
     Ok(tid)
+}
+
+/// Adds the monitor's CI to its outage ticket (unless the CI is retired).
+async fn link_ci(tx: &mut sqlx::SqliteConnection, m: &Monitor, ticket_id: i64) -> AppResult<()> {
+    if let Some(ci) = m.ci_id {
+        crate::cis::link_to_ticket(tx, ticket_id, ci).await?;
+    }
+    Ok(())
 }
 
 async fn new_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, error: &str, failures: i64) -> AppResult<i64> {
@@ -318,12 +339,12 @@ async fn new_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, error: &str, f
          VALUES (?, ?, ?, {})",
         crate::tickets::DEFAULT_GROUP_SQL
     ))
-        .bind(title)
-        .bind(description)
-        .bind(created_by)
-        .execute(&mut *tx)
-        .await?
-        .last_insert_rowid();
+    .bind(title)
+    .bind(description)
+    .bind(created_by)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
     Ok(id)
 }
 
@@ -464,6 +485,9 @@ pub struct UpdateMonitor {
     #[serde(default, deserialize_with = "double_option")]
     pub expected_status: Option<Option<i64>>,
     pub failure_threshold: Option<i64>,
+    /// The CI this check watches ("CI00003"); null for none.
+    #[serde(default, deserialize_with = "double_option")]
+    pub ci_id: Option<Option<String>>,
 }
 
 fn double_option<'de, D, T>(de: D) -> Result<Option<Option<T>>, D::Error>
@@ -497,13 +521,31 @@ async fn update(
         req.failure_threshold.unwrap_or(cur.failure_threshold),
     )?;
     let enabled = req.enabled.unwrap_or(cur.enabled);
+    let ci_id = match &req.ci_id {
+        None => cur.ci_id,
+        Some(None) => None,
+        Some(Some(raw)) if raw.trim().is_empty() => None,
+        Some(Some(raw)) => {
+            let ci = crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a CI ID")))?;
+            let status: Option<String> =
+                sqlx::query_scalar("SELECT status FROM cis WHERE id = ?").bind(ci).fetch_optional(&state.db).await?;
+            match status.as_deref() {
+                None => return Err(AppError::BadRequest(format!("{raw} does not exist"))),
+                // A retired CI it already had may stay.
+                Some("retired") if cur.ci_id != Some(ci) => {
+                    return Err(AppError::BadRequest(format!("{raw} is retired")))
+                }
+                _ => Some(ci),
+            }
+        }
+    };
 
     // A new URL starts counting failures afresh and is checked straight away.
     // Its state and any open ticket stay, so recovery still resolves it.
     let url_changed = url != cur.url;
     sqlx::query(
         "UPDATE monitors SET name = ?, url = ?, enabled = ?, interval_secs = ?, timeout_secs = ?,
-                expected_status = ?, failure_threshold = ?,
+                expected_status = ?, failure_threshold = ?, ci_id = ?,
                 consecutive_failures = CASE WHEN ? THEN 0 ELSE consecutive_failures END,
                 last_checked_at = CASE WHEN ? THEN NULL ELSE last_checked_at END,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -516,6 +558,7 @@ async fn update(
     .bind(c.timeout)
     .bind(c.expected)
     .bind(c.threshold)
+    .bind(ci_id)
     .bind(url_changed)
     .bind(url_changed)
     .bind(id)

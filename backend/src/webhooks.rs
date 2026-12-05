@@ -15,6 +15,13 @@
 //! - **Anything else** as plain JSON, `{"service": "Plex", "status": "down",
 //!   "message": "..."}`, or as query parameters on a GET or POST:
 //!   `?service=Plex&status=down`.
+//!
+//! Each service can be linked to a CI, so its tickets come with that CI.
+//! Pangolin names what it reports on ("resource" Plex), so a service is
+//! linked automatically to the one CI with the same name, if there is
+//! exactly one and it isn't retired. An admin can link it to another CI or
+//! to none on the webhook's page; that always wins. Services Pangolin only
+//! knows by number (a health check with no name) need linking by hand.
 
 use axum::{
     body::Bytes,
@@ -217,6 +224,8 @@ struct ServiceRow {
     state: String,
     last_status: Option<String>,
     ticket_id: Option<i64>,
+    ci_id: Option<i64>,
+    ci_source: Option<String>,
 }
 
 async fn ticket_open(tx: &mut sqlx::SqliteConnection, id: Option<i64>) -> AppResult<Option<i64>> {
@@ -250,7 +259,8 @@ async fn apply(
         return Ok((None, format!("ignored: '{}' is neither down nor up", ev.status), None));
     };
     let existing: Option<ServiceRow> = sqlx::query_as(
-        "SELECT state, last_status, ticket_id FROM webhook_services WHERE webhook_id = ? AND service_key = ?",
+        "SELECT state, last_status, ticket_id, ci_id, ci_source FROM webhook_services
+         WHERE webhook_id = ? AND service_key = ?",
     )
     .bind(hook.id)
     .bind(&ev.key)
@@ -261,6 +271,19 @@ async fn apply(
         None => (None, None, None),
     };
     let detail = ev.detail.as_deref().map(|d| format!("\n\n{d}")).unwrap_or_default();
+
+    // The CI: as linked before, or matched by name while it has none (and
+    // an admin hasn't said "none").
+    let (mut ci_id, mut ci_source) = match &existing {
+        Some(s) => (s.ci_id, s.ci_source.clone()),
+        None => (None, None),
+    };
+    if ci_id.is_none() && ci_source.as_deref() != Some("manual") {
+        if let Some(found) = crate::cis::match_by_name(tx, &ev.name).await? {
+            ci_id = Some(found);
+            ci_source = Some("name".into());
+        }
+    }
 
     // Down: keep a ticket that's still being worked on, reopen a resolved
     // one, and open a new one if it was closed (or there is none).
@@ -295,6 +318,7 @@ async fn apply(
                 ("down", format!("down; opened {}{why}", format_id(tid)), Some(tid))
             }
         },
+        // (Linking the CI to the ticket happens below, for every down.)
         Signal::Up => match ticket_open(tx, ticket).await? {
             Some(tid) => {
                 if tickets::resolve(tx, tid).await? {
@@ -317,12 +341,30 @@ async fn apply(
         },
     };
 
+    let mut outcome = outcome;
+    if let (Signal::Down, Some(tid), Some(ci)) = (signal, ticket_id, ci_id) {
+        let linked: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ticket_cis WHERE ticket_id = ? AND ci_id = ?)")
+                .bind(tid)
+                .bind(ci)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !linked {
+            if crate::cis::link_to_ticket(tx, tid, ci).await? {
+                outcome.push_str(&format!("; linked {}", crate::cis::format_id(ci)));
+            } else {
+                outcome.push_str(&format!("; {} is retired, so not linked", crate::cis::format_id(ci)));
+            }
+        }
+    }
+
     sqlx::query(
-        "INSERT INTO webhook_services (webhook_id, service_key, name, state, last_status, last_message, ticket_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO webhook_services
+            (webhook_id, service_key, name, state, last_status, last_message, ticket_id, ci_id, ci_source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (webhook_id, service_key) DO UPDATE SET
             name = excluded.name, last_status = excluded.last_status, last_message = excluded.last_message,
-            ticket_id = excluded.ticket_id, last_event_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+            ticket_id = excluded.ticket_id, ci_id = excluded.ci_id, ci_source = excluded.ci_source, last_event_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
             state_changed_at = CASE WHEN state = excluded.state THEN state_changed_at
                                     ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END,
             state = excluded.state",
@@ -334,6 +376,8 @@ async fn apply(
     .bind(&ev.status)
     .bind(&ev.detail)
     .bind(ticket_id)
+    .bind(ci_id)
+    .bind(&ci_source)
     .execute(&mut *tx)
     .await?;
     Ok((Some(state), outcome, ticket_id))
@@ -492,6 +536,15 @@ pub struct ServiceView {
     pub ticket_id: Option<i64>,
     #[sqlx(skip)]
     pub ticket: Option<String>,
+    #[serde(skip)]
+    pub ci_id: Option<i64>,
+    /// The linked CI, e.g. "CI00003", and its name.
+    #[sqlx(skip)]
+    pub ci: Option<String>,
+    pub ci_name: Option<String>,
+    /// How the CI was linked: "name" (automatically), "manual" (by an
+    /// admin; with no CI it means "never link"), or None (not yet).
+    pub ci_source: Option<String>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -529,14 +582,17 @@ async fn view(state: &AppState, id: i64) -> AppResult<WebhookView> {
             .await?
             .ok_or(AppError::NotFound)?;
     let mut services: Vec<ServiceView> = sqlx::query_as(
-        "SELECT id, name, state, last_status, last_message, last_event_at, state_changed_at, ticket_id
-         FROM webhook_services WHERE webhook_id = ? ORDER BY state = 'up', name COLLATE NOCASE",
+        "SELECT s.id, s.name, s.state, s.last_status, s.last_message, s.last_event_at, s.state_changed_at,
+                s.ticket_id, s.ci_id, c.name AS ci_name, s.ci_source
+         FROM webhook_services s LEFT JOIN cis c ON c.id = s.ci_id
+         WHERE s.webhook_id = ? ORDER BY s.state = 'up', s.name COLLATE NOCASE",
     )
     .bind(id)
     .fetch_all(&state.db)
     .await?;
     for s in &mut services {
         s.ticket = s.ticket_id.map(format_id);
+        s.ci = s.ci_id.map(crate::cis::format_id);
     }
     let mut events: Vec<EventView> = sqlx::query_as(
         "SELECT id, received_at, service, status, outcome, ticket_id, payload
@@ -666,12 +722,76 @@ async fn forget_service(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+pub struct ServiceCi {
+    /// A CI ID ("CI00003") to link, or null for "never link".
+    #[serde(default, deserialize_with = "crate::tickets::double_option")]
+    pub ci_id: Option<Option<String>>,
+    /// True: forget the admin's choice and match by name again.
+    #[serde(default)]
+    pub match_by_name: bool,
+}
+
+/// PATCH /api/webhook-checks/{id}/services/{service_id}: link a service to
+/// a CI (or to none, or back to matching by name). A newly linked CI is
+/// added to the service's open ticket too.
+async fn set_service_ci(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, service_id)): Path<(i64, i64)>,
+    Json(req): Json<ServiceCi>,
+) -> AppResult<Json<WebhookView>> {
+    require_admin(&me)?;
+    let mut tx = state.db.begin().await?;
+    let (name, ticket): (String, Option<i64>) =
+        sqlx::query_as("SELECT name, ticket_id FROM webhook_services WHERE id = ? AND webhook_id = ?")
+            .bind(service_id)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AppError::NotFound)?;
+    let (ci, source) = if req.match_by_name {
+        let found = crate::cis::match_by_name(&mut tx, &name).await?;
+        (found, found.map(|_| "name"))
+    } else {
+        let Some(choice) = req.ci_id else {
+            return Err(AppError::BadRequest("give ci_id (a CI ID or null) or match_by_name".into()));
+        };
+        let ci = match choice.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            None => None,
+            Some(raw) => {
+                let ci =
+                    crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a CI ID")))?;
+                let status: Option<String> =
+                    sqlx::query_scalar("SELECT status FROM cis WHERE id = ?").bind(ci).fetch_optional(&mut *tx).await?;
+                match status.as_deref() {
+                    None => return Err(AppError::BadRequest(format!("{raw} does not exist"))),
+                    Some("retired") => return Err(AppError::BadRequest(format!("{raw} is retired"))),
+                    _ => Some(ci),
+                }
+            }
+        };
+        (ci, Some("manual"))
+    };
+    sqlx::query("UPDATE webhook_services SET ci_id = ?, ci_source = ? WHERE id = ?")
+        .bind(ci)
+        .bind(source)
+        .bind(service_id)
+        .execute(&mut *tx)
+        .await?;
+    if let (Some(ci), Some(tid)) = (ci, ticket_open(&mut tx, ticket).await?) {
+        crate::cis::link_to_ticket(&mut tx, tid, ci).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(view(&state, id).await?))
+}
+
 /// Mounted at /api/webhook-checks (admin).
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/{id}", patch(update).delete(remove))
-        .route("/{id}/services/{service_id}", delete(forget_service))
+        .route("/{id}/services/{service_id}", delete(forget_service).patch(set_service_ci))
 }
 
 #[cfg(test)]
@@ -772,5 +892,56 @@ mod tests {
         }
         assert_eq!(classify("unknown"), None);
         assert_eq!(classify("pending"), None);
+    }
+
+    #[tokio::test]
+    async fn pangolin_services_link_to_the_ci_with_their_name() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query("INSERT INTO users (username) VALUES ('admin')").execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO webhooks (name, token, created_by) VALUES ('Pangolin', 't', 1)")
+            .execute(&db)
+            .await
+            .unwrap();
+        // CI00001 Plex; two CIs called Jellyfin (ambiguous).
+        for name in ["Plex", "Jellyfin", "jellyfin"] {
+            sqlx::query("INSERT INTO cis (name) VALUES (?)").bind(name).execute(&db).await.unwrap();
+        }
+        let hook = Hook { id: 1, name: "Pangolin".into(), enabled: true, created_by: Some(1) };
+        let down = |name: &str| {
+            let body =
+                format!(r#"{{"event":"resource_unhealthy","status":"unhealthy","data":{{"resourceName":"{name}"}}}}"#);
+            read(body.as_bytes(), &HashMap::new()).unwrap()
+        };
+        let mut tx = db.begin().await.unwrap();
+        let (_, outcome, tid) = apply(&mut tx, &hook, &down("plex")).await.unwrap();
+        assert!(outcome.ends_with("; linked CI00001"), "{outcome}");
+        let cis: Vec<i64> = sqlx::query_scalar("SELECT ci_id FROM ticket_cis WHERE ticket_id = ?")
+            .bind(tid)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(cis, vec![1]);
+        let (ci, source): (Option<i64>, Option<String>) =
+            sqlx::query_as("SELECT ci_id, ci_source FROM webhook_services WHERE service_key = 'resource:plex'")
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!((ci, source.as_deref()), (Some(1), Some("name")));
+
+        // Two CIs share the name: no guess.
+        let (_, outcome, _) = apply(&mut tx, &hook, &down("Jellyfin")).await.unwrap();
+        assert!(!outcome.contains("linked"), "{outcome}");
+
+        // An admin's "never link" sticks, even though the name matches.
+        sqlx::query(
+            "UPDATE webhook_services SET ci_id = NULL, ci_source = 'manual' WHERE service_key = 'resource:plex'",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE tickets SET status = 'closed'").execute(&mut *tx).await.unwrap();
+        let (_, outcome, _) = apply(&mut tx, &hook, &down("Plex")).await.unwrap();
+        assert!(outcome.starts_with("down; opened") && !outcome.contains("linked"), "{outcome}");
     }
 }

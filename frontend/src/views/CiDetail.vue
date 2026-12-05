@@ -242,6 +242,18 @@ async function remove() {
       <p v-if="ci.status !== 'retired'" class="muted small">A CI can't be retired while open tickets are about it.</p>
     </div>
 
+    <div v-if="ci.checks.length" class="card stack">
+      <h2>Health checks</h2>
+      <ul class="children">
+        <li v-for="(c, i) in ci.checks" :key="i">
+          <span class="badge" :class="`monitor-${c.state}`">{{ c.state }}</span>
+          <span>{{ c.name }}</span>
+          <span class="muted small">{{ c.kind === 'monitor' ? 'URL check' : `via ${c.source}` }}</span>
+        </li>
+      </ul>
+      <p class="muted small">When one of these goes down, its ticket gets this CI.</p>
+    </div>
+
     <div class="card stack">
       <h2>Notes</h2>
       <p class="muted small">A log for this CI. Notes are internal and never emailed. Status changes are logged here too.</p>
