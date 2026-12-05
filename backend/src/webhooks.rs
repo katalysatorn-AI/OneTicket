@@ -105,7 +105,15 @@ fn pangolin(body: &Value) -> Option<Result<Event, String>> {
         };
         text(data.get(format!("{camel}{suffix}")))
     };
-    let Some(name) = field("Name").or_else(|| field("Id").map(|id| format!("{label} {id}"))) else {
+    let test = data.get("test").and_then(Value::as_bool).unwrap_or(false);
+    // Pangolin's "Send test" alerts don't follow the event's own shape: a
+    // resource test names a site ("siteName": "Test Resource Alert"). Accept
+    // any name for a test, since it's only logged.
+    let any_name = || ["siteName", "resourceName", "healthCheckName"].into_iter().find_map(|k| text(data.get(k)));
+    let Some(name) = field("Name")
+        .or_else(|| field("Id").map(|id| format!("{label} {id}")))
+        .or_else(|| test.then(|| any_name().unwrap_or_else(|| "Pangolin test".into())))
+    else {
         return Some(Err(format!("Pangolin {event} event names no {label}")));
     };
     let status = text(body.get("status")).or_else(|| text(data.get("status"))).unwrap_or_else(|| "unknown".into());
@@ -113,7 +121,7 @@ fn pangolin(body: &Value) -> Option<Result<Event, String>> {
         key: format!("{}:{}", kind.trim_end_matches('_'), name.to_lowercase()),
         signal: classify(&status),
         detail: Some(format!("Pangolin reported {label} {name} as {status} ({event}).")),
-        test: data.get("test").and_then(Value::as_bool).unwrap_or(false),
+        test,
         name,
         status,
     }))
@@ -640,6 +648,11 @@ mod tests {
         let site = br#"{"event":"site_offline","status":"offline","data":{"siteName":"Home lab","test":true}}"#;
         let ev = read(site, &q(&[])).unwrap();
         assert_eq!((ev.key.as_str(), ev.signal, ev.test), ("site:home lab", Some(Signal::Down), true));
+
+        // Pangolin's resource test alert names a site, not a resource.
+        let t = br#"{"event":"resource_toggle","status":"unhealthy","data":{"orgId":"o","status":"unhealthy","siteName":"Test Resource Alert","test":true}}"#;
+        let ev = read(t, &q(&[])).unwrap();
+        assert_eq!((ev.name.as_str(), ev.test), ("Test Resource Alert", true));
 
         let hc = br#"{"event":"health_check_toggle","status":"unknown","data":{"healthCheckId":4,"status":"unknown"}}"#;
         let ev = read(hc, &q(&[])).unwrap();
