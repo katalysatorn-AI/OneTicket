@@ -89,6 +89,10 @@ database is encrypted, also keep `data.key` (or `DATA_KEY`): without it the
 database and its backups can't be read at all. Keep a copy somewhere other
 than the data directory, or anyone with the directory has both.
 
+To check that a backup can be restored, run
+`scripts/restore-check.sh <backup.db> [key dir]`: it restores a copy into
+a throwaway container, checks it and removes it again. See the docs.
+
 To upgrade, run `docker compose pull && docker compose up -d`. Database
 migrations run automatically on start and can't be undone, so back up first.
 
