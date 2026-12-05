@@ -448,7 +448,7 @@ async fn set_password(
     }
     let new_phc = hash_password(&req.new_password).await?;
     sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(new_phc).bind(id).execute(&state.db).await?;
-    let keep = jar.get(COOKIE_NAME).map(|c| c.value().to_string()).unwrap_or_default();
+    let keep = jar.get(COOKIE_NAME).map(|c| crate::auth::session::token_hash(c.value())).unwrap_or_default();
     sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token != ?").bind(id).bind(keep).execute(&state.db).await?;
     Ok(StatusCode::NO_CONTENT)
 }
