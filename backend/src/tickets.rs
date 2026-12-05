@@ -59,6 +59,7 @@ struct TicketRow {
     degradation: String,
     priority: i64,
     created_by: Option<String>,
+    updated_by: Option<String>,
     assignee: Option<String>,
     assignee_id: Option<i64>,
     assignment_group_id: Option<i64>,
@@ -112,6 +113,9 @@ pub struct Ticket {
     pub resolve_when_children_done: bool,
     pub created_at: String,
     pub updated_at: String,
+    /// Who last changed the ticket or added a note: a username, or what
+    /// acted on its own (e.g. "Health check"), as in History.
+    pub updated_by: Option<String>,
     /// When it was last resolved (kept once closed).
     pub resolved_at: Option<String>,
     /// When it was closed; a closed ticket can't be changed.
@@ -143,6 +147,7 @@ impl From<TicketRow> for Ticket {
             resolve_when_children_done: r.resolve_when_children_done,
             created_at: r.created_at,
             updated_at: r.updated_at,
+            updated_by: r.updated_by,
             resolved_at: r.resolved_at,
             closed_at: r.closed_at,
             closes_at: r.closes_at,
@@ -157,13 +162,15 @@ const SELECT: &str = "
            t.assignment_group_id, ag.name AS assignment_group,
            t.resolve_children, t.resolve_when_children_done,
            t.created_at, t.updated_at, t.resolved_at, t.closed_at,
+           CASE WHEN ub.id IS NULL OR ub.is_system THEN COALESCE(t.updated_by_label, ub.display_name) ELSE ub.username END AS updated_by,
            CASE WHEN t.status = 'resolved' THEN strftime('%Y-%m-%dT%H:%M:%SZ', t.resolved_at,
                 '+' || (SELECT close_after_days FROM ticket_settings WHERE id = 1) || ' days') END AS closes_at,
            (SELECT COUNT(*) FROM tickets k WHERE k.parent_id = t.id) AS child_count
     FROM tickets t
     LEFT JOIN users c ON c.id = t.created_by
     LEFT JOIN users a ON a.id = t.assignee_id
-    LEFT JOIN groups ag ON ag.id = t.assignment_group_id";
+    LEFT JOIN groups ag ON ag.id = t.assignment_group_id
+    LEFT JOIN users ub ON ub.id = t.updated_by_id";
 
 #[derive(Serialize)]
 pub struct TicketCi {
@@ -1480,5 +1487,52 @@ mod paging_tests {
         let q = parse("limit=").unwrap();
         assert_eq!(q.page.limit, None);
         assert!(parse("limit=ten").is_err());
+    }
+}
+
+#[cfg(test)]
+mod updated_by_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn follows_changes_notes_and_system_actors() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let mut ids = Vec::new();
+        for name in ["ann", "bob", "cat"] {
+            ids.push(
+                sqlx::query("INSERT INTO users (username) VALUES (?)").bind(name).execute(&db).await.unwrap().last_insert_rowid(),
+            );
+        }
+        let t = sqlx::query("INSERT INTO tickets (title, created_by) VALUES ('Printer', ?)")
+            .bind(ids[0])
+            .execute(&db)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        let by = || async { by_ids(&db, &[t]).await.unwrap().remove(0).updated_by };
+        assert_eq!(by().await.as_deref(), Some("ann"));
+
+        let mut conn = db.acquire().await.unwrap();
+        crate::audit::set(&mut conn, crate::audit::Actor::User(ids[1])).await.unwrap();
+        sqlx::query("UPDATE tickets SET status = 'in_progress' WHERE id = ?").bind(t).execute(&mut *conn).await.unwrap();
+        crate::audit::clear(&mut conn).await.unwrap();
+        drop(conn);
+        assert_eq!(by().await.as_deref(), Some("bob"));
+
+        sqlx::query("INSERT INTO ticket_notes (ticket_id, author_id, body) VALUES (?, ?, 'hi')")
+            .bind(t)
+            .bind(ids[2])
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(by().await.as_deref(), Some("cat"));
+
+        let mut conn = db.acquire().await.unwrap();
+        crate::audit::set(&mut conn, crate::audit::Actor::System("URL check \"Plex\"")).await.unwrap();
+        sqlx::query("UPDATE tickets SET status = 'resolved' WHERE id = ?").bind(t).execute(&mut *conn).await.unwrap();
+        crate::audit::clear(&mut conn).await.unwrap();
+        drop(conn);
+        assert_eq!(by().await.as_deref(), Some("URL check \"Plex\""));
     }
 }

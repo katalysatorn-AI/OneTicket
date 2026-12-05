@@ -24,6 +24,9 @@ import Monitors from './views/settings/Monitors.vue'
 import CiKinds from './views/settings/CiKinds.vue'
 import Personalisation from './views/settings/Personalisation.vue'
 import { session, loadSession } from './session'
+import { getPref } from './prefs'
+import { homeRoute } from './home'
+import { api } from './api'
 import { startTheme } from './theme'
 import { startBranding } from './branding'
 import './style.css'
@@ -31,7 +34,15 @@ import './style.css'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', redirect: '/tickets' },
+    // Home: the user's home queue (Settings → Preferences), else all tickets.
+    {
+      path: '/',
+      component: { render: () => null },
+      beforeEnter: async () => {
+        const id = getPref('home.queue')
+        return homeRoute(id, id ? await api.queues().catch(() => []) : [])
+      },
+    },
     { path: '/login', component: Login, meta: { public: true } },
     { path: '/tickets', component: TicketList },
     { path: '/tickets/:id', component: TicketDetail, props: true },

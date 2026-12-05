@@ -9,6 +9,7 @@ import Modal from '../components/Modal.vue'
 import TicketForm from '../components/TicketForm.vue'
 import QueueEditor from '../components/QueueEditor.vue'
 import { PAGE_SIZES, pageInfo, offsetOf, toggleSort, sortMark } from '../paging'
+import { ago } from '../home'
 
 const router = useRouter()
 const route = useRoute()
@@ -216,7 +217,11 @@ async function create(fields) {
             :aria-sort="sortMark(sortKey, c[0]) === '▲' ? 'ascending' : sortMark(sortKey, c[0]) ? 'descending' : 'none'">
           <button type="button" class="link sort" @click="sortBy(c[0])">{{ c[1] }} {{ sortMark(sortKey, c[0]) }}</button>
         </th>
-        <th>Contacts</th><th>Group</th><th>Assignee</th><th>Children</th>
+        <th>Contacts</th><th>Group</th><th>Assignee</th>
+        <th :aria-sort="sortMark(sortKey, 'updated') === '▲' ? 'ascending' : sortMark(sortKey, 'updated') ? 'descending' : 'none'">
+          <button type="button" class="link sort" @click="sortBy('updated')">Last updated by {{ sortMark(sortKey, 'updated') }}</button>
+        </th>
+        <th>Children</th>
       </tr>
     </thead>
     <tbody>
@@ -228,9 +233,10 @@ async function create(fields) {
         <td>{{ t.contacts.map((c) => c.name).join(', ') || '—' }}</td>
         <td>{{ t.assignment_group || '—' }}</td>
         <td>{{ t.assignee || '—' }}</td>
+        <td :title="t.updated_at">{{ t.updated_by || '—' }} <span class="muted small">{{ ago(t.updated_at) }}</span></td>
         <td>{{ t.child_count || '' }}</td>
       </tr>
-      <tr v-if="!tickets.length"><td colspan="8" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
+      <tr v-if="!tickets.length"><td colspan="9" class="muted">{{ queueId ? 'No tickets in this queue.' : 'No tickets yet.' }}</td></tr>
     </tbody>
   </table>
   <div class="row pager">

@@ -66,7 +66,7 @@ async function logout() {
 
 <template>
   <header class="topbar">
-    <RouterLink to="/tickets" class="brand"><BrandMark />{{ branding.title }}</RouterLink>
+    <RouterLink to="/" class="brand"><BrandMark />{{ branding.title }}</RouterLink>
     <GlobalSearch v-if="session.user" />
     <div v-if="session.user" class="who">
       <RouterLink to="/tickets">Tickets</RouterLink>
