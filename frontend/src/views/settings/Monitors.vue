@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { api } from '../../api'
 import Modal from '../../components/Modal.vue'
+import WebhookChecks from '../../components/WebhookChecks.vue'
 
 const monitors = ref([])
 const error = ref('')
@@ -116,7 +117,7 @@ const every = (secs) => (secs % 60 === 0 ? `${secs / 60} min` : `${secs} s`)
 
 <template>
   <div class="row between">
-    <h2>Health checks</h2>
+    <h2>URL checks</h2>
     <button @click="showNew = !showNew">{{ showNew ? 'Cancel' : 'Add URLs' }}</button>
   </div>
   <p class="muted small">
@@ -164,6 +165,8 @@ const every = (secs) => (secs % 60 === 0 ? `${secs / 60} min` : `${secs} s`)
     </tbody>
   </table>
   <p v-else-if="!showNew" class="muted">No URLs are being checked yet.</p>
+
+  <WebhookChecks />
 
   <Modal v-model:open="editOpen" title="Edit health check">
     <form v-if="editing" class="stack" @submit.prevent="save">
