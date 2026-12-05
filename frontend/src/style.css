@@ -184,3 +184,7 @@ mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: in
 .calls .payload { flex-basis: 100%; }
 .calls pre { margin: 4px 0 0; padding: 8px; max-height: 200px; overflow: auto; white-space: pre-wrap; word-break: break-all; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
 td.forget { text-align: right; }
+/* Removable items, e.g. a ticket's contacts. */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); font-size: 14px; }
+.chip button.link { padding: 0 6px; font-size: 16px; line-height: 1; }

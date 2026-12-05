@@ -36,7 +36,7 @@ const preview = computed(() =>
   <form v-if="form" class="card stack" @submit.prevent="save">
     <label>Greeting
       <input v-model="form.greeting" placeholder="Hello {name}," />
-      <span class="hint"><code>{name}</code> is replaced with the contact's name.</span>
+      <span class="hint"><code>{name}</code> is replaced with the contacts' names (“Ann and Bob” when a ticket has two).</span>
     </label>
     <label>Signature <textarea v-model="form.signature" rows="4" /></label>
     <div class="row">
