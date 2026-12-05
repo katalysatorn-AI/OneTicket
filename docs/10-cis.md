@@ -1,8 +1,10 @@
 # CIs (configuration items)
 
+The app calls them **Configuration Items** throughout; these docs say CI for short. IDs stay `CI00001`.
+
 A **CI** is a thing tickets are about: a service, an application, a server, a network device, a laptop. [Contacts](03-contacts.md) say *who* is affected; CIs say *what*. CIs are optional: without any, tickets work as before.
 
-There is **one CI type**, as there is one ticket type. What a CI is comes from its **kind**, picked from a list admins keep in *Settings › CI kinds* (it starts with Service, Application, Server, Network device and Laptop).
+There is **one CI type**, as there is one ticket type. What a CI is comes from its **kind**, picked from a list admins keep in *Settings › Configuration Items* (it starts with Service, Application, Server, Network device and Laptop).
 
 ## Fields
 
@@ -12,7 +14,7 @@ There is **one CI type**, as there is one ticket type. What a CI is comes from i
 - **Contact:** an optional [contact](03-contacts.md), e.g. whoever the CI belongs to.
 - **Description** (markdown) and free **details**: name/value pairs such as IP address, serial number or location.
 
-The **CIs** page in the top bar lists them, with search by name or ID and filters for kind, status, owner group and top-level only.
+The **Configuration Items** page in the top bar lists them, with search by name or ID and filters for kind, status, owner group and top-level only.
 
 ## Parents and children
 

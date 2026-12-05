@@ -58,15 +58,15 @@ A health check can say which [CI](10-cis.md) it watches. Its outage tickets then
 
 - **URL checks:** pick the CI in the check's *Edit* form.
 - **Webhook services** are linked **by name automatically**: Pangolin names what it reports on (resource *Plex*), so the service links to the one CI called *Plex*, ignoring case, if exactly one CI that isn't retired has that name. Two CIs with the same name: no guess. While a service has no CI, each call tries again, so a CI added later is picked up.
-- In the webhook's services table, the **CI** column shows the link and how it was made (*matched by name* or *linked by an admin*). *Link CI* / *Change* sets it by hand, *Unlink* means "never link", and *Match by name* goes back to automatic. A choice made by hand always wins, and adds the CI to the service's open ticket straight away.
+- In the webhook's services table, the **CI** column shows the link and how it was made (*matched by name* or *linked by an admin*). *Link Configuration Item* / *Change* sets it by hand, *Unlink* means "never link", and *Match by name* goes back to automatic. A choice made by hand always wins, and adds the CI to the service's open ticket straight away.
 - Pangolin health checks that come with only a number (*health check 4*) can't match by name: link them by hand.
 - The webhook's recent calls say when a CI was linked (`linked CI00003`).
 
 ### CI tasks
 
-When a webhook reports a service **down** and the service has **no CI** (and an admin hasn't chosen *no CI* for it), OneTicket also opens a separate task ticket, *"Create a CI for {service}"*, opened by the system user in the default assignment group. One task per service: repeated outages don't open more, and another is opened only if the task ticket is deleted.
+When a webhook reports a service **down** and the service has **no CI** (and an admin hasn't chosen *no CI* for it), OneTicket also opens a separate task ticket, *"Create a Configuration Item for {service}"*, opened by the system user in the default assignment group. One task per service: repeated outages don't open more, and another is opened only if the task ticket is deleted.
 
-The task ticket has a **CI for this service** card:
+The task ticket has a **Configuration Item for this service** card:
 
 - **Create a new CI**, with the service's name filled in, a kind and an owner group (the usual [CI rules](10-cis.md#who-can-do-what) apply), or
 - **Link an existing CI.**
