@@ -5,7 +5,6 @@ Planned work, roughly in order of interest. Remove an item when its PR merges.
 
 ## After 1.0
 
-- [ ] **File attachments.** Attach any file (logs, PDFs) to a ticket or note, with a size limit, not only pasted images.
 - [ ] **Watchers and @mentions.** Follow any ticket to get its notifications, and mention someone in a note (`@blair`) to notify them.
 - [ ] **Canned responses.** Saved note texts with placeholders (`{contact}`, `{ticket}`) that resolvers insert into notes.
 - [ ] **Reports.** Open tickets by group and priority, mean time to resolve, outages per CI, and CSV export.
