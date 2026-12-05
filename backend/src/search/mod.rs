@@ -87,6 +87,8 @@ struct Candidate {
     long_text: Option<String>,
     /// A ticket number; searching for it exactly is the best match there is.
     ticket_number: Option<i64>,
+    /// A CI number, likewise ("273" finds CI00273).
+    ci_number: Option<i64>,
     /// Ticket context, for ticket filters (a note's is its ticket's).
     ticket: Option<TicketCtx>,
     /// Who wrote it (ticket creator, note author).
@@ -288,6 +290,10 @@ fn score(c: &Candidate, terms: &[query::Term]) -> Option<u32> {
             total += 1000;
             continue;
         }
+        if !term.phrase && c.ci_number.is_some() && crate::cis::parse_id(&term.text) == c.ci_number {
+            total += 1000;
+            continue;
+        }
         let best = c
             .fields
             .iter()
@@ -436,6 +442,7 @@ async fn load(
                 fields,
                 long_text: Some(description),
                 ticket_number: Some(id),
+                ci_number: None,
                 ticket: Some(ctx),
                 author_id: created_by,
                 is_public: None,
@@ -470,6 +477,7 @@ async fn load(
                 fields: vec![(low(&body), 1, Field::Long), (low(&author), 1, Field::Short)],
                 long_text: Some(body),
                 ticket_number: None,
+                ci_number: None,
                 ticket: Some(ctx.clone()),
                 author_id,
                 is_public: Some(is_public),
@@ -494,6 +502,7 @@ async fn load(
                 fields,
                 long_text: None,
                 ticket_number: None,
+                ci_number: None,
                 ticket: None,
                 author_id: None,
                 is_public: None,
@@ -520,6 +529,7 @@ async fn load(
                 fields,
                 long_text: Some(description),
                 ticket_number: None,
+                ci_number: Some(*id),
                 ticket: None,
                 author_id: None,
                 is_public: None,
@@ -555,6 +565,7 @@ async fn load(
                 fields,
                 long_text: None,
                 ticket_number: None,
+                ci_number: None,
                 ticket: None,
                 author_id: None,
                 is_public: None,
@@ -578,6 +589,7 @@ async fn load(
                 sort_time: created_at,
                 long_text: None,
                 ticket_number: None,
+                ci_number: None,
                 ticket: None,
                 author_id: None,
                 is_public: None,
@@ -603,6 +615,7 @@ async fn load(
                 sort_time: updated_at,
                 long_text: None,
                 ticket_number: None,
+                ci_number: None,
                 ticket: None,
                 author_id: None,
                 is_public: None,
@@ -631,6 +644,7 @@ async fn load(
                 sort_time: event_at,
                 long_text: None,
                 ticket_number: None,
+                ci_number: None,
                 ticket: None,
                 author_id: None,
                 is_public: None,
@@ -655,6 +669,7 @@ async fn load(
                 fields: vec![(low(title), 3, Field::Short), (words.to_string(), 1, Field::Short)],
                 long_text: None,
                 ticket_number: None,
+                ci_number: None,
                 ticket: None,
                 author_id: None,
                 is_public: None,
@@ -984,6 +999,7 @@ mod tests {
             ],
             long_text: Some(description.into()),
             ticket_number: Some(n),
+            ci_number: None,
             ticket: Some(TicketCtx {
                 parent_id: None,
                 status: "open".into(),
@@ -1016,6 +1032,11 @@ mod tests {
         assert!(score(&t, &query::parse("-vpn").terms).is_none());
         // Another ticket's id, a typo away, doesn't match.
         assert!(score(&t, &query::parse("tick00043").terms).is_none());
+        // CIs by number too, bare or with their prefix.
+        let ci = Candidate { kind: Kind::Ci, ticket_number: None, ci_number: Some(273), ..ticket(273, "Media server", "") };
+        assert!(score(&ci, &query::parse("273").terms).unwrap() >= 1000);
+        assert!(score(&ci, &query::parse("ci00273").terms).unwrap() >= 1000);
+        assert!(score(&ci, &query::parse("274").terms).is_none());
     }
 
     #[test]

@@ -181,6 +181,9 @@ async function remove() {
         <select v-model="form.status">
           <option v-for="s in isNew ? STATUSES.filter((x) => x !== 'retired') : STATUSES" :key="s" :value="s">{{ s }}</option>
         </select>
+        <span v-if="form.status === 'maintenance' && ci?.status !== 'maintenance'" class="hint">
+          health checks will log outages here instead of opening tickets
+        </span>
         <span v-if="form.status === 'retired' && ci?.status !== 'retired'" class="hint">
           A retired Configuration Item is read-only and can't be linked to tickets. Retire it once the work on it is done.
         </span>
@@ -232,6 +235,9 @@ async function remove() {
       </dl>
       <div v-if="ci.description.trim()" class="markdown" v-html="renderMarkdown(ci.description)" />
       <p v-if="ci.status === 'retired'" class="notice">This Configuration Item is retired, so it is read-only.</p>
+      <p v-else-if="ci.status === 'maintenance'" class="notice">
+        In maintenance: outages from its health checks are logged in its notes, and no tickets are opened or reopened.
+      </p>
       <p v-else-if="!ci.can_edit" class="muted small">Only members of the owner group and admins can edit this Configuration Item.</p>
     </div>
 
