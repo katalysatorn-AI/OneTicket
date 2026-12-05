@@ -54,6 +54,8 @@ Set these in `.env`:
 | `SESSION_DAYS` | `30` | How long a sign-in lasts |
 | `ONETICKET_TITLE` | – | This instance's title (browser tab and top-left), e.g. `OneTicket (non-prod)`. Overrides **Settings → Personalisation** |
 | `SECRET_KEY` | generated | Base64 32-byte key (`openssl rand -base64 32`) that encrypts stored secrets. If unset, one is generated into `secret.key` in the data directory |
+| `ENCRYPT_DATA` | `false` | `true` encrypts the whole database (tickets, notes, images, settings) with a key derived from `SECRET_KEY` / `secret.key`. An existing database is encrypted in place on the next start. **Lose the key and the data is gone** |
+| `OLD_SECRET_KEY` | – | Set to the previous key, with the new one in `SECRET_KEY`, to rotate the key: the database and stored secrets are re-encrypted on start. Remove it afterwards |
 | `RUST_LOG` | `info` | Log level |
 
 Everything else (SMTP, SSO providers, groups, health checks) is set up in
@@ -73,7 +75,10 @@ tickets.example.com {
 
 Back up the data directory: `oneticket.db` and, unless you set
 `SECRET_KEY`, `secret.key`. Without the key, stored secrets such as the
-SMTP password can't be decrypted and have to be entered again.
+SMTP password can't be decrypted and have to be entered again. With
+`ENCRYPT_DATA=true`, the database itself (and its backups) can't be read
+at all without the key: keep a copy of it somewhere other than the data
+directory, or anyone with the directory has both.
 
 To upgrade, run `docker compose pull && docker compose up -d`. Database
 migrations run automatically on start and can't be undone, so back up first.
