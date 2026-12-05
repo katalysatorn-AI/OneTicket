@@ -21,6 +21,10 @@ use serde::{Deserialize, Serialize};
 use crate::{auth::CurrentUser, error::AppResult, tickets::format_id, users::User, AppState};
 use query::{Is, Key, Kind, Value};
 
+/// A ticket_notes row: id, ticket_id, body, is_public, author_id,
+/// author_label, created_at.
+type NoteRow = (i64, i64, String, bool, Option<i64>, Option<String>, String);
+
 #[derive(Deserialize)]
 pub struct Params {
     #[serde(default)]
@@ -345,7 +349,7 @@ async fn load(state: &AppState, kinds: &HashSet<Kind>, me: &User, users: &HashMa
     }
 
     if kinds.contains(&Kind::Note) {
-        let rows: Vec<(i64, i64, String, bool, Option<i64>, Option<String>, String)> = sqlx::query_as(
+        let rows: Vec<NoteRow> = sqlx::query_as(
             "SELECT id, ticket_id, body, is_public, author_id, author_label, created_at FROM ticket_notes",
         )
         .fetch_all(&state.db)
