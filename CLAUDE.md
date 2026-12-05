@@ -11,7 +11,7 @@ Documentation lives in two places:
   `$DOCS_HUB_URL/api/raw/oneticket/...` with `$DOCS_HUB_TOKEN`): the full
   documentation. Pages: `01-installation`, `02-tickets`, `03-contacts`,
   `04-search`, `05-authentication`, `06-users-groups-settings`,
-  `07-health-checks`, `08-api`, `09-development`. Read it for detail.
+  `07-health-checks`, `08-api`, `09-development`, `10-cis`. Read it for detail.
 
 ## Response style
 
