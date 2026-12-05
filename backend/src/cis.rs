@@ -445,7 +445,7 @@ async fn save_attributes(tx: &mut sqlx::SqliteConnection, id: i64, attrs: &[Attr
 }
 
 fn not_owner() -> AppError {
-    AppError::BadRequest("pick an owner group you are a member of (only admins can create CIs for other groups)".into())
+    AppError::BadRequest("pick an owner group you are a member of (only admins can give CIs to other groups)".into())
 }
 
 async fn create(
