@@ -1,5 +1,7 @@
 # OneTicket
 
+[![Caveman](https://img.shields.io/badge/written_with-caveman-orange?style=flat-square)](https://github.com/JuliusBrussee/caveman)
+
 A simple, self-hosted ticketing system built around **cascading tickets**.
 There is one ticket type: any ticket can have a parent and any number of
 children, to any depth, and resolving can cascade up and down the chain.
