@@ -93,3 +93,16 @@ While a check's CI has the status **maintenance**, its outages open no tickets. 
 - The health checks page shows a **maintenance** badge next to the check's CI, and the CI's page says it is in maintenance.
 - Set the CI back to *active* to get tickets again.
 
+## Outgoing webhooks
+
+*Settings › Outgoing webhooks* posts ticket events to Slack, Discord, ntfy or any URL (the other direction from the incoming webhooks above).
+
+- **Events:** a ticket is **opened**, its **group or assignee** changes, its **status** changes, or it is **due soon** / **overdue** (SLA, once per due date). Every way a ticket changes counts: the app, bulk edit, the service portal, email in, health checks and resolve rules. A new ticket's group and assignee are part of its "opened" event.
+- **Filters:** each webhook picks its events and can be limited to one group and to a priority (e.g. P2 or more urgent).
+- **Formats:**
+  - **Slack** (incoming webhook URL): one message, the ticket number linked to the ticket (with `PUBLIC_URL` set).
+  - **Discord** (channel webhook URL): one message; mentions are switched off, so a title can't ping `@everyone`.
+  - **ntfy** (topic URL): the details as the message, with a title, a priority (P1 or overdue 5, P2 or due soon 4, P3 3, P4 2) and a click link.
+  - **JSON** (any URL): `{event, test, ticket: {id, title, status, priority, group, assignee, url}, change: {field, from, to}, actor, text}`, with `X-OneTicket-Event: ticket.created` etc. With a signing secret, `X-OneTicket-Signature: sha256=<hex HMAC-SHA256 of the body>`.
+- Posts go out in the background, with up to three tries (now, after 5 s and 30 s). Each webhook shows its last result; **Send test** posts a made-up `TEST` event.
+- URLs and secrets are stored encrypted and never shown again (only the scheme and host), since Slack and Discord URLs are secrets themselves.

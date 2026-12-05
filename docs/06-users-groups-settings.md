@@ -26,6 +26,7 @@ Everything is under `/settings` in the UI. *My profile* and *Preferences* come f
 | **Email in** | admins | The IMAP mailbox OneTicket reads (host, port, TLS or none, login, folder, how often), the group new tickets go to, and whether unknown senders become contacts. *Check now* and the latest emails read; see [Email in](02-tickets.md#email-in) |
 | **Public note email** | admins | The greeting (`{name}` is the contacts' names, e.g. "Ann and Bob") and signature around public notes |
 | **Health checks** | admins | URL monitors and webhooks; see [Health checks and webhooks](07-health-checks.md) |
+| **Outgoing webhooks** | admins | Ticket events posted to Slack, Discord, ntfy or any URL; see [Outgoing webhooks](07-health-checks.md#outgoing-webhooks) |
 
 ## Stored secrets
 
