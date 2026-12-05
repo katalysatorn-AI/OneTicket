@@ -297,11 +297,16 @@ th button.link.sort { color: inherit; font-weight: inherit; white-space: nowrap;
 /* (The three can be changed by admins: branding.js sets them from
    Settings > Personalisation.) */
 .notes > li { margin-bottom: 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--note-internal) 45%, var(--border)); border-left: 5px solid var(--note-internal); border-radius: 6px; background: color-mix(in srgb, var(--note-internal) 12%, var(--card)); }
+.notes > li:not(.change-row) { padding-top: 14px; padding-bottom: 14px; }
+.notes > li .note-body { margin: 10px 0 0; }
+.notes > li .note-body > :first-child { margin-top: 0; }
+.notes > li .note-body > :last-child { margin-bottom: 0; }
 .notes > li.public { border-color: color-mix(in srgb, var(--note-public) 45%, var(--border)); border-left-color: var(--note-public); background: color-mix(in srgb, var(--note-public) 13%, var(--card)); }
 .badge.internal { background: color-mix(in srgb, var(--note-internal) 35%, var(--card)); color: var(--fg); }
 .badge.public { background: color-mix(in srgb, var(--note-public) 35%, var(--card)); color: var(--fg); }
 /* Changes (edits): lighter than notes, with their own colour. */
-.notes > li.change-row { border: 0; border-left: 3px solid var(--note-change); border-radius: 4px; background: color-mix(in srgb, var(--note-change) 9%, var(--card)); padding: 4px 10px 4px 12px; color: var(--muted); font-size: 14px; }
+.notes > li.change-row { border: 0; border-left: 3px solid var(--note-change); border-radius: 4px; background: color-mix(in srgb, var(--note-change) 9%, var(--card)); padding: 8px 10px 8px 12px; color: var(--muted); font-size: 14px; }
+.notes > li.change-row .change { margin-top: 4px; }
 .notes > li.change-row .change { color: var(--fg); }
 .entry-head { gap: 8px; }
 .notes > li:not(.change-row) .entry-head { padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
