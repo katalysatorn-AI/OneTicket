@@ -207,9 +207,15 @@ The **bell** in the top bar shows how many unread notifications you have, and op
 - assigns a ticket to you;
 - assigns a ticket to one of your groups, with no assignee;
 - adds a note to a ticket you opened or are assigned to (the list shows its first line);
-- changes the status of a ticket you opened or are assigned to.
+- changes the status of a ticket you opened or are assigned to;
+- adds a note to, or changes the status of, a ticket you **watch**;
+- **mentions** you in a note.
 
 OneTicket also notifies the assignee (or the group's members, with no assignee) when a ticket is [due soon or overdue](#slas-and-due-dates).
+
+**Watching:** the **☆ Watch** button on a ticket follows it, so you get its note and status notifications like its creator and assignee; the ticket shows who is watching. Notes added on the service portal notify watchers too.
+
+**@mentions:** type `@` in a note to pick a person from a dropdown (active users, matched by username or name), or type `@username` yourself. That person gets a *mention* notification instead of the ordinary note notification, so nobody gets two. Only active users count, matched without regard to case; email addresses and unknown names are ignored. Mentions only work in staff notes.
 
 Your own changes never notify you, and deactivated users get nothing. Changes made by health checks and resolve rules don't notify anyone.
 
