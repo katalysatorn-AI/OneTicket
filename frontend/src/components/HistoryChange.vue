@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { statusLabel } from '../api'
 import { FIELD_LABELS, who } from '../history'
+import { impactLabel, degradationLabel } from '../priority'
 
 // One change in a ticket's or CI's History (anything but a note): who made
 // it, how, and the old and new value.
@@ -14,7 +15,16 @@ defineProps({
 const link = (v) => (v.startsWith('TICK') ? `/tickets/${v.split(' ')[0]}` : `/cis/${v.split(' ')[0]}`)
 
 const showText = ref(false) // a description change, shown in full
-const show = (field, v) => (v == null || v === '' ? '—' : field === 'status' ? statusLabel(v) : v)
+const show = (field, v) =>
+  v == null || v === ''
+    ? '—'
+    : field === 'status'
+      ? statusLabel(v)
+      : field === 'impact'
+        ? impactLabel(v)
+        : field === 'degradation'
+          ? degradationLabel(v)
+          : v
 </script>
 
 <template>

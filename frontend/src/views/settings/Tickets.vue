@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { api } from '../../api'
+import { grid, fromGrid, PRIORITIES, priorityLabel } from '../../priority'
 
 // When resolved tickets close by themselves. Nobody closes tickets by hand,
 // and closed tickets are read-only.
@@ -10,7 +11,24 @@ const groups = ref([])
 const msg = ref('')
 const error = ref('')
 
+// Priority: the mode and the matrix (users affected × degradation).
+const prio = ref(null)
+const prioMsg = ref('')
+const prioError = ref('')
+const toPrio = (s) => ({ mode: s.mode, rows: grid(s.matrix) })
+
+async function savePrio() {
+  prioMsg.value = prioError.value = ''
+  try {
+    prio.value = toPrio(await api.savePriority({ mode: prio.value.mode, matrix: fromGrid(prio.value.rows) }))
+    prioMsg.value = 'Saved.'
+  } catch (e) {
+    prioError.value = e.message
+  }
+}
+
 onMounted(async () => {
+  api.priority().then((s) => (prio.value = toPrio(s)))
   const [settings, all] = await Promise.all([api.ticketSettings(), api.groups()])
   groups.value = all.filter((g) => g.is_assignment)
   form.value = { ...settings, default_assignment_group_id: settings.default_assignment_group_id ?? '' }
@@ -58,6 +76,42 @@ async function save() {
       <button>Save</button>
       <span v-if="msg" class="ok">{{ msg }}</span>
       <span v-if="error" class="error">{{ error }}</span>
+    </div>
+  </form>
+
+  <h2>Priority</h2>
+  <p class="muted small">
+    Every ticket has <strong>users affected</strong> and <strong>degradation</strong>. The matrix turns each pair into a
+    priority, P1 (highest) to P4. Health-check tickets are set to everyone, completely down.
+  </p>
+  <form v-if="prio" class="card stack" @submit.prevent="savePrio">
+    <fieldset class="stack">
+      <legend>How the priority is set</legend>
+      <label class="inline"><input v-model="prio.mode" type="radio" value="suggested" />
+        <span><strong>Suggested</strong>: the matrix sets it, and whoever works the ticket can still change it.</span></label>
+      <label class="inline"><input v-model="prio.mode" type="radio" value="automatic" />
+        <span><strong>Automatic</strong>: it always follows the matrix and can't be changed by hand. Saving brings every
+          ticket that isn't closed in line with the matrix.</span></label>
+    </fieldset>
+    <table class="priority-matrix">
+      <thead>
+        <tr><th>Users affected ↓ · Degradation →</th><th v-for="c in prio.rows[0].cells" :key="c.degradation.value">{{ c.degradation.label }}</th></tr>
+      </thead>
+      <tbody>
+        <tr v-for="r in prio.rows" :key="r.impact.value">
+          <th>{{ r.impact.label }}</th>
+          <td v-for="c in r.cells" :key="c.degradation.value">
+            <select v-model.number="c.priority" :class="['prio', `p${c.priority}`]" :aria-label="`${r.impact.label}, ${c.degradation.label}`">
+              <option v-for="p in PRIORITIES" :key="p" :value="p">{{ priorityLabel(p) }}</option>
+            </select>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="row">
+      <button>Save</button>
+      <span v-if="prioMsg" class="ok">{{ prioMsg }}</span>
+      <span v-if="prioError" class="error">{{ prioError }}</span>
     </div>
   </form>
 </template>

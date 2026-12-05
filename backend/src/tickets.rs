@@ -55,6 +55,9 @@ struct TicketRow {
     title: String,
     description: String,
     status: String,
+    impact: String,
+    degradation: String,
+    priority: i64,
     created_by: Option<String>,
     assignee: Option<String>,
     assignee_id: Option<i64>,
@@ -85,6 +88,12 @@ pub struct Ticket {
     pub title: String,
     pub description: String,
     pub status: String,
+    /// Users affected: one, team, site, everyone.
+    pub impact: String,
+    /// How badly: minor, degraded, partial, down.
+    pub degradation: String,
+    /// 1 (P1, highest) to 4 (P4).
+    pub priority: i64,
     /// None if the creator's account was deleted.
     pub created_by: Option<String>,
     pub assignee: Option<String>,
@@ -120,6 +129,9 @@ impl From<TicketRow> for Ticket {
             title: r.title,
             description: r.description,
             status: r.status,
+            impact: r.impact,
+            degradation: r.degradation,
+            priority: r.priority,
             created_by: r.created_by,
             assignee: r.assignee,
             assignee_id: r.assignee_id,
@@ -140,7 +152,7 @@ impl From<TicketRow> for Ticket {
 }
 
 const SELECT: &str = "
-    SELECT t.id, t.parent_id, t.title, t.description, t.status,
+    SELECT t.id, t.parent_id, t.title, t.description, t.status, t.impact, t.degradation, t.priority,
            CASE WHEN c.is_system THEN c.display_name ELSE c.username END AS created_by, a.username AS assignee, t.assignee_id,
            t.assignment_group_id, ag.name AS assignment_group,
            t.resolve_children, t.resolve_when_children_done,
@@ -330,6 +342,13 @@ async fn get_one(
 #[derive(Deserialize)]
 pub struct CreateTicket {
     pub title: String,
+    /// Users affected: one, team, site or everyone (default one).
+    pub impact: Option<String>,
+    /// How badly: minor, degraded, partial or down (default minor).
+    pub degradation: Option<String>,
+    /// 1 to 4 (P1 to P4). Left out, the priority matrix decides; in
+    /// automatic mode only the matrix's own priority is accepted.
+    pub priority: Option<i64>,
     #[serde(default)]
     pub description: String,
     /// Optional parent ticket ID (e.g. "TICK00001") to cascade from.
@@ -533,6 +552,21 @@ async fn set_contacts(tx: &mut sqlx::SqliteConnection, ticket_id: i64, ids: &[i6
     Ok(())
 }
 
+/// A new ticket's impact, degradation and priority (see `priority::decide`).
+async fn new_priority(
+    db: &sqlx::SqlitePool,
+    impact: Option<&str>,
+    degradation: Option<&str>,
+    asked: Option<i64>,
+) -> AppResult<(String, String, i64)> {
+    let impact = impact.unwrap_or("one");
+    let degradation = degradation.unwrap_or("minor");
+    crate::priority::check_impact(impact)?;
+    crate::priority::check_degradation(degradation)?;
+    let p = crate::priority::decide(db, impact, degradation, asked).await?;
+    Ok((impact.to_string(), degradation.to_string(), p))
+}
+
 async fn create(
     State(state): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -555,11 +589,14 @@ async fn create(
     let cis = check_cis(&state.db, &req.ci_ids, &[]).await?;
     let group = group_for_new(&state.db, req.assignment_group_id, req.assignee_id).await?;
     check_assignment(&state.db, group, req.assignee_id, None).await?;
+    let (impact, degradation, priority) =
+        new_priority(&state.db, req.impact.as_deref(), req.degradation.as_deref(), req.priority).await?;
     let mut tx = state.db.begin().await?;
     crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     let res = sqlx::query(
-        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id,
+                              impact, degradation, priority)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(parent)
     .bind(title)
@@ -567,6 +604,9 @@ async fn create(
     .bind(me.id)
     .bind(req.assignee_id)
     .bind(group)
+    .bind(&impact)
+    .bind(&degradation)
+    .bind(priority)
     .execute(&mut *tx)
     .await?;
     let id = res.last_insert_rowid();
@@ -582,6 +622,13 @@ async fn create(
 #[derive(Deserialize)]
 pub struct NewParent {
     pub title: String,
+    /// Users affected: one, team, site or everyone (default one).
+    pub impact: Option<String>,
+    /// How badly: minor, degraded, partial or down (default minor).
+    pub degradation: Option<String>,
+    /// 1 to 4 (P1 to P4). Left out, the priority matrix decides; in
+    /// automatic mode only the matrix's own priority is accepted.
+    pub priority: Option<i64>,
     #[serde(default)]
     pub description: String,
     pub assignee_id: Option<i64>,
@@ -613,6 +660,8 @@ async fn create_parent(
     let group = group_for_new(&state.db, req.assignment_group_id, req.assignee_id).await?;
     check_assignment(&state.db, group, req.assignee_id, None).await?;
 
+    let (impact, degradation, priority) =
+        new_priority(&state.db, req.impact.as_deref(), req.degradation.as_deref(), req.priority).await?;
     let mut tx = state.db.begin().await?;
     crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     let old_parent: Option<i64> = sqlx::query_scalar::<_, Option<i64>>("SELECT parent_id FROM tickets WHERE id = ?")
@@ -627,8 +676,9 @@ async fn create_parent(
         ensure_not_closed(&mut *tx, p).await?;
     }
     let new_id = sqlx::query(
-        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id,
+                              impact, degradation, priority)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(old_parent)
     .bind(title)
@@ -636,6 +686,9 @@ async fn create_parent(
     .bind(me.id)
     .bind(req.assignee_id)
     .bind(group)
+    .bind(&impact)
+    .bind(&degradation)
+    .bind(priority)
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
@@ -656,6 +709,11 @@ async fn create_parent(
 #[derive(Deserialize)]
 pub struct UpdateTicket {
     pub title: Option<String>,
+    /// Changing either sets the priority from the matrix, unless `priority`
+    /// is given too (suggested mode). Send `priority` only to change it.
+    pub impact: Option<String>,
+    pub degradation: Option<String>,
+    pub priority: Option<i64>,
     pub description: Option<String>,
     pub status: Option<String>,
     /// `Some(None)` (JSON null) unassigns.
@@ -744,6 +802,23 @@ async fn update(
     let resolve_children = req.resolve_children.unwrap_or(current.resolve_children);
     let resolve_when_done = req.resolve_when_children_done.unwrap_or(current.resolve_when_children_done);
 
+    // A new impact or degradation brings the priority back to the matrix's,
+    // unless this request also picks one.
+    let impact = req.impact.unwrap_or_else(|| current.impact.clone());
+    let degradation = req.degradation.unwrap_or_else(|| current.degradation.clone());
+    let pair_changed = impact != current.impact || degradation != current.degradation;
+    if pair_changed {
+        crate::priority::check_impact(&impact)?;
+        crate::priority::check_degradation(&degradation)?;
+    }
+    let priority = match req.priority {
+        Some(p) if p != current.priority || pair_changed => {
+            crate::priority::decide(&state.db, &impact, &degradation, Some(p)).await?
+        }
+        _ if pair_changed => crate::priority::decide(&state.db, &impact, &degradation, None).await?,
+        _ => current.priority,
+    };
+
     // What the resolve rules need to look at after this change.
     let mut work = Vec::new();
     if status != current.status && is_done(&status) {
@@ -760,7 +835,7 @@ async fn update(
     crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
     sqlx::query(
         "UPDATE tickets SET title = ?, description = ?, status = ?, assignee_id = ?, assignment_group_id = ?,
-                resolve_children = ?, resolve_when_children_done = ?,
+                resolve_children = ?, resolve_when_children_done = ?, impact = ?, degradation = ?, priority = ?,
                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?",
     )
@@ -771,6 +846,9 @@ async fn update(
     .bind(group)
     .bind(resolve_children)
     .bind(resolve_when_done)
+    .bind(&impact)
+    .bind(&degradation)
+    .bind(priority)
     .bind(id)
     .execute(&mut *tx)
     .await?;

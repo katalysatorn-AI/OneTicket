@@ -337,8 +337,10 @@ async fn new_ticket(tx: &mut sqlx::SqliteConnection, m: &Monitor, error: &str, f
     // Opened by the hidden system user, not the admin who added the check
     // (whose account may be gone).
     let id = sqlx::query(&format!(
-        "INSERT INTO tickets (title, description, created_by, assignment_group_id)
-         VALUES (?, ?, ({}), {})",
+        // An outage: the service is down for everyone who uses it.
+        "INSERT INTO tickets (title, description, created_by, assignment_group_id, impact, degradation, priority)
+         VALUES (?, ?, ({}), {}, 'everyone', 'down',
+                 (SELECT priority FROM priority_matrix WHERE impact = 'everyone' AND degradation = 'down'))",
         crate::users::SYSTEM_USER_SQL,
         crate::tickets::DEFAULT_GROUP_SQL
     ))

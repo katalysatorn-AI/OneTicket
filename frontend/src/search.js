@@ -42,6 +42,7 @@ async function userValues(extra) {
 export const FILTERS = [
   { key: 'type', aliases: ['kind', 'in'], hint: 'ticket, note, contact, user…', values: async () => Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label })) },
   { key: 'status', aliases: ['state'], hint: 'ticket status', values: async () => STATUSES.map((s) => ({ value: s, label: statusLabel(s) })) },
+  { key: 'priority', aliases: ['prio'], hint: 'P1 (highest) to P4', values: async () => [1, 2, 3, 4].map((p) => ({ value: `p${p}`, label: `P${p}` })) },
   {
     key: 'is',
     aliases: [],

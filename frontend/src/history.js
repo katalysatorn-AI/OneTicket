@@ -14,6 +14,9 @@ export const FIELD_LABELS = {
   group: 'Assignment group',
   assignee: 'Assignee',
   parent: 'Parent ticket',
+  impact: 'Users affected',
+  degradation: 'Degradation',
+  priority: 'Priority',
   resolve_children: 'Resolve children with this ticket',
   resolve_when_children_done: 'Resolve when all children are done',
 }
