@@ -4,6 +4,7 @@
 // OneTicket opens or resolves a ticket for that service.
 import { ref, onMounted, onUnmounted } from 'vue'
 import { api } from '../api'
+import CiPicker from './CiPicker.vue'
 
 const hooks = ref([])
 const error = ref('')
@@ -61,6 +62,21 @@ function remove(h) {
     run(() => api.deleteWebhookCheck(h.id))
   }
 }
+
+// Linking a service to a CI. Pangolin services are linked by name when one
+// CI has the same name; an admin's choice here always wins.
+const linking = ref(null) // the service id whose CI is being picked
+const picked = ref(null)
+function startLink(s) {
+  picked.value = null
+  linking.value = s.id
+}
+function linkCi(h, s, body) {
+  linking.value = null
+  run(() => api.setWebhookServiceCi(h.id, s.id, body))
+}
+const ciHint = (s) =>
+  s.ci_source === 'name' ? 'matched by name' : s.ci_source === 'manual' ? (s.ci ? 'linked by an admin' : 'never linked') : ''
 
 function forget(h, s) {
   if (confirm(`Forget ${s.name}? It's tracked again from its next call.${s.ticket ? ` ${s.ticket} stays as it is.` : ''}`)) {
@@ -150,7 +166,7 @@ function ago(iso) {
     </details>
 
     <table v-if="h.services.length" class="tickets">
-      <thead><tr><th>Status</th><th>Service</th><th>Since</th><th>Ticket</th><th></th></tr></thead>
+      <thead><tr><th>Status</th><th>Service</th><th>Since</th><th>CI</th><th>Ticket</th><th></th></tr></thead>
       <tbody>
         <tr v-for="s in h.services" :key="s.id">
           <td><span class="badge" :class="`monitor-${s.state}`">{{ s.state }}</span></td>
@@ -159,6 +175,21 @@ function ago(iso) {
             <div class="muted small">{{ s.last_status }}<template v-if="s.last_message"> · {{ s.last_message }}</template></div>
           </td>
           <td class="small"><span :title="s.state_changed_at">{{ ago(s.state_changed_at) }}</span></td>
+          <td class="small">
+            <template v-if="linking === s.id">
+              <CiPicker v-model="picked" hide-retired @update:model-value="(c) => c && linkCi(h, s, { ci_id: c.id })" />
+              <button class="link small" @click="linking = null">Cancel</button>
+            </template>
+            <template v-else>
+              <div v-if="s.ci"><RouterLink :to="`/cis/${s.ci}`" class="mono">{{ s.ci }}</RouterLink> {{ s.ci_name }}</div>
+              <div v-if="ciHint(s)" class="muted">{{ ciHint(s) }}</div>
+              <div class="row">
+                <button class="link small" @click="startLink(s)">{{ s.ci ? 'Change' : 'Link CI' }}</button>
+                <button v-if="s.ci" class="link small" @click="linkCi(h, s, { ci_id: null })">Unlink</button>
+                <button v-if="s.ci_source === 'manual'" class="link small" @click="linkCi(h, s, { match_by_name: true })">Match by name</button>
+              </div>
+            </template>
+          </td>
           <td><RouterLink v-if="s.ticket" :to="`/tickets/${s.ticket}`" class="mono">{{ s.ticket }}</RouterLink></td>
           <td class="forget"><button class="link small" @click="forget(h, s)">Forget</button></td>
         </tr>
