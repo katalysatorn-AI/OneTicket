@@ -8,9 +8,13 @@ Planned work, roughly in order of interest. Remove an item when its PR merges.
 
 1.0.0 promises a stable API, configuration and data model: after it, breaking changes need 2.0.0. These settle what is still moving and make changes safe to ship.
 
-- [ ] **Tests in CI.** Run `cargo test` and the frontend build on every pull request, so a failing test can't be merged or released (today `docker.yml` only builds the image).
-- [ ] **Ticket history (audit log).** Record every change to a ticket (field, old and new value, who, when), including changes made by the system user and resolve rules, and show it on the ticket page.
-- [ ] **Priority from users affected and degradation.** Priority isn't picked by hand: it follows from two fields, *users affected* (e.g. one person, a team, a site or department, everyone) and *degradation* (e.g. minor inconvenience, degraded or slow, partly unusable, completely down). A matrix in Settings maps each pair to P1–P4. Show it in lists and queues, and allow `priority:` in search. Health-check tickets set both from the outage.
+- [ ] **Tests in the repository.** The tests and the workflow that runs them live in the repo: a GitHub Actions workflow in `.github/workflows/` runs `cargo test` and the frontend build (and frontend tests, once there are some) on every pull request, so a failing test can't be merged or released. Today `docker.yml` only builds the image.
+- [ ] **Ticket history (audit log).** Record every change to a ticket (field, old and new value, who, when), including changes made by the system user and resolve rules, and show it on a separate **History** tab on the ticket page, leaving the main tab as it is.
+- [ ] **Priority from users affected and degradation.** Every ticket has two fields, *users affected* (e.g. one person, a team, a site or department, everyone) and *degradation* (e.g. minor inconvenience, degraded or slow, partly unusable, completely down), and a priority P1–P4. A matrix in Settings maps each pair to a priority. A site-wide setting, chosen by an admin, decides how the priority is set:
+  - **Automatic:** the priority always follows the matrix and can't be edited.
+  - **Suggested:** the matrix sets the priority, and whoever works the ticket can still change the P-value directly.
+
+  Show the priority in lists and queues, and allow `priority:` in search. Health-check tickets set both fields from the outage.
 - [ ] **Security review.** Webhook tokens, uploads (images, logo), OIDC and sessions, cookie settings, and rate limiting failed sign-ins.
 - [ ] **Restore drill.** Restore a backup from `data/backups/` into a scratch instance, check that it starts and the data is complete, and document the steps.
 - [ ] **Stable API reference.** Review docs-hub `08-api.md` as the 1.0 contract: consistent names and errors, nothing internal exposed.
