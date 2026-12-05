@@ -39,6 +39,8 @@ export const api = {
   // { title, saved_title, default_title, locked }: the instance's title.
   branding: () => request('GET', '/branding'),
   updateBranding: (b) => request('PUT', '/branding', b),
+  // Admin: {public, internal, change}, each '#rrggbb' or null for the default.
+  updateHistoryColours: (c) => request('PUT', '/branding/history-colours', c),
   uploadLogo: async (file) => {
     const res = await fetch('/api/branding/logo', {
       method: 'PUT',

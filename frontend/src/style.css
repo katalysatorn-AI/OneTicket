@@ -293,12 +293,15 @@ th button.link.sort { color: inherit; font-weight: inherit; white-space: nowrap;
 .notes { display: flex; flex-direction: column; gap: 10px; }
 /* Internal notes are amber, like a sticky note; public notes (sent to the
    contact) take the accent colour. Clearly different in both themes. */
-:root { --internal: #d4a017; }
-.notes > li { margin-bottom: 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--internal) 45%, var(--border)); border-left: 5px solid var(--internal); border-radius: 6px; background: color-mix(in srgb, var(--internal) 12%, var(--card)); }
-.notes > li.public { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--card)); }
-.badge.internal { background: color-mix(in srgb, var(--internal) 30%, var(--card)); color: var(--fg); }
-.badge.public { background: var(--accent); color: var(--on-accent); }
-.notes > li.change-row { border: 0; border-left: 2px dashed var(--border); border-radius: 0; background: none; padding: 2px 0 2px 14px; margin-left: 1px; color: var(--muted); font-size: 14px; }
+:root { --note-public: var(--accent); --note-internal: #d4a017; --note-change: #8b6fd6; }
+/* (The three can be changed by admins: branding.js sets them from
+   Settings > Personalisation.) */
+.notes > li { margin-bottom: 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--note-internal) 45%, var(--border)); border-left: 5px solid var(--note-internal); border-radius: 6px; background: color-mix(in srgb, var(--note-internal) 12%, var(--card)); }
+.notes > li.public { border-color: color-mix(in srgb, var(--note-public) 45%, var(--border)); border-left-color: var(--note-public); background: color-mix(in srgb, var(--note-public) 13%, var(--card)); }
+.badge.internal { background: color-mix(in srgb, var(--note-internal) 35%, var(--card)); color: var(--fg); }
+.badge.public { background: color-mix(in srgb, var(--note-public) 35%, var(--card)); color: var(--fg); }
+/* Changes (edits): lighter than notes, with their own colour. */
+.notes > li.change-row { border: 0; border-left: 3px solid var(--note-change); border-radius: 4px; background: color-mix(in srgb, var(--note-change) 9%, var(--card)); padding: 4px 10px 4px 12px; color: var(--muted); font-size: 14px; }
 .notes > li.change-row .change { color: var(--fg); }
 .entry-head { gap: 8px; }
 .notes > li:not(.change-row) .entry-head { padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
@@ -327,3 +330,6 @@ table.tickets th { background: var(--tint); }
 .table-wrap { max-width: 100%; overflow-x: auto; }
 .table-wrap > table { margin: 0; }
 .stack > *, .row > * { min-width: 0; }
+
+.colour-row { align-items: center; gap: 12px; }
+.colour-row input[type=color] { width: 44px; height: 36px; padding: 2px; flex: none; }

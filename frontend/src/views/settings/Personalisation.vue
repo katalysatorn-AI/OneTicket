@@ -1,7 +1,8 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { api } from '../../api'
-import { branding } from '../../branding'
+import { branding, HISTORY_COLOURS } from '../../branding'
+import { normalizeHex } from '../../theme'
 import BrandMark from '../../components/BrandMark.vue'
 
 // The instance's title, so environments (production, non-production, ...)
@@ -10,10 +11,36 @@ const title = ref('')
 const msg = ref('')
 const error = ref('')
 
+// History colours: edited here, previewed live, saved with "Save colours".
+const colours = ref({ public: '', internal: '', change: '' })
+const colourMsg = ref('')
+const colourError = ref('')
+function fill(b) {
+  for (const c of HISTORY_COLOURS) colours.value[c.key] = b.history_colours?.[c.key] || ''
+}
+// What the colour picker shows when a colour is on its default.
+function shown(c) {
+  return normalizeHex(colours.value[c.key]) || c.fallback || getComputedStyle(document.documentElement).getPropertyValue('--accent-light').trim() || '#2f6fde'
+}
+async function saveColours() {
+  colourMsg.value = colourError.value = ''
+  try {
+    const b = await api.updateHistoryColours(
+      Object.fromEntries(HISTORY_COLOURS.map((c) => [c.key, colours.value[c.key].trim() || null])),
+    )
+    Object.assign(branding, b)
+    fill(b)
+    colourMsg.value = 'Colours saved.'
+  } catch (e) {
+    colourError.value = e.message
+  }
+}
+
 onMounted(async () => {
   const b = await api.branding()
   Object.assign(branding, b)
   title.value = b.saved_title ?? ''
+  fill(b)
 })
 
 // Logo: picked file previews straight away and uploads on "Upload".
@@ -101,4 +128,30 @@ async function save() {
       <span v-if="logoError" class="error">{{ logoError }}</span>
     </div>
   </div>
+
+  <form class="card stack" @submit.prevent="saveColours">
+    <h3>History colours</h3>
+    <p class="muted small">
+      The colours that tell entries apart in a ticket's History, for everyone. They are mixed with the light or dark
+      background, so pick a clear, medium colour.
+    </p>
+    <div v-for="c in HISTORY_COLOURS" :key="c.key" class="row colour-row">
+      <input type="color" :aria-label="`${c.label}: pick a colour`" :value="shown(c)" @input="colours[c.key] = $event.target.value" />
+      <label class="grow">{{ c.label }}
+        <input v-model="colours[c.key]" class="mono hex" placeholder="Default" maxlength="7" />
+        <span class="hint">{{ c.hint }}</span>
+      </label>
+      <button v-if="colours[c.key]" type="button" class="link small" @click="colours[c.key] = ''">Use default</button>
+    </div>
+    <ul class="notes" :style="{ '--note-public': normalizeHex(colours.public) || undefined, '--note-internal': normalizeHex(colours.internal) || undefined, '--note-change': normalizeHex(colours.change) || undefined }">
+      <li class="public"><div class="row small entry-head"><strong>alex</strong><span class="badge public">Public</span></div><p class="note-body">A public note.</p></li>
+      <li class="change-row"><div class="row small entry-head"><strong>alex</strong></div><div class="change">Status: <del>Open</del> → <strong>In progress</strong></div></li>
+      <li><div class="row small entry-head"><strong>sam</strong><span class="badge internal">Internal</span></div><p class="note-body">An internal note.</p></li>
+    </ul>
+    <div class="row">
+      <button>Save colours</button>
+      <span v-if="colourMsg" class="ok">{{ colourMsg }}</span>
+      <span v-if="colourError" class="error">{{ colourError }}</span>
+    </div>
+  </form>
 </template>
