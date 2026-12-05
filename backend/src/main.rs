@@ -1,6 +1,7 @@
 mod auth;
 mod audit;
 mod autoclose;
+mod priority;
 mod branding;
 mod cis;
 mod config;
@@ -101,6 +102,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/smtp", smtp::router())
         .nest("/note-email", notes::settings_router())
         .nest("/ticket-settings", autoclose::settings_router())
+        .nest("/priority", priority::router())
         .nest("/monitors", monitors::router())
         .nest("/webhook-checks", webhooks::router())
         .nest("/webhooks", webhooks::receiver())
