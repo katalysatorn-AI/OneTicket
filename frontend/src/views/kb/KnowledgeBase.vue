@@ -1,64 +1,60 @@
 <script setup>
-// The knowledge base for staff (backend kb.rs): search, filter, add.
-import { ref, watch } from 'vue'
+// The knowledge base for staff (backend kb.rs): a folder tree beside the
+// folder or article that's open (child routes KbFolder and KbArticle).
+import { ref, computed, provide, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api } from '../../api'
+import { buildTree, folderTrail } from '../../kb'
+import KbTree from '../../components/KbTree.vue'
 
-const q = ref('')
-const status = ref('')
-const articles = ref(null)
+const route = useRoute()
+const data = ref(null)
 const error = ref('')
-let timer
+const open = ref(new Set(JSON.parse(localStorage.getItem('kb-open') || '[]')))
 
-async function load() {
+async function reload() {
   try {
-    articles.value = await api.kbArticles(q.value, status.value)
+    data.value = await api.kbTree()
     error.value = ''
   } catch (e) {
     error.value = e.message
   }
 }
-watch([q, status], () => {
-  clearTimeout(timer)
-  timer = setTimeout(load, 250)
-}, { immediate: true })
+reload()
+// Child views reload the tree after a change, and read the folders.
+provide('kb', { reload, data })
 
-const when = (iso) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' })
+const tree = computed(() => data.value && buildTree(data.value.folders, data.value.articles))
+const activeFolder = computed(() => {
+  if (route.query.folder) return Number(route.query.folder)
+  return data.value?.articles.find((a) => a.id === route.params.id)?.folder_id ?? null
+})
+
+function save() {
+  localStorage.setItem('kb-open', JSON.stringify([...open.value]))
+}
+function toggle(id) {
+  open.value.has(id) ? open.value.delete(id) : open.value.add(id)
+  save()
+}
+// Open the tree down to whatever is shown.
+watch([activeFolder, data], () => {
+  if (!data.value || activeFolder.value == null) return
+  for (const id of folderTrail(data.value.folders, activeFolder.value)) open.value.add(id)
+  save()
+}, { immediate: true })
 </script>
 
 <template>
-  <div class="stack">
-    <div class="row between">
-      <h1>Knowledge base</h1>
-      <RouterLink to="/kb/new" class="button">New article</RouterLink>
-    </div>
-    <p class="muted small">
-      Articles for resolvers and users. Published public articles also show on the service portal; insert one into a
-      note with <em>Insert article</em>.
-    </p>
-    <div class="row">
-      <input v-model="q" type="search" placeholder="Search articles, or KB00001…" aria-label="Search articles" />
-      <select v-model="status" aria-label="Status" style="width:auto">
-        <option value="">All</option>
-        <option value="published">Published</option>
-        <option value="draft">Drafts</option>
-      </select>
-    </div>
-    <p v-if="error" class="error">{{ error }}</p>
-    <p v-else-if="!articles" class="muted">Loading…</p>
-    <template v-else>
-      <RouterLink v-for="a in articles" :key="a.id" :to="`/kb/${a.id}`" class="card stack kb-item">
-        <div class="row between">
-          <strong><span class="mono muted">{{ a.id }}</span> {{ a.title }}</strong>
-          <span class="row small">
-            <span v-if="a.status === 'draft'" class="badge blocked">Draft</span>
-            <span v-if="a.audience === 'internal'" class="badge">Internal</span>
-            <span class="muted">{{ when(a.updated_at) }}</span>
-          </span>
-        </div>
-        <span v-if="a.category" class="muted small">{{ a.category }}</span>
-        <span v-if="a.excerpt" class="small">{{ a.excerpt }}</span>
-      </RouterLink>
-      <p v-if="!articles.length" class="muted">{{ q ? `No article matches “${q}”.` : 'No articles yet.' }}</p>
-    </template>
+  <div class="kb-layout">
+    <aside class="kb-side card">
+      <RouterLink to="/kb" class="kb-home"><strong>Knowledge base</strong></RouterLink>
+      <p v-if="error" class="error small">{{ error }}</p>
+      <KbTree v-else-if="tree" :node="tree" :open="open" :active="route.params.id ?? null" :active-folder="activeFolder"
+              folder-links show-status @toggle="toggle" />
+    </aside>
+    <main class="kb-main">
+      <RouterView :key="route.params.id ?? 'folder'" />
+    </main>
   </div>
 </template>

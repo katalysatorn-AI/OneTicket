@@ -1,19 +1,22 @@
 <script setup>
 // One knowledge base article: read, or edit (also for a new one).
-import { ref, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, watch, inject } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { api } from '../../api'
 import { session } from '../../session'
 import { renderMarkdown } from '../../markdown'
 import MarkdownEditor from '../../components/MarkdownEditor.vue'
+import { folderOptions } from '../../kb'
 
 const props = defineProps({ id: { type: String, required: true } })
+const route = useRoute()
 const router = useRouter()
+const kb = inject('kb')
 const article = ref(null)
 const form = ref(null)
 const error = ref('')
 const saving = ref(false)
-const categories = ref([])
+const folders = computed(() => folderOptions(kb.data.value?.folders ?? []))
 const isNew = computed(() => props.id === 'new')
 
 function startEdit() {
@@ -21,11 +24,10 @@ function startEdit() {
   form.value = {
     title: a?.title ?? '',
     body: a?.body ?? '',
-    category: a?.category ?? '',
+    folder_id: a ? a.folder_id : route.query.folder ? Number(route.query.folder) : null,
     status: a?.status ?? 'draft',
     audience: a?.audience ?? 'public',
   }
-  api.kbCategories().then((c) => (categories.value = c)).catch(() => {})
 }
 
 watch(
@@ -49,6 +51,7 @@ async function save() {
   try {
     const a = isNew.value ? await api.createKbArticle(form.value) : await api.updateKbArticle(props.id, form.value)
     form.value = null
+    kb.reload()
     if (isNew.value) router.replace(`/kb/${a.id}`)
     else article.value = a
   } catch (e) {
@@ -59,14 +62,16 @@ async function save() {
 }
 
 function cancel() {
-  if (isNew.value) router.push('/kb')
+  if (isNew.value) router.back()
   else form.value = null
 }
 
 async function remove() {
   if (!confirm(`Delete ${article.value.id} “${article.value.title}”?`)) return
+  const folder = article.value.folder_id
   await api.deleteKbArticle(props.id)
-  router.push('/kb')
+  await kb.reload()
+  router.push(folder ? `/kb?folder=${folder}` : '/kb')
 }
 
 const canDelete = computed(() => article.value && (session.user?.is_admin || article.value.created_by_id === session.user?.id))
@@ -75,15 +80,16 @@ const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medi
 
 <template>
   <div class="stack">
-    <RouterLink to="/kb" class="small">← Knowledge base</RouterLink>
     <p v-if="error && !form" class="error">{{ error }}</p>
 
     <form v-if="form" class="card stack" @submit.prevent="save">
       <h1 class="card-title">{{ isNew ? 'New article' : `Edit ${article.id}` }}</h1>
       <label>Title <input v-model="form.title" required maxlength="200" placeholder="How to reset your VPN client" /></label>
-      <label>Category
-        <input v-model="form.category" maxlength="60" list="kb-categories" placeholder="e.g. Network" />
-        <datalist id="kb-categories"><option v-for="c in categories" :key="c" :value="c" /></datalist>
+      <label>Folder
+        <select v-model="form.folder_id">
+          <option :value="null">(top level)</option>
+          <option v-for="o in folders" :key="o.id" :value="o.id">{{ '\u00a0\u00a0'.repeat(o.depth) }}{{ o.name }}</option>
+        </select>
       </label>
       <div class="field"><span>Text</span><MarkdownEditor v-model="form.body" :rows="14" no-images="Articles can't hold images yet: describe the steps in words, or link to a page." placeholder="Steps, screenshots described in words, links…" /></div>
       <div class="grid2">
@@ -118,7 +124,7 @@ const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medi
       <p class="muted small">
         <span v-if="article.status === 'draft'" class="badge blocked">Draft</span>
         <span v-if="article.audience === 'internal'" class="badge">Staff only</span>
-        <template v-if="article.category"> {{ article.category }} ·</template>
+        <template v-if="article.folder"> 📁 {{ article.folder }} ·</template>
         Updated {{ when(article.updated_at) }}<template v-if="article.updated_by"> by {{ article.updated_by }}</template>
       </p>
       <div class="markdown" v-html="renderMarkdown(article.body)" />

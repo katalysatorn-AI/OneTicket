@@ -188,14 +188,18 @@ export const api = {
   updateMailIn: (s) => request('PUT', '/mail-in', s),
   // Check the mailbox now: { handled, error }.
   checkMailIn: () => request('POST', '/mail-in/check'),
-  // Knowledge base: [{ id, title, category, status, audience, excerpt, updated_at }], best matches first.
+  // Knowledge base: [{ id, title, folder, status, audience, excerpt, updated_at }], best matches first.
   kbArticles: (q = '', status = '') => request('GET', `/kb?${new URLSearchParams({ q, ...(status ? { status } : {}) })}`),
-  // { id, title, body, category, status ('draft' | 'published'), audience ('public' | 'internal'), created_by, updated_by, ... }
+  // { id, title, body, folder_id, folder (its path), status ('draft' | 'published'), audience ('public' | 'internal'), created_by, updated_by, ... }
   kbArticle: (id) => request('GET', `/kb/${id}`),
   createKbArticle: (a) => request('POST', '/kb', a),
   updateKbArticle: (id, a) => request('PUT', `/kb/${id}`, a),
   deleteKbArticle: (id) => request('DELETE', `/kb/${id}`),
-  kbCategories: () => request('GET', '/kb-categories'),
+  // { folders: [{ id, name, parent_id }], articles: [{ id, title, folder_id, status, audience }] }
+  kbTree: () => request('GET', '/kb/tree'),
+  createKbFolder: (f) => request('POST', '/kb-folders', f),
+  updateKbFolder: (id, f) => request('PUT', `/kb-folders/${id}`, f),
+  deleteKbFolder: (id) => request('DELETE', `/kb-folders/${id}`),
   // Outgoing webhooks (admin): [{ id, name, enabled, format, url_hint, has_secret, events, group_id, max_priority,
   // last_sent_at, last_status, last_error }]. url and secret are write-only.
   outgoingWebhooks: () => request('GET', '/outgoing-webhooks'),

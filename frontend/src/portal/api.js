@@ -26,6 +26,7 @@ export const portalApi = {
   // Help articles: published, public knowledge base articles.
   kbArticles: (q = '', limit = 50) => request('GET', `/portal/kb?${new URLSearchParams({ q, limit })}`),
   kbArticle: (id) => request('GET', `/portal/kb/${id}`),
+  kbTree: () => request('GET', '/portal/kb/tree'),
   // Contacts with an emailed link (no sign-in).
   redeemContactLink: (token) => request('POST', '/portal/contact/redeem', { token }),
   contactTicket: () => request('GET', '/portal/contact/ticket'),
