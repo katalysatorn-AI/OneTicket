@@ -33,6 +33,7 @@ mod search;
 mod smtp;
 mod mail_in;
 mod hooks_out;
+mod kb;
 mod tickets;
 mod users;
 mod verify;
@@ -142,6 +143,8 @@ async fn main() -> anyhow::Result<()> {
         .nest("/smtp", smtp::router())
         .nest("/mail-in", mail_in::router())
         .nest("/outgoing-webhooks", hooks_out::router())
+        .nest("/kb", kb::router())
+        .nest("/kb-categories", kb::categories_router())
         .nest("/note-email", notes::settings_router())
         .nest("/ticket-settings", autoclose::settings_router())
         .nest("/priority", priority::router())
