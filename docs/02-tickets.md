@@ -26,6 +26,15 @@ When other people have the same ticket open, a line above the ticket shows each 
 
 This is kept in memory only, never in the database. After a restart it fills back in within 15 seconds.
 
+## Queues
+
+A **queue** is a saved filter: a name and a ticket query. Queues are listed beside the ticket list, under *All tickets*, each with how many tickets it holds now. Picking one shows its tickets, and they update live.
+
+- Anyone can create a queue with **+ New queue**, or with **Save as queue** on the [search page](04-search.md).
+- Define it with the **Simple** fields (status, group, assignee, contact, words, top-level only), or in **Search syntax** with any [search filter](04-search.md#filters), e.g. `is:open group:"Service desk" assigned:none`. The editor switches between the two while the query still fits the fields, and shows how many tickets match and any problems as you type.
+- A queue is worked out for whoever looks at it: `assigned:me` (or *Me* in the Assignee field) shows each person their own tickets.
+- **Sharing:** the queue's creator can share it with people and with groups. Group members see it for as long as they're in the group. Only the creator, or an admin, can edit or delete it; everyone else sees *shared by …*. If the creator's account is deleted, the queue stays, and admins can manage it.
+
 ## Cascading
 
 A ticket has at most one parent and any number of children, to any depth. The *Child tickets* and *Parent tickets* tabs on a ticket list them, and each tab can open a new ticket on that side.

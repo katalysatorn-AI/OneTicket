@@ -26,9 +26,12 @@ Filters are written inline. Typing a filter name and a colon offers its values.
 | `assigned:` | `assigned:blair`, `assigned:me`, `assigned:none` | the assignee, by username or (part of) their name or email |
 | `by:` | `by:sam` | who opened the ticket or wrote the note |
 | `contact:` | `contact:"Ann Lee"` | any of the ticket's contacts, by name or email |
-| `parent:` | `parent:TICK00012` | child tickets of a ticket |
+| `group:` | `group:"Service desk"`, `group:none` | the ticket's assignment group, by name (`team:` works too) |
+| `parent:` | `parent:TICK00012`, `parent:none` | child tickets of a ticket; `none` for top-level tickets |
 | `after:` / `before:` | `after:2026-11-01`, `after:7d`, `before:today` | when it was created |
 
 - Put `-` in front of a filter to negate it (`-is:done`).
 - Ticket filters also apply to notes, through the note's ticket, and leave out the kinds they can't apply to (a contact has no assignee).
 - An unknown filter value is left out with a warning; an unknown filter name is searched as text.
+
+To keep a search, use **Save as queue** at the top of the search page. It opens the [queue](02-tickets.md#queues) editor with the query filled in.
