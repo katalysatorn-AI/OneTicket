@@ -7,11 +7,11 @@ Documentation lives in two places:
 - `README.md`: short, for people who want to run OneTicket themselves
   (features, quick start, `.env` configuration, reverse proxy, backups).
   Keep it concise; don't add feature detail or the API there.
-- **docs-hub project `oneticket`** (`/opt/stacks/docs/data/oneticket/`, or
-  `$DOCS_HUB_URL/api/raw/oneticket/...` with `$DOCS_HUB_TOKEN`): the full
+- **`docs/`** (served by docs-hub as project `oneticket`): the full
   documentation. Pages: `01-installation`, `02-tickets`, `03-contacts`,
   `04-search`, `05-authentication`, `06-users-groups-settings`,
-  `07-health-checks`, `08-api`, `09-development`, `10-cis`. Read it for detail.
+  `07-health-checks`, `08-api`, `09-development`, `10-cis`,
+  `11-service-portal`, `12-knowledge-base`. Read it for detail.
 
 ## Response style
 
@@ -89,7 +89,7 @@ Conventions:
   `BadRequest`, `Conflict`, `Internal`). Internal errors are logged and
   returned as a generic message.
 - New API endpoints get a method in `frontend/src/api.js` and a row in the
-  docs-hub API reference (`oneticket/08-api.md`).
+  API reference (`docs/08-api.md`).
 
 ## Auth and security
 
@@ -212,7 +212,7 @@ database. Treat that data as live:
 - **Parallel work uses git worktrees** (`git worktree add`), one per branch,
   so separate pieces of work never share a working tree.
 - When behaviour, configuration or the API changes, update the matching
-  docs-hub page in the same piece of work, and `README.md` only if it affects
-  installation or configuration. docs-hub isn't in git, so mention the docs
-  update in the PR description.
+  page under `docs/` in the same PR, and `README.md` only if it affects
+  installation or configuration. docs-hub shows `docs/` from `main` after the
+  merge.
 - Never commit `.env`, `data/`, `secret.key` or database files.
