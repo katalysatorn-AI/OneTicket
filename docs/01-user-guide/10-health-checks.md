@@ -54,7 +54,7 @@ Services are named by kind and name in Pangolin (`resource:plex`), so renaming o
 
 ## Linking checks to CIs
 
-A health check can say which [CI](10-cis.md) it watches. Its outage tickets then come with that CI: it is added when the ticket is opened, reopened or noted, unless the CI is retired.
+A health check can say which [CI](06-cis.md) it watches. Its outage tickets then come with that CI: it is added when the ticket is opened, reopened or noted, unless the CI is retired.
 
 - **URL checks:** pick the CI in the check's *Edit* form.
 - **No CI yet?** When you search for a CI here (for a URL check, or under *Link Configuration Item* for a webhook service) and none matches, **Create "…"** makes one on the spot: give it a kind and an owner group, then **Create and link** creates it with the name you searched for and links it to the check.
@@ -69,7 +69,7 @@ When a webhook reports a service **down** and the service has **no CI** (and an 
 
 The task ticket has a **Configuration Item for this service** card:
 
-- **Create a new CI**, with the service's name filled in, a kind and an owner group (the usual [CI rules](10-cis.md#who-can-do-what) apply), or
+- **Create a new CI**, with the service's name filled in, a kind and an owner group (the usual [CI rules](06-cis.md#who-can-do-what) apply), or
 - **Link an existing CI.**
 
 Either way the service is linked to the CI (as an admin's choice, so it sticks), the CI is added to the service's open outage ticket, and the task is resolved with a note. Admins can choose **no CI** instead. The task also resolves itself when the service is linked in Settings, or when a CI with the service's name matches it on a later alert.

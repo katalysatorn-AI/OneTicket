@@ -41,7 +41,7 @@ Releases are git tags `vX.Y.Z`; pushing one publishes `X.Y.Z`, `X.Y`, `X` and `l
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ONETICKET_PORT` | `8470` | Host port the app is published on |
-| `ONETICKET_PORTAL_PORT` | `8480` | Host port the [service portal](11-service-portal.md) is published on |
+| `ONETICKET_PORTAL_PORT` | `8480` | Host port the [service portal](04-service-portal.md) is published on |
 | `PORTAL_PORT` | `8480` | The portal's port inside the container; `off` turns the portal off |
 | `PORTAL_PUBLIC_URL` | – | The portal's public address, e.g. `https://help.example.com`, for its OIDC callback; else taken from `X-Forwarded-Proto`/`Host` |
 | `ONETICKET_DATA_DIR` | `./data` | Host directory holding `oneticket.db`; must be writable by UID 10001 |
@@ -67,7 +67,7 @@ Inside the container `PORT`, `DB_PATH` and `STATIC_DIR` are set by the Dockerfil
 
 ## Reverse proxy
 
-Proxy the app's site to `http://<host>:8470` and the [service portal](11-service-portal.md)'s site to `http://<host>:8480`. The API is under `/api`; everything else is the single-page app, which falls back to `index.html` (on the portal: `portal.html`) for client-side routes. Example (Caddy):
+Proxy the app's site to `http://<host>:8470` and the [service portal](04-service-portal.md)'s site to `http://<host>:8480`. The API is under `/api`; everything else is the single-page app, which falls back to `index.html` (on the portal: `portal.html`) for client-side routes. Example (Caddy):
 
 ```
 tickets.example.com {
@@ -198,4 +198,4 @@ If startup fails with `migration N was previously applied but is missing in the 
 
 ### Upgrading past migration 12 (email trust)
 
-Emails must now be unique. The migration clears duplicates, keeping the email on the user with a linked SSO identity, or else the oldest user. Existing emails count as set by an administrator, so they can be used for SSO adoption. Before relying on adoption, check the emails of local accounts that have no SSO identity. See [Authentication](05-authentication.md#email-adoption-trade-off).
+Emails must now be unique. The migration clears duplicates, keeping the email on the user with a linked SSO identity, or else the oldest user. Existing emails count as set by an administrator, so they can be used for SSO adoption. Before relying on adoption, check the emails of local accounts that have no SSO identity. See [Authentication](08-authentication.md#email-adoption-trade-off).

@@ -4,7 +4,7 @@ The service portal is a simpler app where people **raise requests** and **follow
 
 ## Signing in
 
-Anyone with a OneTicket account signs in to the portal: a local password or any [OIDC provider](05-authentication.md). For SSO, set `PORTAL_PUBLIC_URL` and register the portal's callback at the provider too: `<PORTAL_PUBLIC_URL>/api/auth/oidc/<slug>/callback`.
+Anyone with a OneTicket account signs in to the portal: a local password or any [OIDC provider](08-authentication.md). For SSO, set `PORTAL_PUBLIC_URL` and register the portal's callback at the provider too: `<PORTAL_PUBLIC_URL>/api/auth/oidc/<slug>/callback`.
 
 The portal has its own session: signing in or out there doesn't touch the main app. It only serves its own API, sign-in and branding; the staff API isn't reachable on its port.
 

@@ -28,7 +28,7 @@ Filters are written inline. Typing a filter name and a colon offers its values.
 | `by:` | `by:sam` | who opened the ticket or wrote the note |
 | `contact:` | `contact:"Ann Lee"` | any of the ticket's contacts, by name or email |
 | `group:` | `group:"Service desk"`, `group:none` | the ticket's assignment group, by name (`team:` works too) |
-| `ci:` | `ci:CI00003`, `ci:Plex`, `ci:none` | any of the ticket's [CIs](10-cis.md), by ID or name (`asset:` works too) |
+| `ci:` | `ci:CI00003`, `ci:Plex`, `ci:none` | any of the ticket's [CIs](06-cis.md), by ID or name (`asset:` works too) |
 | `cikind:` | `cikind:server` | tickets about a CI of that kind. (`kind:` is taken: it means `type:`) |
 | `parent:` | `parent:TICK00012`, `parent:none` | child tickets of a ticket; `none` for top-level tickets |
 | `after:` / `before:` | `after:2026-11-01`, `after:7d`, `before:today` | when it was created |
