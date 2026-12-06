@@ -33,7 +33,6 @@ Releases are git tags `vX.Y.Z`; pushing one publishes `X.Y.Z`, `X.Y`, `X` and `l
 
 `compose.yml` runs the published image. Add extra files with `COMPOSE_FILE` in `.env` (separated by `:`):
 
-- **`compose.autoupdate.yml`**: updates OneTicket by itself. See [Automatic updates](#automatic-updates).
 - **`compose.build.yml`**: builds the image from the checkout instead of pulling it, for development. It also renames the container (`ONETICKET_CONTAINER`, default `oneticket-dev`), so a development instance never replaces production.
 
 ## Configuration (`.env`)
@@ -58,9 +57,8 @@ Releases are git tags `vX.Y.Z`; pushing one publishes `X.Y.Z`, `X.Y`, `X` and `l
 | `RUST_LOG` | `info` | Log level |
 | `ONETICKET_TAG` | `latest` | Image tag to run, see [Image tags](#image-tags) |
 | `COMPOSE_FILE` | `compose.yml` | Extra compose files, see [Compose files](#compose-files) |
-| `ONETICKET_DIR` | – | `compose.autoupdate.yml` only, required: absolute path of the directory holding `compose.yml` and `.env` |
-| `ONETICKET_UPDATE_INTERVAL` | `300` | `compose.autoupdate.yml` only: seconds between checks for a new image |
-| `ONETICKET_KEEP_BACKUPS` | `10` | `compose.autoupdate.yml` only: pre-update database backups to keep |
+| `BACKUP_KEEP` | `10` | Database backups taken on start before migrations, in `data/backups/`, to keep. `0` turns them off. See [Backups before migrations](#backups-before-migrations) |
+| `ONETICKET_AUTOUPDATE` | `true` | Value of the `autoupdate.enable` label on the container, for a label-based updater. See [Automatic updates](#automatic-updates) |
 | `ONETICKET_CONTAINER` | `oneticket-dev` | `compose.build.yml` only: container name |
 
 Inside the container `PORT`, `DB_PATH` and `STATIC_DIR` are set by the Dockerfile and `compose.yml`; you don't normally change them.
@@ -131,6 +129,10 @@ Back up the data directory: `oneticket.db` (in WAL mode, so include the `-wal` /
 
 An encrypted database can't be copied with `sqlite3 .backup`. Stop the container and copy the files instead.
 
+### Backups before migrations
+
+When a new version has database migrations, OneTicket backs up the database on start before running them: to `data/backups/oneticket-<time>-before-<version>.db`, keeping the newest `BACKUP_KEEP` (default 10). The copy is complete on its own (the WAL is written into it first) and stays encrypted with the same `data.key`. If the backup fails, OneTicket doesn't start, and the database is left as it was. Starts without new migrations make no backup.
+
 ## Restoring a backup
 
 Practise this before you need it: a backup you haven't restored is only a hope.
@@ -185,12 +187,7 @@ Database migrations run automatically at startup and can't be undone, so back up
 
 ### Automatic updates
 
-With `COMPOSE_FILE=compose.yml:compose.autoupdate.yml` and `ONETICKET_DIR` set in `.env`, a second container, `oneticket-updater` (`docker:cli`, running `deploy/autoupdate.sh`), keeps OneTicket on the newest image of `ONETICKET_TAG`. Every `ONETICKET_UPDATE_INTERVAL` seconds it pulls the image. When the image changed, it:
-
-1. backs up `oneticket.db` to `data/backups/oneticket-<time>-before-<version>.db`, keeping the newest `ONETICKET_KEEP_BACKUPS`. An unencrypted database is copied with `sqlite3 .backup`. An encrypted one is copied with OneTicket stopped (it is about to be replaced anyway), with its `-wal` file, and the backup stays encrypted;
-2. recreates the `oneticket` container only.
-
-If the backup fails, it doesn't update. It needs the Docker socket and mounts `ONETICKET_DIR` at the same path, so relative paths in `.env` mean the same inside it. Follow it with `docker logs -f oneticket-updater`.
+`compose.yml` labels the container `autoupdate.enable=true` (set `ONETICKET_AUTOUPDATE=false` in `.env` to turn it off). Any updater that follows that label (one that pulls the container's image tag and recreates the container on a new image) keeps OneTicket up to date. Because OneTicket [backs up the database before migrations](#backups-before-migrations) itself, the updater needs no backup step.
 
 With `ONETICKET_TAG=latest` only releases are deployed, never unreleased `main`.
 

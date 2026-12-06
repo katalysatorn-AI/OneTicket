@@ -32,6 +32,9 @@ pub struct Config {
     pub data_key: Option<String>,
     /// The previous database key, for rotating it.
     pub old_data_key: Option<String>,
+    /// BACKUP_KEEP: how many pre-migration backups to keep in
+    /// `<data dir>/backups/` (default 10; 0 turns the backups off).
+    pub backup_keep: usize,
     /// ONETICKET_TITLE: the instance's title, overriding the one set in
     /// Settings (see branding.rs).
     pub title: Option<String>,
@@ -61,6 +64,7 @@ impl Config {
             encrypt_data: None,
             data_key: None,
             old_data_key: None,
+            backup_keep: 10,
             title: None,
         }
     }
@@ -85,6 +89,7 @@ impl Config {
             encrypt_data: std::env::var("ENCRYPT_DATA").ok().filter(|v| !v.is_empty()).map(|v| matches!(v.as_str(), "1" | "true" | "yes")),
             data_key: std::env::var("DATA_KEY").ok().filter(|v| !v.is_empty()),
             old_data_key: std::env::var("OLD_DATA_KEY").ok().filter(|v| !v.is_empty()),
+            backup_keep: std::env::var("BACKUP_KEEP").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(10),
             title: std::env::var("ONETICKET_TITLE").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
         })
     }

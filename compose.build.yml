@@ -8,3 +8,6 @@ services:
     image: oneticket:dev
     pull_policy: build
     container_name: ${ONETICKET_CONTAINER:-oneticket-dev}
+    # A local build is never in a registry: don't let an updater pull it.
+    labels:
+      autoupdate.enable: "false"
