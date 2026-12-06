@@ -53,7 +53,7 @@ The container on port **8470** serves the real database in `./data`. Treat it as
 
 ## Releasing
 
-Versions follow SemVer and are bumped in the PR (`backend/Cargo.toml`, `Cargo.lock`, `frontend/package.json`, `package-lock.json`). After the PR merges, tag the merge commit `vX.Y.Z`, push the tag and create the GitHub release. The tag build publishes the image as `X.Y.Z`, `X.Y` and `latest`, and production's auto-updater picks it up within `ONETICKET_UPDATE_INTERVAL`.
+Versions follow SemVer and are bumped in the PR (`backend/Cargo.toml`, `Cargo.lock`, `frontend/package.json`, `package-lock.json`). After the PR merges, tag the merge commit `vX.Y.Z`, push the tag and create the GitHub release. The tag build publishes the image as `X.Y.Z`, `X.Y` and `latest`, and production's label-based updater picks it up within a few minutes (OneTicket backs up the database before migrating).
 
 ## Tests
 

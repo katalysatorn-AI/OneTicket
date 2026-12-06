@@ -184,12 +184,64 @@ pub async fn connect(config: &Config) -> anyhow::Result<(SqlitePool, bool)> {
             true => format!("could not open {db_path}: is DATA_KEY / data.key the key it was encrypted with?"),
             false => format!("could not open {db_path}"),
         })?;
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    let migrator = sqlx::migrate!("./migrations");
+    if state.is_some() && config.backup_keep > 0 && pending_migrations(&pool, &migrator).await? > 0 {
+        let backup = backup(&pool, path, config.backup_keep)
+            .await
+            .context("backup before migrating failed: not starting, so the database is left as it was")?;
+        tracing::info!("backed up {db_path} to {} before migrating", backup.display());
+    }
+    migrator.run(&pool).await?;
     if encrypt {
         sqlx::query("UPDATE app_settings SET encryption_requested = 0 WHERE id = 1").execute(&pool).await?;
     }
     tracing::info!("database ready at {db_path}{}", if encrypt { " (encrypted)" } else { "" });
     Ok((pool, encrypt))
+}
+
+/// How many of the build's migrations the database has not had yet.
+async fn pending_migrations(pool: &SqlitePool, migrator: &sqlx::migrate::Migrator) -> anyhow::Result<usize> {
+    let exists: bool = sqlx::query_scalar("SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'")
+        .fetch_one(pool)
+        .await?;
+    if !exists {
+        return Ok(migrator.iter().count());
+    }
+    let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success").fetch_all(pool).await?;
+    Ok(migrator.iter().filter(|m| !m.migration_type.is_down_migration() && !applied.contains(&m.version)).count())
+}
+
+/// Copies the database to `<dir>/backups/oneticket-<time>-before-<version>.db`
+/// and keeps the newest `keep`. Runs at startup, before anything else uses the
+/// database: the WAL is checkpointed into the file first, so the copy is
+/// complete on its own. An encrypted database stays encrypted with its key.
+async fn backup(pool: &SqlitePool, path: &Path, keep: usize) -> anyhow::Result<PathBuf> {
+    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(pool).await?;
+    let dir = path.with_file_name("backups");
+    std::fs::create_dir_all(&dir)?;
+    let name = format!(
+        "oneticket-{}-before-{}.db",
+        chrono::Utc::now().format("%Y%m%dT%H%M%SZ"),
+        env!("CARGO_PKG_VERSION")
+    );
+    let dest = dir.join(name);
+    let tmp = sibling(&dest, ".partial");
+    std::fs::copy(path, &tmp)?;
+    std::fs::rename(&tmp, &dest)?;
+    // Newest first by name (the time sorts), then drop the rest.
+    let mut old: Vec<PathBuf> = std::fs::read_dir(&dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("oneticket-") && n.ends_with(".db"))
+        })
+        .collect();
+    old.sort();
+    old.reverse();
+    for p in old.into_iter().skip(keep) {
+        let _ = std::fs::remove_file(sibling(&p, "-wal"));
+        let _ = std::fs::remove_file(&p);
+    }
+    Ok(dest)
 }
 
 #[cfg(test)]
@@ -282,6 +334,61 @@ mod tests {
         assert!(encrypted);
         pool.close().await;
         assert_eq!(is_plain(&path).unwrap(), Some(false));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn backups_are_encrypted_complete_copies() {
+        let path = scratch();
+        let backups = path.with_file_name("backups");
+        let count = || std::fs::read_dir(&backups).map(|d| d.count()).unwrap_or(0);
+        // A new install has nothing to back up.
+        let (pool, _) = connect(&config(&path, None, Some(7), None)).await.unwrap();
+        sqlx::query("INSERT INTO tickets (title) VALUES ('kept')").execute(&pool).await.unwrap();
+        let before = titles(&pool).await;
+        assert_eq!(pending_migrations(&pool, &sqlx::migrate!("./migrations")).await.unwrap(), 0);
+        let last: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations").fetch_one(&pool).await.unwrap();
+        pool.close().await;
+        assert_eq!(count(), 0);
+        // Starting again with nothing to migrate makes no backup.
+        let (pool, _) = connect(&config(&path, None, Some(7), None)).await.unwrap();
+        assert_eq!(count(), 0, "no pending migration, no backup");
+        assert_eq!(pending_migrations(&pool, &sqlx::migrate!("./migrations")).await.unwrap(), 0);
+        let b = backup(&pool, &path, 10).await.unwrap();
+        pool.close().await;
+        assert_eq!(count(), 1);
+        assert!(b.file_name().unwrap().to_str().unwrap().contains(&format!("-before-{}.db", env!("CARGO_PKG_VERSION"))));
+        // The backup is encrypted and opens with the same key, with the data in it.
+        assert_eq!(is_plain(&b).unwrap(), Some(false));
+        let key = DataKey::from_base64(&B64.encode([7u8; 32])).unwrap();
+        let mut conn = open_with(&b, &key.hex()).await.unwrap();
+        let got: Vec<String> = sqlx::query_scalar("SELECT title FROM tickets ORDER BY id").fetch_all(&mut conn).await.unwrap();
+        assert_eq!(got, before);
+        let v: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations").fetch_one(&mut conn).await.unwrap();
+        assert_eq!(v, last);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn pending_migrations_are_detected_and_backups_rotate() {
+        let path = scratch();
+        let (pool, _) = connect(&config(&path, None, Some(9), None)).await.unwrap();
+        let migrator = sqlx::migrate!("./migrations");
+        let total = migrator.iter().count();
+        let last: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations").fetch_one(&pool).await.unwrap();
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = ?").bind(last).execute(&pool).await.unwrap();
+        assert_eq!(pending_migrations(&pool, &migrator).await.unwrap(), 1);
+        sqlx::query("DROP TABLE _sqlx_migrations").execute(&pool).await.unwrap();
+        assert_eq!(pending_migrations(&pool, &migrator).await.unwrap(), total);
+        // Keep the newest 2.
+        for _ in 0..4 {
+            backup(&pool, &path, 2).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        }
+        let n = std::fs::read_dir(path.with_file_name("backups")).unwrap().count();
+        assert_eq!(n, 2);
+        pool.close().await;
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

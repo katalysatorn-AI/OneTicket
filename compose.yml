@@ -2,7 +2,6 @@
 # latest (newest release, the default), a release like 0.3 or 0.3.0, or edge
 # (main). Optional extras, chosen with COMPOSE_FILE in .env:
 #   compose.build.yml       build from this checkout instead (development)
-#   compose.autoupdate.yml  pull new images and redeploy by itself
 services:
   oneticket:
     image: ghcr.io/katalysatorn/oneticket:${ONETICKET_TAG:-latest}
@@ -23,3 +22,7 @@ services:
     volumes:
       # Where the SQLite database lives on the host. Set ONETICKET_DATA_DIR in .env.
       - "${ONETICKET_DATA_DIR:-./data}:/data"
+    labels:
+      # Opt-in label for a label-based updater. The database is backed up on
+      # start before any migration (BACKUP_KEEP), so updates need no extra step.
+      autoupdate.enable: "${ONETICKET_AUTOUPDATE:-true}"

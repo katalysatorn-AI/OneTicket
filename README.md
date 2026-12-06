@@ -112,10 +112,10 @@ a throwaway container, checks it and removes it again. See the docs.
 To upgrade, run `docker compose pull && docker compose up -d`. Database
 migrations run automatically on start and can't be undone, so back up first.
 
-To upgrade automatically, add `compose.autoupdate.yml`
-(`COMPOSE_FILE=compose.yml:compose.autoupdate.yml` and `ONETICKET_DIR` in
-`.env`). A small container then checks for a new image every few minutes,
-backs up the database to `data/backups/`, and redeploys.
+When a new version has database migrations, OneTicket backs up the
+database to `data/backups/` on start before running them (`BACKUP_KEEP`,
+default 10). To upgrade automatically, use an updater that follows the
+container's `autoupdate.enable=true` label.
 
 ## Documentation
 

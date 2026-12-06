@@ -143,13 +143,13 @@ Production runs the published image, never a local build:
   release tag `vX.Y.Z`, `edge` from `main`. So a release is: merge, tag the
   merge commit, push the tag.
 - `compose.yml` runs that image (`ONETICKET_TAG`, default `latest`).
-  `compose.autoupdate.yml` adds a container that pulls every few minutes,
-  backs up the database to `data/backups/` and redeploys
-  (`deploy/autoupdate.sh`).
+  It carries the label `autoupdate.enable=true`: production's shared updater
+  (katalysatorn/autoupdate, its own stack on the PC) pulls every few minutes
+  and recreates the container. On start, before pending migrations, the app
+  backs up the database to `data/backups/` (`db.rs`, `BACKUP_KEEP`).
 - The production directory (`/opt/stacks/oneticket`, data in `./data`) is a
   plain deploy folder, not a git checkout: `compose.yml`,
-  `compose.autoupdate.yml`, `deploy/autoupdate.sh`, `.env` and `data/`, with
-  `COMPOSE_FILE=compose.yml:compose.autoupdate.yml`. **Never build, check out
+  `.env` and `data/`. **Never build, check out
   branches or run tests there.** Develop in your own clone (`~/r/OneTicket`).
 - There is no non-production instance. Each PR gets a temporary test instance
   instead (see below).
