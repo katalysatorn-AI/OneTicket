@@ -9,7 +9,7 @@ There is **one CI type**, as there is one ticket type. What a CI is comes from i
 ## Fields
 
 - **ID:** `CI` plus a number, padded like ticket IDs: `CI00001`.
-- **Name**, **kind**, and **status**: *active*, *maintenance* or *retired*. In *maintenance*, its [health checks log outages on it instead of opening tickets](07-health-checks.md#cis-in-maintenance).
+- **Name**, **kind**, and **status**: *active*, *maintenance* or *retired*. In *maintenance*, its [health checks log outages on it instead of opening tickets](10-health-checks.md#cis-in-maintenance).
 - **Owner group:** its members can edit the CI.
 - **Contact:** an optional [contact](03-contacts.md), e.g. whoever the CI belongs to.
 - **Description** (markdown) and free **details**: name/value pairs such as IP address, serial number or location.
@@ -32,7 +32,7 @@ CIs cascade like tickets: a CI has at most one parent and any number of children
 
 ## Tickets
 
-A ticket can be about any number of CIs. Pick them when creating a ticket (or a child or parent ticket), and change them on the ticket page. A CI page lists the tickets about it. Search with `ci:CI00003`, `ci:Plex` or `cikind:server` ([search](04-search.md#filters)); queues can use these filters too.
+A ticket can be about any number of CIs. Pick them when creating a ticket (or a child or parent ticket), and change them on the ticket page. A CI page lists the tickets about it. Search with `ci:CI00003`, `ci:Plex` or `cikind:server` ([search](07-search.md#filters)); queues can use these filters too.
 
 ## Retiring a CI
 
@@ -62,4 +62,4 @@ History is recorded from 0.15.0 on. For older CIs it starts with when they were 
 
 ## Health checks
 
-URL checks and webhook services can be linked to a CI, so the tickets they open come with it. Pangolin services link by name automatically. See [linking checks to CIs](07-health-checks.md#linking-checks-to-cis). A CI page lists the checks that watch it. Webhook services without a CI get a *Create a CI* task ticket that creates or links one in a step ([CI tasks](07-health-checks.md#ci-tasks)).
+URL checks and webhook services can be linked to a CI, so the tickets they open come with it. Pangolin services link by name automatically. See [linking checks to CIs](10-health-checks.md#linking-checks-to-cis). A CI page lists the checks that watch it. Webhook services without a CI get a *Create a CI* task ticket that creates or links one in a step ([CI tasks](10-health-checks.md#ci-tasks)).

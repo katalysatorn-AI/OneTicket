@@ -1,6 +1,6 @@
 # Knowledge base
 
-The **Knowledge base** (main menu) holds markdown articles, numbered `KB00001`, in nested folders. Staff use it to answer questions and link articles in notes; published articles for everyone also show on the [service portal](11-service-portal.md) as *Help articles*.
+The **Knowledge base** (main menu) holds markdown articles, numbered `KB00001`, in nested folders. Staff use it to answer questions and link articles in notes; published articles for everyone also show on the [service portal](04-service-portal.md) as *Help articles*.
 
 ## Articles
 

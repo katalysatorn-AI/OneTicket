@@ -2,7 +2,7 @@
 
 OneTicket has deliberately **only one ticket type**, to keep things simple for both the people raising tickets and the people resolving them.
 
-Every ticket has a **short description**, a **long description**, any number of **contacts**, any number of **[CIs](10-cis.md)** (what the ticket is about), an optional **assignment group** and **assignee**, and a **status** (`open`, `in_progress`, `blocked`, `resolved`, `closed`). In the API these are `title`, `description`, `contacts` (`contact_ids` when saving), `assignment_group_id`, `assignee_id` and `status`. Nobody sets `closed` by hand; see [Resolved and closed](#resolved-and-closed). IDs look like `TICK00001`: at least five digits, always with at least one leading zero, so `TICK09999` is followed by `TICK010000`.
+Every ticket has a **short description**, a **long description**, any number of **contacts**, any number of **[CIs](06-cis.md)** (what the ticket is about), an optional **assignment group** and **assignee**, and a **status** (`open`, `in_progress`, `blocked`, `resolved`, `closed`). In the API these are `title`, `description`, `contacts` (`contact_ids` when saving), `assignment_group_id`, `assignee_id` and `status`. Nobody sets `closed` by hand; see [Resolved and closed](#resolved-and-closed). IDs look like `TICK00001`: at least five digits, always with at least one leading zero, so `TICK09999` is followed by `TICK010000`.
 
 ## The ticket list
 
@@ -10,7 +10,7 @@ The list loads one page at a time from the server, so it stays fast with tens of
 
 - **Pager** under the table: `1–50 of 10,041`, first / previous / next / last page, and 25, 50, 100 or 200 per page.
 - **Sorting:** click the ID, Short description, Priority or Status column header. Click it again to turn the order round.
-- **Filters:** status, priority, *Top-level only*, and a filter box that takes [search syntax](04-search.md), for example `group:"Service Desk" assigned:me Berlin`. It applies once you stop typing. Problems with the filter (an unknown group, say) show above the table.
+- **Filters:** status, priority, *Top-level only*, and a filter box that takes [search syntax](07-search.md), for example `group:"Service Desk" assigned:me Berlin`. It applies once you stop typing. Problems with the filter (an unknown group, say) show above the table.
 - **Last updated by:** who last changed the ticket or added a note, and how long ago (hover for the exact time). Automatic changes show what made them, e.g. `Health check` or `Auto-close`, as in History. Click the header to sort by last update.
 - Your filters, sort and page size are saved and come back next time. A new filter or sort starts at page 1.
 - **Home queue:** in *Settings → Preferences*, pick the queue that the logo and the site's address (`/`) open. Without one, or if the queue is gone or no longer shared with you, they open all tickets.
@@ -61,8 +61,8 @@ Each ticket changes on its own, exactly as a single edit would, with the same ch
 
 A **queue** is a saved filter: a name and a ticket query. Queues are listed beside the ticket list, under *All tickets*, each with how many tickets it holds now. Picking one shows its tickets, and they update live.
 
-- Anyone can create a queue with **+ New queue**, or with **Save as queue** on the [search page](04-search.md).
-- Define it with the **Simple** fields (status, group, assignee, contact, words, top-level only), or in **Search syntax** with any [search filter](04-search.md#filters), e.g. `is:open group:"Service desk" assigned:none`. The editor switches between the two while the query still fits the fields, and shows how many tickets match and any problems as you type.
+- Anyone can create a queue with **+ New queue**, or with **Save as queue** on the [search page](07-search.md).
+- Define it with the **Simple** fields (status, group, assignee, contact, words, top-level only), or in **Search syntax** with any [search filter](07-search.md#filters), e.g. `is:open group:"Service desk" assigned:none`. The editor switches between the two while the query still fits the fields, and shows how many tickets match and any problems as you type.
 - A queue is worked out for whoever looks at it: `assigned:me` (or *Me* in the Assignee field) shows each person their own tickets.
 - **Sharing:** the queue's creator can share it with people and with groups. Group members see it for as long as they're in the group. Only the creator, or an admin, can edit or delete it; everyone else sees *shared by …*. If the creator's account is deleted, the queue stays, and admins can manage it.
 
@@ -117,7 +117,7 @@ Resolvers set a ticket to **resolved**, never to **closed**: *Closed* isn't offe
 - A resolved ticket **closes by itself** a number of days after it was resolved: 7 by default, set by admins in *Settings › Tickets* (1–365). The ticket page says when it will close. Changing the setting applies to tickets already resolved too.
 - Reopening it before then (any other status) cancels that; resolving it again starts the count again.
 - When it closes, OneTicket adds a note saying so. Closing is checked every 10 minutes.
-- A **closed ticket is read-only**: its fields, status, notes, images and links to other tickets can't be changed, and it can't get new child or parent tickets. If the problem comes back, open a new ticket. Health checks do this by themselves ([the outage rule](07-health-checks.md#when-a-service-goes-down-again)).
+- A **closed ticket is read-only**: its fields, status, notes, images and links to other tickets can't be changed, and it can't get new child or parent tickets. If the problem comes back, open a new ticket. Health checks do this by themselves ([the outage rule](10-health-checks.md#when-a-service-goes-down-again)).
 
 So *resolved* means "fixed, unless it comes back", while *closed* is final.
 
@@ -182,12 +182,12 @@ Notes and the long description are written in **markdown** (bold, italics, lists
 
 ## Assignment groups
 
-A ticket can be assigned to an **assignment group** (a team), and then to one of its members. Any group can be an assignment group: an admin ticks *Assignment group* on it in *Settings › Groups* ([groups](06-users-groups-settings.md)). Membership works as for every group, by hand or from SSO group mappings, and a user can be in several groups.
+A ticket can be assigned to an **assignment group** (a team), and then to one of its members. Any group can be an assignment group: an admin ticks *Assignment group* on it in *Settings › Groups* ([groups](09-users-groups-settings.md)). Membership works as for every group, by hand or from SSO group mappings, and a user can be in several groups.
 
 - Pick the group with the *Group* picker on a ticket, or when creating one. The *Assignee* list then shows only that group's members, and OneTicket refuses anyone else. Without a group, any active user can be assigned.
 - Changing the group unassigns an assignee who isn't a member of the new group.
 - A group that stops being an assignment group stays on the tickets that have it, but can't be picked any more.
-- **Default assignment group:** an admin can pick one in *Settings › Tickets*. A new ticket gets it when nobody chooses a group: the new-ticket form starts with it selected (choose *None* to create a ticket without a group), and tickets opened by [health checks](07-health-checks.md) and webhooks get it too. It is ignored while the group isn't an assignment group, and cleared if the group is deleted.
+- **Default assignment group:** an admin can pick one in *Settings › Tickets*. A new ticket gets it when nobody chooses a group: the new-ticket form starts with it selected (choose *None* to create a ticket without a group), and tickets opened by [health checks](10-health-checks.md) and webhooks get it too. It is ignored while the group isn't an assignment group, and cleared if the group is deleted.
 - The ticket list has a *Group* column.
 - **Auto-assign:** an assignment group can assign its tickets itself (on the group's page in *Settings › Groups*). When a ticket gets the group and no assignee, it goes to an active member straight away:
   - *Round robin:* members take turns.

@@ -1,6 +1,6 @@
 # API reference
 
-All endpoints are under `/api` and return JSON. Errors look like `{"error": "..."}`. Apart from `/api/health`, the login endpoints and `/api/webhooks/{token}`, every endpoint needs a session cookie (sign in with `/api/auth/local/login` or an OIDC provider) or an [API token](05-authentication.md#api-tokens) (`Authorization: Bearer ot_…`). Endpoints marked *admin* need an administrator.
+All endpoints are under `/api` and return JSON. Errors look like `{"error": "..."}`. Apart from `/api/health`, the login endpoints and `/api/webhooks/{token}`, every endpoint needs a session cookie (sign in with `/api/auth/local/login` or an OIDC provider) or an [API token](../01-user-guide/08-authentication.md#api-tokens) (`Authorization: Bearer ot_…`). Endpoints marked *admin* need an administrator.
 
 Ticket IDs in paths use the `TICK00001` form. Statuses: `open`, `in_progress`, `blocked`, `resolved`, `closed`. `closed` can't be set through the API (400): a resolved ticket closes by itself after `close_after_days`. Any change to a closed ticket, its notes, images, or parent and child links returns **409** `TICK00001 is closed and can't be changed`.
 
@@ -64,7 +64,7 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status), `clo
 | PUT / DELETE | `/api/ci-kinds/{id}` | Rename `{name}` / delete (admin; 409 while in use) |
 | GET / POST | `/api/contacts?q=` | List contacts (`q` searches name and email) / create `{name, email?}` |
 | GET / PUT / DELETE | `/api/contacts/{id}` | Contact / update `{name, email?}` / delete (admin) |
-| GET | `/api/tickets` | One page of tickets: `{tickets, total, limit, offset, sort, warnings}`. See [Paging](#paging). Filters: `status` and `priority` (comma lists, e.g. `status=open,blocked&priority=1,2`), `parent` (`none` for top-level, or a ticket ID for its children), `q` ([search syntax](04-search.md), e.g. `group:"Service Desk" assigned:me Berlin`; problems with it come back in `warnings`) |
+| GET | `/api/tickets` | One page of tickets: `{tickets, total, limit, offset, sort, warnings}`. See [Paging](#paging). Filters: `status` and `priority` (comma lists, e.g. `status=open,blocked&priority=1,2`), `parent` (`none` for top-level, or a ticket ID for its children), `q` ([search syntax](../01-user-guide/07-search.md), e.g. `group:"Service Desk" assigned:me Berlin`; problems with it come back in `warnings`) |
 | POST | `/api/tickets` | `{title, impact?, degradation?, priority?, description?, parent_id?, assignment_group_id?, assignee_id?, contact_ids?, ci_ids?}`. `ci_ids` are CI IDs (`"CI00003"`); retired CIs give 400. Responses include `contacts: [{id, name, email}]` and `cis: [{id, name, status}]` (in order), `assignment_group_id` and `assignment_group` (name). The group must be an assignment group and the assignee an active user who is a member of it; otherwise 400. Leaving `assignment_group_id` out (with no `assignee_id`) gives the ticket the default assignment group, if one is set; `null` means no group. Repeated contact ids are dropped; unknown ones give 400 |
 | GET | `/api/tickets/TICK00001` | Ticket plus `ancestors` and `children` |
 | PATCH | `/api/tickets/TICK00001` | Any of `impact` (`one`, `team`, `site`, `everyone`), `degradation` (`minor`, `degraded`, `partial`, `down`), `priority` (1–4; send it only to change it: a new impact or degradation otherwise resets it from the matrix; refused in automatic mode unless it equals the matrix's), `title`, `description`, `status` (not `closed`), `assignment_group_id` (null removes; a new group unassigns an assignee who isn't a member, unless `assignee_id` is in the same request), `assignee_id` (null unassigns), `contact_ids` (replaces the list; `[]` removes all), `ci_ids` (replaces the list; a retired CI already on the ticket may stay, others give 400), `resolve_children`, `resolve_when_children_done`. `due_at`: a due date set by hand (RFC 3339), or `null` to use the SLA target. Tickets also carry `respond_by`, `responded_at`, `due_at`, `due_by_hand`, `sla` (`on_track`, `due_soon`, `overdue`, `met`, `missed`) and `response_sla` (`pending`, `overdue`, `met`, `missed`) |
@@ -77,7 +77,7 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status), `clo
 | GET | `/api/encryption` | `{encrypted, can_encrypt, prompt, key_source}`. `prompt`: ask this user (an admin) to encrypt. `key_source`: `DATA_KEY` or `data.key` |
 | POST | `/api/encryption` | Admin: encrypt now. Answers 202, then OneTicket restarts and encrypts the database. 409 if already encrypted or `ENCRYPT_DATA=false` |
 | PUT | `/api/encryption/prompt` | Admin: `{prompt: "never" \| "ask"}` (Don't ask again) |
-| GET / POST | `/api/portal-forms` | Admin: [service portal](11-service-portal.md) forms / create one: `{name, description, category, title_template, description_template, note_template, assignment_group_id, impact, degradation, enabled, position, group_ids, ci_ids, variables: [{key, label, kind, required, options, help}]}`. `kind`: `text`, `textarea`, `choice`, `date`, `user`, `ci`. Responses add `id`, `groups`, `cis` (`[id, name]` pairs) and `ticket_count` |
+| GET / POST | `/api/portal-forms` | Admin: [service portal](../01-user-guide/04-service-portal.md) forms / create one: `{name, description, category, title_template, description_template, note_template, assignment_group_id, impact, degradation, enabled, position, group_ids, ci_ids, variables: [{key, label, kind, required, options, help}]}`. `kind`: `text`, `textarea`, `choice`, `date`, `user`, `ci`. Responses add `id`, `groups`, `cis` (`[id, name]` pairs) and `ticket_count` |
 | GET / PUT / DELETE | `/api/portal-forms/{id}` | Admin: one form. Deleting keeps its tickets |
 | GET | `/api/portal-forms/info` | `{url, port}` (any staff user): `PORTAL_PUBLIC_URL` and the portal's port (null if off) |
 | GET / PUT | `/api/sla` | `{warn_percent, targets: [{priority, response_minutes, resolve_minutes}]}`; a null target means none. PUT is admin-only and moves the dates of tickets that aren't done, except due dates set by hand |
@@ -114,13 +114,13 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status), `clo
 | GET | `/api/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` | The reports for a period (both dates included; default the last 30 days) |
 | GET | `/api/reports/tickets.csv?from=&to=` | The period's tickets as CSV |
 | POST | `/api/tickets/bulk` | `{ids: [...], changes: {status?, priority?, assignment_group_id?, assignee_id?}}`: the same change to up to 500 tickets, each like a PATCH. Returns `[{id, error}]` per ticket; other fields are refused |
-| POST | `/api/tickets/{id}/contact-access` | `{contact_id}`: email that contact a single-use [access link](03-contacts.md#access-links). Returns `{to, expires_at}` |
-| GET / PUT | `/api/mail-in` | [Email in](02-tickets.md#email-in) settings (admin): `{enabled, host, port, tls_mode ('tls' or 'none'), username, has_password, folder, interval_minutes, group_id, create_contacts, last_check_at, last_check_error, recent: [{from_address, subject, outcome, ticket, detail, received_at}]}`. PUT takes the same with `password?` / `clear_password?` |
+| POST | `/api/tickets/{id}/contact-access` | `{contact_id}`: email that contact a single-use [access link](../01-user-guide/03-contacts.md#access-links). Returns `{to, expires_at}` |
+| GET / PUT | `/api/mail-in` | [Email in](../01-user-guide/02-tickets.md#email-in) settings (admin): `{enabled, host, port, tls_mode ('tls' or 'none'), username, has_password, folder, interval_minutes, group_id, create_contacts, last_check_at, last_check_error, recent: [{from_address, subject, outcome, ticket, detail, received_at}]}`. PUT takes the same with `password?` / `clear_password?` |
 | POST | `/api/mail-in/check` | Check the mailbox now with the saved settings (admin): `{handled, error}` |
-| GET / POST | `/api/outgoing-webhooks` | [Outgoing webhooks](07-health-checks.md#outgoing-webhooks) (admin): `[{id, name, enabled, format, url_hint, has_secret, events, group_id, max_priority, last_sent_at, last_status, last_error}]`; add with `{name, enabled, format (slack, discord, ntfy, json), url, secret?, events: [created, assigned, status, sla_warning, sla_breached], group_id?, max_priority?}` |
+| GET / POST | `/api/outgoing-webhooks` | [Outgoing webhooks](../01-user-guide/10-health-checks.md#outgoing-webhooks) (admin): `[{id, name, enabled, format, url_hint, has_secret, events, group_id, max_priority, last_sent_at, last_status, last_error}]`; add with `{name, enabled, format (slack, discord, ntfy, json), url, secret?, events: [created, assigned, status, sla_warning, sla_breached], group_id?, max_priority?}` |
 | PUT / DELETE | `/api/outgoing-webhooks/{id}` | Change (empty `url` / `secret` keep the stored ones; `clear_secret`) or delete (admin) |
 | POST | `/api/outgoing-webhooks/{id}/test` | Post a made-up event once: `{ok, status, error}` (admin) |
-| GET / POST | `/api/kb?q=&status=&limit=` | [Knowledge base](12-knowledge-base.md) search, best matches first: `[{id, title, folder, status, audience, excerpt, updated_at}]` (`KB00001` finds that article). POST adds one: `{title, body, folder_id?, status ('draft' or 'published'), audience ('public' or 'internal')}` |
+| GET / POST | `/api/kb?q=&status=&limit=` | [Knowledge base](../01-user-guide/05-knowledge-base.md) search, best matches first: `[{id, title, folder, status, audience, excerpt, updated_at}]` (`KB00001` finds that article). POST adds one: `{title, body, folder_id?, status ('draft' or 'published'), audience ('public' or 'internal')}` |
 | GET | `/api/kb/tree` | Every folder and article title for the sidebar: `{folders: [{id, name, parent_id, position}], articles: [{id, title, folder_id, status, audience}]}` |
 | GET / PUT / DELETE | `/api/kb/{id}` | One article: `{id, title, body, folder_id, folder (its path), status, audience, created_by, created_by_id, updated_by, created_at, updated_at}`. PUT takes the same as POST; DELETE is for its author or an admin |
 | POST | `/api/kb-folders` | `{name, parent_id?}`: add a folder |
@@ -130,7 +130,7 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status), `clo
 | PATCH / DELETE | `/api/monitors/{id}` | Any of `name`, `url`, `enabled`, `interval_secs`, `timeout_secs`, `expected_status` (null for any 2xx), `failure_threshold`, `ci_id` (a CI ID, or null) / delete (admin) |
 | POST | `/api/monitors/{id}/check` | Check now and return the result (admin) |
 
-OIDC sign-in uses `/api/auth/oidc/<slug>/login` and `/api/auth/oidc/<slug>/callback`; see [Authentication and SSO](05-authentication.md#how-an-oidc-sign-in-works).
+OIDC sign-in uses `/api/auth/oidc/<slug>/login` and `/api/auth/oidc/<slug>/callback`; see [Authentication and SSO](../01-user-guide/08-authentication.md#how-an-oidc-sign-in-works).
 
 ## Paging
 
@@ -164,7 +164,7 @@ Only on the portal's port (`PORTAL_PORT`), with the portal's own session cookie 
 | GET | `/api/portal/kb/{id}` | `{id, title, body, folder, updated_at}`; drafts and staff-only articles are `404` |
 | GET | `/api/portal/users?q=` / `/api/portal/cis?q=` | `[{id, name}]`, 20 at most, for person and CI variables |
 
-Contacts with an [access link](03-contacts.md#access-links) use their own endpoints, with the `oneticket_contact` cookie:
+Contacts with an [access link](../01-user-guide/03-contacts.md#access-links) use their own endpoints, with the `oneticket_contact` cookie:
 
 | Method | Path | Notes |
 |---|---|---|

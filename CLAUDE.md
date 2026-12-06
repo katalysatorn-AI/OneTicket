@@ -8,10 +8,13 @@ Documentation lives in two places:
   (features, quick start, `.env` configuration, reverse proxy, backups).
   Keep it concise; don't add feature detail or the API there.
 - **`docs/`** (served by docs-hub as project `oneticket`): the full
-  documentation. Pages: `01-installation`, `02-tickets`, `03-contacts`,
-  `04-search`, `05-authentication`, `06-users-groups-settings`,
-  `07-health-checks`, `08-api`, `09-development`, `10-cis`,
-  `11-service-portal`, `12-knowledge-base`. Read it for detail.
+  documentation, in two sections. `docs/01-user-guide/` is for people who
+  run and use OneTicket: `01-installation`, `02-tickets`, `03-contacts`,
+  `04-service-portal`, `05-knowledge-base`, `06-cis`, `07-search`,
+  `08-authentication`, `09-users-groups-settings`, `10-health-checks`.
+  `docs/02-developer-guide/` is for developers and agents:
+  `01-architecture`, `02-development`, `03-api`. Read it for detail. Put
+  setup and usage in the user guide, internals in the developer guide.
 
 ## Response style
 
@@ -89,7 +92,7 @@ Conventions:
   `BadRequest`, `Conflict`, `Internal`). Internal errors are logged and
   returned as a generic message.
 - New API endpoints get a method in `frontend/src/api.js` and a row in the
-  API reference (`docs/08-api.md`).
+  API reference (`docs/02-developer-guide/03-api.md`).
 
 ## Auth and security
 
