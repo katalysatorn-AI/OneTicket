@@ -59,8 +59,8 @@ users and resolvers.
 - **Deploy:** one Docker image (multi-stage `Dockerfile`), two ports: `8470`
   (the app) and `8480` (the service portal, `PORTAL_PORT`). The backend
   serves the API under `/api` and the built SPA for everything else, falling
-  back to `index.html` (portal: `portal.html`) for client-side routes. On
-  this machine production publishes 8470/8480 and non-prod 8471/8481.
+  back to `index.html` (portal: `portal.html`) for client-side routes.
+  Production publishes 8470/8480.
 
 ```
 backend/
@@ -143,12 +143,15 @@ Production runs the published image, never a local build:
   `compose.autoupdate.yml` adds a container that pulls every few minutes,
   backs up the database to `data/backups/` and redeploys
   (`deploy/autoupdate.sh`).
-- The production directory (`/opt/stacks/oneticket`, data in `./data`) uses
+- The production directory (`/opt/stacks/oneticket`, data in `./data`) is a
+  plain deploy folder, not a git checkout: `compose.yml`,
+  `compose.autoupdate.yml`, `deploy/autoupdate.sh`, `.env` and `data/`, with
   `COMPOSE_FILE=compose.yml:compose.autoupdate.yml`. **Never build, check out
-  branches or run tests there.** Do development in the separate non-production
-  checkout.
+  branches or run tests there.** Develop in your own clone (`~/r/OneTicket`).
+- There is no non-production instance. Each PR gets a temporary test instance
+  instead (see below).
 
-Development and non-production build from source with
+Development builds from source with
 `COMPOSE_FILE=compose.yml:compose.build.yml` in `.env`, which also renames
 the container (`ONETICKET_CONTAINER`, default `oneticket-dev`) so it can
 never replace production:
@@ -193,10 +196,14 @@ database. Treat that data as live:
   start and can't be undone, so a branch that adds one breaks `main` with
   `migration N was previously applied but is missing in the resolved
   migrations` until the branch merges. This took OneTicket down twice.
-- **Test branches on a throwaway instance:** a copy of the database in a
-  scratch directory, another port and another container name, e.g.
-  `docker run --rm -d --name oneticket-e2e -p 8471:8470 -e COOKIE_SECURE=false -e DB_PATH=/data/oneticket.db -v <scratch dir>:/data <image>`.
-  Copy `secret.key` too if the test needs stored secrets.
+- **Test every PR on a test instance on the PC (`phiseus`):** build the
+  branch's image there, and run it with its own scratch data directory, a free
+  port and a container name like `oneticket-pr<N>`, e.g.
+  `docker run -d --name oneticket-pr<N> -p <port>:8470 -e COOKIE_SECURE=false -e DB_PATH=/data/oneticket.db -v <scratch dir>:/data <image>`.
+  Add `[Example]` data through the app's API or UI to show the change, give
+  the user `http://phiseus:<port>` and the example links, and merge only after
+  the user says it is good. Then remove the instance and its data. Never copy
+  production data into it unless the user asks.
 - Production only ever gets released images, through the auto-updater, which
   backs up the database first. Never remove or replace the `oneticket`
   container by hand, and never for a test.
