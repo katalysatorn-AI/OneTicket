@@ -20,4 +20,4 @@ The repository `README.md` covers quick start and configuration only; everything
 - **Statuses:** `open`, `in_progress`, `blocked`, `resolved`, `closed`.
 - **CI IDs:** `CI` plus a number, with the same padding rules: `CI00001`.
 - **Stack:** Rust (axum 0.8, sqlx 0.8 with SQLite, tokio), Vue 3 + vue-router + Vite, argon2id password hashing, XChaCha20-Poly1305 for stored secrets.
-- **License:** source-available under the OneTicket Noncommercial License 1.0.0 (`LICENSE.md` in the repository). Free for personal, hobby, study and research use, and for charities, schools, educational institutions and public research organizations. Commercial and government use needs a paid license.
+- **License:** source-available under the Katalysatorn Noncommercial License 1.0.0 (`LICENSE.md` in the repository). Free for personal, hobby, study and research use, and for charities, schools, educational institutions and public research organizations. Commercial and government use needs a paid license.
