@@ -1,4 +1,4 @@
-# OneTicket Noncommercial License 1.0.0
+# Katalysatorn Noncommercial License 1.0.0
 
 ## Acceptance
 
