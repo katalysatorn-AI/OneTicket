@@ -2,6 +2,11 @@
 
 All notable changes to OneTicket from 1.0.0 on, one section per release. Versions follow [Semantic Versioning](https://semver.org). Releases before 1.0.0 are listed on the [GitHub releases page](https://github.com/katalysatorn/OneTicket/releases).
 
+## 1.18.0 (2026-12-08)
+
+### Added
+- Satisfaction surveys: when turned on in Settings › Tickets, a resolved top-level ticket emails its contact a link to rate the help from 1 to 5 with a comment. Answers show on the ticket and in Reports (#87).
+
 ## 1.17.1 (2026-12-07)
 
 ### Changed

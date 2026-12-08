@@ -242,10 +242,26 @@ Placeholders are filled in the browser; the API stores plain text.
 - **Totals:** tickets opened and resolved, and mean and median time to resolve.
 - **Open tickets by group and priority**, as of now. Each number links to the matching search (`is:open group:"…" priority:N`).
 - **Time to resolve by priority**, for tickets resolved in the period.
+- **Satisfaction:** [surveys](#satisfaction-surveys) sent and answered in the period, the response rate, the average rating, how many answers gave each rating, and the latest 50 comments with their tickets.
 - **Tickets and outages per CI** for tickets opened in the period, the 25 busiest CIs. Outages are tickets marked *down*, as health checks open them.
 - **Export tickets (CSV):** the period's tickets with number, title, status, priority, users affected, degradation, group, assignee, opener, opened, resolved and closed times, and hours to resolve. Fields starting with `= + - @` get a leading `'`, so spreadsheets don't run them as formulas.
 
 Reports are computed on request.
+
+## Satisfaction surveys
+
+When an admin ticks *Send satisfaction surveys* (Settings › Tickets), OneTicket asks contacts how happy they are with the help they got:
+
+- A ticket **without a parent** that is resolved gets a survey. Child tickets are not asked, so a cascade sends one email, not one per child.
+- The email goes to the ticket's **first contact with an email address**. It links to the service portal (`<PORTAL_PUBLIC_URL>/s/…`), where the contact picks **1 to 5 stars** and can add a **comment** (up to 2000 characters), without signing in.
+- The link works for **14 days**. Until then the contact can change their answer. It only opens the survey, never the ticket's notes.
+- Each ticket is asked **once**. A ticket reopened and resolved again isn't asked a second time.
+- Only tickets resolved **after** surveys were turned on are asked, so turning them on doesn't email contacts about old tickets.
+- Surveys go out with the check for tickets to close, every 10 minutes. The ticket gets an internal note when its survey is sent. If the email fails, it is tried again at the next check.
+
+The ticket page shows the answer (stars, comment and when) or that the survey is still open. [Reports](#reports) total the answers.
+
+Surveys need [email](09-users-groups-settings.md#settings-pages) turned on and `PORTAL_PUBLIC_URL` set ([configuration](01-installation.md#configuration-env)); the setting can't be turned on without them.
 
 ## Notifications
 

@@ -41,3 +41,7 @@ Deleting a form keeps the tickets raised from it. The list shows how many there 
 **My tickets** lists the tickets you raised, or that name you as a contact: *Open*, *Resolved* or *All*. A ticket shows its status, when it was raised and expected (its due date), its description and its **public notes**. Internal notes stay hidden.
 
 You can **reply** while the ticket isn't closed. A reply is a public note, shown to staff in the ticket's History and not emailed. It notifies the ticket's assignee as other notes do. Your own reply doesn't count as the first response for the SLA.
+
+## Satisfaction surveys
+
+When [satisfaction surveys](02-tickets.md#satisfaction-surveys) are on, a contact whose ticket is resolved gets an email with a link to `/s/…` on the portal. It opens a short form: 1 to 5 stars and an optional comment. No sign-in is needed, and the answer can be changed until the link expires (14 days).

@@ -82,7 +82,7 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status), `clo
 | GET | `/api/portal-forms/info` | `{url, port}` (any staff user): `PORTAL_PUBLIC_URL` and the portal's port (null if off) |
 | GET / PUT | `/api/sla` | `{warn_percent, targets: [{priority, response_minutes, resolve_minutes}]}`; a null target means none. PUT is admin-only and moves the dates of tickets that aren't done, except due dates set by hand |
 | GET / PUT | `/api/priority` | `{mode, matrix: [{impact, degradation, priority}]}`. `mode`: `suggested` or `automatic`. PUT is admin; in automatic mode it sets every ticket that isn't closed to the matrix's priority |
-| GET / PUT | `/api/ticket-settings` | `{close_after_days, default_assignment_group_id}`: days after being resolved that a ticket closes by itself (1–365, default 7), and the group new tickets get when none is chosen (`null`: none; must be an assignment group). GET for anyone signed in, PUT admin. PUT takes either field on its own; a new `close_after_days` closes tickets already due straight away |
+| GET / PUT | `/api/ticket-settings` | `{close_after_days, default_assignment_group_id, attachment_max_mb, survey_enabled}`: days after being resolved that a ticket closes by itself (1–365, default 7), and the group new tickets get when none is chosen (`null`: none; must be an assignment group). GET for anyone signed in, PUT admin. PUT takes any field on its own; a new `close_after_days` closes tickets already due straight away. `survey_enabled: true` turns on [satisfaction surveys](../01-user-guide/02-tickets.md#satisfaction-surveys) for tickets resolved from then on, and is refused without SMTP and `PORTAL_PUBLIC_URL` |
 | POST | `/api/tickets/TICK00001/images` | Raw image as the body (PNG, JPEG, GIF or WebP, up to 10 MB; type is read from the file). Returns `{url}` to put in a note as `![image](url)` |
 | GET | `/api/images/{token}` | An uploaded note image |
 | GET / PUT | `/api/note-email` | `{greeting, signature}` for public note emails (admin) |
@@ -111,9 +111,10 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status), `clo
 | PUT / DELETE | `/api/tickets/{id}/watch` | Watch or stop watching the ticket; returns the new watcher list |
 | GET / POST | `/api/canned-responses` | Shared responses and your own: `[{id, name, body, shared, ...}]`; add one with `{name, body, shared}` (`shared: true`: admin) |
 | PUT / DELETE | `/api/canned-responses/{id}` | Change or delete a response. Someone else's personal response is 404; a shared one is 403 for non-admins |
-| GET | `/api/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` | The reports for a period (both dates included; default the last 30 days) |
+| GET | `/api/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` | The reports for a period (both dates included; default the last 30 days). `satisfaction: {sent, answered, average, counts: [n1..n5], comments: [{ticket, title, rating, comment, answered_at}]}` |
 | GET | `/api/reports/tickets.csv?from=&to=` | The period's tickets as CSV |
 | POST | `/api/tickets/bulk` | `{ids: [...], changes: {status?, priority?, assignment_group_id?, assignee_id?}}`: the same change to up to 500 tickets, each like a PATCH. Returns `[{id, error}]` per ticket; other fields are refused |
+| GET | `/api/tickets/{id}/satisfaction` | The ticket's [satisfaction survey](../01-user-guide/02-tickets.md#satisfaction-surveys): `{contact, sent_at, expires_at, rating, comment, answered_at}`, or `null` if none was sent |
 | POST | `/api/tickets/{id}/contact-access` | `{contact_id}`: email that contact a single-use [access link](../01-user-guide/03-contacts.md#access-links). Returns `{to, expires_at}` |
 | GET / PUT | `/api/mail-in` | [Email in](../01-user-guide/02-tickets.md#email-in) settings (admin): `{enabled, host, port, tls_mode ('tls' or 'none'), username, has_password, folder, interval_minutes, group_id, create_contacts, last_check_at, last_check_error, recent: [{from_address, subject, outcome, ticket, detail, received_at}]}`. PUT takes the same with `password?` / `clear_password?` |
 | POST | `/api/mail-in/check` | Check the mailbox now with the saved settings (admin): `{handled, error}` |
@@ -173,3 +174,10 @@ Contacts with an [access link](../01-user-guide/03-contacts.md#access-links) use
 | GET | `/api/portal/contact/files/{file}` | Download a file on one of the ticket's public notes |
 | POST | `/api/portal/contact/notes` | `{body}`: reply as a public note (not emailed) |
 | POST | `/api/portal/contact/logout` | End the session |
+
+[Satisfaction surveys](../01-user-guide/02-tickets.md#satisfaction-surveys) need no session: the emailed token is the key, and reaches only that survey.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/portal/survey/{token}` | `{ticket, title, rating, comment, expires_at}`; an unknown or expired token is `404` |
+| PUT | `/api/portal/survey/{token}` | `{rating (1–5), comment?}`: save or change the answer until the link expires. Returns the survey |
