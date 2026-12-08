@@ -1,6 +1,11 @@
 # Changelog
 
-All notable changes to OneTicket from 1.0.0 on, one section per release. Versions follow [Semantic Versioning](https://semver.org). Releases before 1.0.0 are listed on the [GitHub releases page](https://github.com/katalysatorn/OneTicket/releases).
+All notable changes to OneTicket from 1.0.0 on, one section per release. Versions follow [Semantic Versioning](https://semver.org). Releases before 1.0.0 are listed on the [GitHub releases page](https://github.com/katalysatorn-AI/OneTicket/releases).
+
+## 1.18.1 (2026-12-09)
+
+### Changed
+- The project moved to the `katalysatorn-AI` GitHub organization. Links and git remotes now point to `github.com/katalysatorn-AI/OneTicket`; the old URLs redirect. Images are now published as `ghcr.io/katalysatorn-ai/oneticket`; switch your compose file to the new name. The old `ghcr.io/katalysatorn/oneticket` images stay available but get no new releases.
 
 ## 1.18.0 (2026-12-08)
 
