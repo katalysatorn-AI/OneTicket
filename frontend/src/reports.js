@@ -9,6 +9,21 @@ export function hours(h) {
   return `${d < 10 ? d.toFixed(1).replace(/\.0$/, '') : Math.round(d)} days`
 }
 
+// Satisfaction average (1 to 5) -> "4.2 / 5"; null -> "–".
+export const rating = (avg) => (avg == null ? '–' : `${avg.toFixed(1)} / 5`)
+
+// Share of surveys answered -> "75%"; nothing sent -> "–".
+export const responseRate = (sent, answered) => (sent ? `${Math.round((100 * answered) / sent)}%` : '–')
+
+// Answers per rating [n1..n5] -> rows from 5 down to 1, each with its
+// share of all answers in percent (for the bars).
+export function ratingRows(counts) {
+  const total = counts.reduce((a, b) => a + b, 0)
+  return counts
+    .map((n, i) => ({ rating: i + 1, count: n, percent: total ? Math.round((100 * n) / total) : 0 }))
+    .reverse()
+}
+
 // A Date as YYYY-MM-DD in UTC (the period the backend uses).
 export const isoDay = (d) => d.toISOString().slice(0, 10)
 

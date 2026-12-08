@@ -74,6 +74,7 @@ async function save() {
       close_after_days: Number(form.value.close_after_days),
       attachment_max_mb: Number(form.value.attachment_max_mb),
       default_assignment_group_id: form.value.default_assignment_group_id || null,
+      survey_enabled: form.value.survey_enabled,
     })
     form.value = { ...saved, default_assignment_group_id: saved.default_assignment_group_id ?? '' }
     msg.value = 'Saved.'
@@ -110,6 +111,15 @@ async function save() {
         Only assignment groups can be chosen (mark one in <RouterLink to="/settings/groups">Groups</RouterLink>).
       </span>
     </label>
+    <label class="inline">
+      <input v-model="form.survey_enabled" type="checkbox" /> Send satisfaction surveys
+    </label>
+    <span class="hint">
+      When a ticket without a parent is resolved, its first contact with an email address gets a link to rate the
+      help from 1 to 5, with a comment. Only tickets resolved after this is turned on are asked, each once. Needs email
+      (<RouterLink to="/settings/email">Email</RouterLink>) and the service portal's address (<code>PORTAL_PUBLIC_URL</code>).
+      Answers show on the ticket and in <RouterLink to="/reports">Reports</RouterLink>.
+    </span>
     <div class="row">
       <button>Save</button>
       <span v-if="msg" class="ok">{{ msg }}</span>

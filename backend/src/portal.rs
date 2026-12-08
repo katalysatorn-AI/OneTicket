@@ -876,6 +876,7 @@ pub fn router() -> Router<AppState> {
         .nest("/kb", crate::kb::portal_router())
         // Contacts with an emailed link; no sign-in (contact_access.rs).
         .nest("/contact", crate::contact_access::portal_router())
+        .nest("/survey", crate::satisfaction::portal_router())
 }
 
 #[cfg(test)]

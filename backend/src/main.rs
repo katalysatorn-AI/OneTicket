@@ -35,6 +35,7 @@ mod mail_in;
 mod hooks_out;
 mod kb;
 mod tickets;
+mod satisfaction;
 mod users;
 mod verify;
 mod webhooks;

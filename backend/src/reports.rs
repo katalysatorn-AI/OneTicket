@@ -88,6 +88,8 @@ pub struct Report {
     pub median_hours: Option<f64>,
     pub by_priority: Vec<ResolveRow>,
     pub cis: Vec<CiRow>,
+    /// Satisfaction surveys sent and answered in the period.
+    pub satisfaction: crate::satisfaction::Stats,
 }
 
 /// Rows of (group, priority, count) into one row per group, biggest first,
@@ -162,6 +164,7 @@ async fn report(State(state): State<AppState>, _u: CurrentUser, Query(p): Query<
     .bind(&end)
     .fetch_all(db)
     .await?;
+    let satisfaction = crate::satisfaction::stats(db, &start, &end).await?;
     let mean_hours = (!hours.is_empty()).then(|| hours.iter().sum::<f64>() / hours.len() as f64);
     Ok(Json(Report {
         from: from.to_string(),
@@ -173,6 +176,7 @@ async fn report(State(state): State<AppState>, _u: CurrentUser, Query(p): Query<
         median_hours: median(hours),
         by_priority,
         cis,
+        satisfaction,
     }))
 }
 

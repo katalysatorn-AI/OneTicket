@@ -1,11 +1,11 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { api } from '../api'
-import { hours, presets } from '../reports'
+import { hours, presets, rating, responseRate, ratingRows } from '../reports'
 
 // Open tickets by group and priority (now), and for a period: tickets
 // opened and resolved, time to resolve, tickets and outages per CI, and a
-// CSV of the period's tickets.
+// CSV of the period's tickets, and satisfaction survey answers.
 const quick = presets()
 const from = ref(quick[1][1])
 const to = ref(quick[1][2])
@@ -90,6 +90,43 @@ const queue = (group, p) => `/search?q=${encodeURIComponent(`is:open group:"${gr
         </tbody>
       </table>
     </div>
+
+    <h2>Satisfaction <span class="muted small">surveys sent and answered {{ report.from }} to {{ report.to }}</span></h2>
+    <div class="report-tiles">
+      <div class="card"><div class="muted small">Surveys sent</div><div class="tile-value">{{ report.satisfaction.sent }}</div></div>
+      <div class="card"><div class="muted small">Answered</div><div class="tile-value">{{ report.satisfaction.answered }}</div></div>
+      <div class="card"><div class="muted small">Response rate</div><div class="tile-value">{{ responseRate(report.satisfaction.sent, report.satisfaction.answered) }}</div></div>
+      <div class="card"><div class="muted small">Average rating</div><div class="tile-value">{{ rating(report.satisfaction.average) }}</div></div>
+    </div>
+    <div v-if="report.satisfaction.answered" class="table-wrap">
+      <table class="tickets report-table">
+        <thead><tr><th>Rating</th><th>Answers</th><th></th></tr></thead>
+        <tbody>
+          <tr v-for="r in ratingRows(report.satisfaction.counts)" :key="r.rating">
+            <td>{{ '★'.repeat(r.rating) }}</td>
+            <td class="num">{{ r.count }}</td>
+            <td class="rating-bar-cell"><span class="rating-bar" :style="{ width: r.percent + '%' }" /> <span class="muted small">{{ r.percent }}%</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p v-else class="muted small">No answers in this period. Admins turn surveys on in <RouterLink to="/settings/tickets">Settings › Tickets</RouterLink>.</p>
+    <template v-if="report.satisfaction.comments.length">
+      <h3>Latest comments</h3>
+      <div class="table-wrap">
+        <table class="tickets report-table">
+          <thead><tr><th>Ticket</th><th>Rating</th><th>Comment</th><th>Answered</th></tr></thead>
+          <tbody>
+            <tr v-for="c in report.satisfaction.comments" :key="c.ticket">
+              <td><RouterLink :to="`/tickets/${c.ticket}`">{{ c.ticket }}</RouterLink> {{ c.title }}</td>
+              <td class="num">{{ c.rating }}</td>
+              <td class="comment-cell">{{ c.comment }}</td>
+              <td class="muted small">{{ new Date(c.answered_at).toLocaleDateString() }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
 
     <h2>Tickets and outages per Configuration Item <span class="muted small">opened {{ report.from }} to {{ report.to }}</span></h2>
     <p class="muted small">Outages are tickets marked as <em>down</em>, as health checks open them. The 25 busiest are shown.</p>
