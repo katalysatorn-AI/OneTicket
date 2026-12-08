@@ -343,12 +343,14 @@ mod tests {
             .await
             .unwrap()
             .last_insert_rowid();
-        let c = sqlx::query("INSERT INTO contacts (name, email) VALUES ('Ann', ?)")
-            .bind(email)
-            .execute(db)
-            .await
-            .unwrap()
-            .last_insert_rowid();
+        // Emails are unique: tickets for the same address share a contact.
+        let c: i64 = sqlx::query_scalar(
+            "INSERT INTO contacts (name, email) VALUES ('Ann', ?) ON CONFLICT(email) DO UPDATE SET name = name RETURNING id",
+        )
+        .bind(email)
+        .fetch_one(db)
+        .await
+        .unwrap();
         sqlx::query("INSERT INTO ticket_contacts (ticket_id, contact_id) VALUES (?, ?)").bind(t).bind(c).execute(db).await.unwrap();
         t
     }
