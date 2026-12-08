@@ -32,6 +32,9 @@ pub struct TicketSettings {
     pub default_assignment_group_id: Option<i64>,
     /// The largest file attachment, in MB (attachments.rs).
     pub attachment_max_mb: i64,
+    /// Email contacts a satisfaction survey when a ticket is resolved
+    /// (satisfaction.rs).
+    pub survey_enabled: bool,
 }
 
 /// PUT body: each field is optional, so a client can change one setting
@@ -42,10 +45,11 @@ pub struct UpdateSettings {
     #[serde(default, deserialize_with = "crate::tickets::double_option")]
     pub default_assignment_group_id: Option<Option<i64>>,
     pub attachment_max_mb: Option<i64>,
+    pub survey_enabled: Option<bool>,
 }
 
 async fn load(db: &SqlitePool) -> AppResult<TicketSettings> {
-    Ok(sqlx::query_as("SELECT close_after_days, default_assignment_group_id, attachment_max_mb FROM ticket_settings WHERE id = 1")
+    Ok(sqlx::query_as("SELECT close_after_days, default_assignment_group_id, attachment_max_mb, survey_enabled FROM ticket_settings WHERE id = 1")
         .fetch_one(db)
         .await?)
 }
@@ -78,7 +82,31 @@ async fn put_settings(
         // Must be an assignment group, as for any ticket.
         crate::tickets::check_assignment(&state.db, Some(g), None, None).await?;
     }
+    if req.survey_enabled == Some(true) {
+        // Surveys are links to the service portal, sent by email.
+        if state.config.portal_public_url.is_none() {
+            return Err(AppError::BadRequest(
+                "set PORTAL_PUBLIC_URL (the service portal's address) so survey links point somewhere contacts can open".into(),
+            ));
+        }
+        if !crate::smtp::load(&state.db).await?.enabled {
+            return Err(AppError::BadRequest("turn on email (Settings > Email) so surveys can be sent".into()));
+        }
+    }
     let mut tx = state.db.begin().await?;
+    if let Some(on) = req.survey_enabled {
+        // Turning surveys on only asks about tickets resolved from now on;
+        // turning them off and on again doesn't reach back either.
+        sqlx::query(
+            "UPDATE ticket_settings SET survey_since = CASE WHEN ? AND NOT survey_enabled
+                 THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') ELSE survey_since END,
+             survey_enabled = ? WHERE id = 1",
+        )
+        .bind(on)
+        .bind(on)
+        .execute(&mut *tx)
+        .await?;
+    }
     if let Some(days) = req.close_after_days {
         sqlx::query("UPDATE ticket_settings SET close_after_days = ? WHERE id = 1").bind(days).execute(&mut *tx).await?;
     }
@@ -147,6 +175,9 @@ pub fn spawn(state: AppState) {
         let mut tick = tokio::time::interval(EVERY);
         loop {
             tick.tick().await;
+            if let Err(e) = crate::satisfaction::send_due(&state).await {
+                tracing::error!("sending satisfaction surveys failed: {e:?}");
+            }
             if let Err(e) = close_due(&state).await {
                 tracing::error!("closing resolved tickets failed: {e:?}");
             }

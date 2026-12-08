@@ -1357,6 +1357,7 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/attachments", crate::attachments::ticket_route())
         .route("/{id}/contact-access", crate::contact_access::ticket_route())
         .route("/{id}/history", get(crate::audit::history))
+        .route("/{id}/satisfaction", crate::satisfaction::ticket_route())
         .route("/{id}/ci-task", get(crate::webhooks::get_ci_task).post(crate::webhooks::do_ci_task))
 }
 

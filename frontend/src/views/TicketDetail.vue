@@ -72,6 +72,8 @@ function onTextFocusOut(e) {
 
 // Loads the ticket. A different ticket replaces the page; the same ticket
 // is merged in place, so only what changed re-renders.
+// The contact's satisfaction survey (backend satisfaction.rs), or null.
+const survey = ref(null)
 async function load() {
   const id = props.id
   try {
@@ -87,6 +89,8 @@ async function load() {
     }
     // Seeing the ticket reads its notifications.
     readTicketNotifications(t.id)
+    // Only resolved and closed tickets can have a satisfaction survey.
+    survey.value = ['resolved', 'closed'].includes(t.status) ? await api.ticketSatisfaction(t.id).catch(() => null) : null
   } catch (e) {
     if (id === props.id) error.value = e.status === 404 ? `${props.id} not found` : e.message
   }
@@ -457,6 +461,16 @@ onUnmounted(stopLive)
       <p v-else-if="ticket.status === 'resolved' && ticket.closes_at" class="muted small">
         Resolved {{ when(ticket.resolved_at) }}. It closes by itself on {{ when(ticket.closes_at) }} unless it's reopened.
       </p>
+      <div v-if="survey" class="notice small survey-answer">
+        <template v-if="survey.rating != null">
+          <strong>Satisfaction: {{ '★'.repeat(survey.rating) }}{{ '☆'.repeat(5 - survey.rating) }} {{ survey.rating }}/5</strong>
+          from {{ survey.contact ?? 'the contact' }}, {{ when(survey.answered_at) }}
+          <p v-if="survey.comment" class="survey-comment">{{ survey.comment }}</p>
+        </template>
+        <template v-else>
+          Satisfaction survey sent to {{ survey.contact ?? 'the contact' }} {{ when(survey.sent_at) }}; no answer yet (open until {{ when(survey.expires_at) }}).
+        </template>
+      </div>
       <template v-if="closed">
         <h2 class="ticket-title">{{ ticket.title }}</h2>
         <div v-if="ticket.description.trim()" class="markdown" v-html="renderMarkdown(ticket.description)" />

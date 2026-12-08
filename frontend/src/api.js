@@ -238,6 +238,8 @@ export const api = {
   updateCannedResponse: (id, c) => request('PUT', `/canned-responses/${id}`, c),
   deleteCannedResponse: (id) => request('DELETE', `/canned-responses/${id}`),
   // Reports for a period (dates, both included); CSV at /api/reports/tickets.csv.
+  // A ticket's satisfaction survey, or null if none was sent.
+  ticketSatisfaction: (id) => request('GET', `/tickets/${id}/satisfaction`),
   report: (from, to) => request('GET', `/reports?${new URLSearchParams({ from, to })}`),
   // Bulk edit: the same change (status, priority, assignment_group_id, assignee_id) to many tickets; [{ id, error }].
   bulkEditTickets: (ids, changes) => request('POST', '/tickets/bulk', { ids, changes }),

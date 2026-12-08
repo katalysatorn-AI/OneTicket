@@ -11,6 +11,7 @@ const router = createRouter({
   routes: [
     { path: '/login', component: () => import('./PortalLogin.vue'), meta: { public: true } },
     // A contact's emailed link (contact_access.rs): no sign-in.
+    { path: '/s/:token', component: () => import('./Survey.vue'), props: true, meta: { public: true, contact: true } },
     { path: '/c/:token?', component: () => import('./ContactTicket.vue'), props: true, meta: { public: true, contact: true } },
     { path: '/', component: () => import('./Catalogue.vue') },
     { path: '/request/:id', component: () => import('./RequestForm.vue'), props: true },

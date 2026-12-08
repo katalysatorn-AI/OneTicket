@@ -32,4 +32,7 @@ export const portalApi = {
   contactTicket: () => request('GET', '/portal/contact/ticket'),
   contactReply: (body) => request('POST', '/portal/contact/notes', { body }),
   contactLogout: () => request('POST', '/portal/contact/logout'),
+  // Satisfaction survey from an emailed link (no sign-in).
+  survey: (token) => request('GET', `/portal/survey/${encodeURIComponent(token)}`),
+  answerSurvey: (token, rating, comment) => request('PUT', `/portal/survey/${encodeURIComponent(token)}`, { rating, comment }),
 }

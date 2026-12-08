@@ -434,3 +434,11 @@ tr.selected td { background: color-mix(in srgb, var(--accent) 8%, transparent); 
 .kb-folder a:hover, .kb-leaf:hover { background: var(--border); }
 .kb-toggle { background: none; color: var(--muted, inherit); padding: 0 4px; width: 20px; }
 @media (max-width: 760px) { .kb-layout { grid-template-columns: 1fr; } .kb-side { position: static; max-height: none; } }
+
+/* Satisfaction survey (portal Survey.vue) and its report (Reports.vue). */
+.survey-stars .star { background: none; border: none; padding: 0 2px; font-size: 2em; line-height: 1; color: var(--muted, #999); cursor: pointer; }
+.survey-stars .star.on { color: #e0a800; }
+.rating-bar-cell { width: 50%; white-space: nowrap; }
+.rating-bar { display: inline-block; height: 0.8em; min-width: 2px; background: #e0a800; border-radius: 2px; vertical-align: middle; }
+.comment-cell { white-space: pre-wrap; }
+.survey-answer .survey-comment { margin: 4px 0 0; white-space: pre-wrap; }
