@@ -4,7 +4,7 @@
 #   compose.build.yml       build from this checkout instead (development)
 services:
   oneticket:
-    image: ghcr.io/katalysatorn/oneticket:${ONETICKET_TAG:-latest}
+    image: ghcr.io/katalysatorn-ai/oneticket:${ONETICKET_TAG:-latest}
     pull_policy: always
     container_name: oneticket
     restart: unless-stopped

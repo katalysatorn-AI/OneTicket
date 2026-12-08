@@ -1,6 +1,6 @@
 # Installation and configuration
 
-OneTicket ships as one Docker image, `ghcr.io/katalysatorn/oneticket`, that serves the API under `/api` and the built single-page app for everything else, on port `8470`. GitHub Actions builds it from the repository's `Dockerfile`.
+OneTicket ships as one Docker image, `ghcr.io/katalysatorn-ai/oneticket`, that serves the API under `/api` and the built single-page app for everything else, on port `8470`. GitHub Actions builds it from the repository's `Dockerfile`.
 
 ## Run with Docker Compose
 
@@ -145,7 +145,7 @@ From a checkout of the repository, on the server:
 scripts/restore-check.sh data/backups/oneticket-<time>-before-<version>.db data
 ```
 
-The second argument is the directory with `data.key` and `secret.key`. Leave it out if they are next to the backup, or set `DATA_KEY` / `SECRET_KEY` in the environment instead. A third argument picks the image (default `ghcr.io/katalysatorn/oneticket:latest`).
+The second argument is the directory with `data.key` and `secret.key`. Leave it out if they are next to the backup, or set `DATA_KEY` / `SECRET_KEY` in the environment instead. A third argument picks the image (default `ghcr.io/katalysatorn-ai/oneticket:latest`).
 
 The script:
 

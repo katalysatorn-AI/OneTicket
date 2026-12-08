@@ -6,7 +6,7 @@ How the code is laid out and the rules it follows. Coding agents also read `CLAU
 
 - **Backend:** Rust (axum 0.8, sqlx 0.8 with SQLite, tokio) in `backend/`.
 - **Frontend:** Vue 3 + vue-router + Vite, plain JavaScript, in `frontend/`.
-- **Deploy:** one Docker image (multi-stage `Dockerfile`), one port, `8470`, published to `ghcr.io/katalysatorn/oneticket` by `.github/workflows/docker.yml`. The backend serves the API under `/api` and the built SPA for everything else, falling back to `index.html` for client-side routes.
+- **Deploy:** one Docker image (multi-stage `Dockerfile`), one port, `8470`, published to `ghcr.io/katalysatorn-ai/oneticket` by `.github/workflows/docker.yml`. The backend serves the API under `/api` and the built SPA for everything else, falling back to `index.html` for client-side routes.
 
 ## Layout
 

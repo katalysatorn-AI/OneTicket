@@ -7,7 +7,7 @@
 # Copies the backup (and its -wal file, if any) into a scratch directory,
 # with data.key and secret.key from <key dir> if they are there. DATA_KEY,
 # SECRET_KEY and OLD_SECRET_KEY are passed through from the environment.
-# Then, with <image> (default ghcr.io/katalysatorn/oneticket:latest):
+# Then, with <image> (default ghcr.io/katalysatorn-ai/oneticket:latest):
 #
 #   1. `oneticket verify`: opens the copy with the keys, migrates it, runs
 #      SQLite's integrity check, opens the sealed secrets and prints row
@@ -22,7 +22,7 @@ set -eu
 
 backup=${1:?usage: restore-check.sh <backup.db> [key dir] [image]}
 keys=${2:-$(dirname "$backup")}
-image=${3:-ghcr.io/katalysatorn/oneticket:latest}
+image=${3:-ghcr.io/katalysatorn-ai/oneticket:latest}
 port=${RESTORE_PORT:-8472}
 name=oneticket-restore
 

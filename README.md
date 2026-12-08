@@ -23,7 +23,7 @@ ports, the app and the service portal, meant to sit behind a reverse proxy.
 
 ## Quick start
 
-OneTicket is published as a Docker image, `ghcr.io/katalysatorn/oneticket`.
+OneTicket is published as a Docker image, `ghcr.io/katalysatorn-ai/oneticket`.
 You only need `compose.yml` and `.env.example` from this repository:
 
 ```sh
