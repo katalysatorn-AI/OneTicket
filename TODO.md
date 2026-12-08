@@ -5,7 +5,6 @@ Planned work, roughly in order of interest. Remove an item when its PR merges.
 
 ## After 1.0
 
-- [ ] **Satisfaction survey.** Ask the contact for a 1–5 rating and a comment when a ticket is resolved, and show the results in Reports.
 - [ ] **Recurring tickets.** Make a ticket from a template on a schedule (e.g. monthly patching), with its CI and assignment group.
 - [ ] **Tags.** Free labels on tickets, usable in search (`tag:vpn`), queues and reports.
 - [ ] **Time tracking.** Log time spent with a note, with totals per ticket and in Reports.
