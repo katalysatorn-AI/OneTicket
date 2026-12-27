@@ -31,7 +31,7 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     smtp::{error_chain, TlsMode},
-    tickets::{self, format_id, CreateTicket},
+    tickets::{self, format_id, CreateTicket, Origin},
     users::{require_admin, User},
     AppState,
 };
@@ -628,7 +628,7 @@ pub async fn handle(state: &AppState, s: &MailInSettings, raw: &[u8]) -> AppResu
         contact_ids: vec![contact],
         ci_ids: vec![],
     };
-    let tid = tickets::create_ticket(state, &system, req, None).await?;
+    let tid = tickets::create_ticket(state, &system, req, Origin::Staff).await?;
     let too_big = store_files(db, &m, tid, None, system_id).await?;
     record(db, &m, "ticket", Some(tid), too_big_note(&too_big)).await?;
     Ok(())

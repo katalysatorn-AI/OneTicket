@@ -224,6 +224,23 @@ Attach any file (logs, PDFs, …) to a ticket in its **Attachments** card (*Add 
 - The uploader or an admin can remove a file, except on a closed ticket. Adding and removing files show in the history as *Attachment* changes.
 - Files on **public notes** show on the service portal and the contact access page, as downloads. Portal replies can carry files; contacts with an access link can download files but not add them.
 
+## Recurring tickets
+
+Admins can have OneTicket open a ticket on a schedule, for example for monthly patching: *Settings → Recurring tickets → New recurring ticket*.
+
+- **The ticket:** a short and long description, contacts, CIs, users affected, degradation and assignment group, as for any ticket. The priority follows the matrix. Without a group it gets the default assignment group.
+- **The schedule:** every so many days, weeks (on the weekdays you pick) or months (on a day of the month), at a local time in a time zone. *Every 2 weeks* counts from the start date. Day 31 means the last day in shorter months. A 09:00 ticket stays at 09:00 when the clocks change.
+- **Placeholders** in both descriptions: `{{date}}` (2026-12-28), `{{month}}` (December 2026), `{{week}}` (2026-W53) and `{{year}}`, for the date the ticket is due.
+
+The list shows the next dates and the last ticket. **Open now** opens a ticket straight away without changing the schedule. Untick **On** to pause; turning it on again continues from the next date.
+
+Good to know:
+
+- Tickets are opened by *OneTicket*, and the History says *Recurring ticket*. The group is notified and auto-assignment applies as usual.
+- If OneTicket was off when tickets were due, it opens **one** when it starts, not one for each date it missed.
+- A CI that has been retired since is left out of new tickets.
+- Deleting a recurring ticket keeps the tickets it opened.
+
 ## Canned responses
 
 Saved note texts, kept in *Settings → Canned responses*. Everyone can keep **personal** responses, only for themselves; **shared** responses are for everyone, and only admins make, change or delete them.

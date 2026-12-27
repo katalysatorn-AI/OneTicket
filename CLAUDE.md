@@ -75,6 +75,7 @@ backend/
                              password.rs (argon2id), oidc.rs
   src/tickets.rs notes.rs contacts.rs users.rs groups.rs smtp.rs crypto.rs
   src/monitors.rs            health checks: background checker + admin API
+  src/recurring.rs           recurring tickets: schedules, background job, API
   src/webhooks.rs            webhook health checks (Pangolin, Kuma, generic)
   src/search/                global search: query.rs (inline filters), fuzzy.rs
 frontend/

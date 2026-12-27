@@ -655,7 +655,7 @@ fn notify_assignment(
 
 /// Drops repeats (keeping the first) and rejects contact ids that don't
 /// exist, with a clearer message than the foreign key error would give.
-async fn check_contacts(state: &AppState, ids: &[i64]) -> AppResult<Vec<i64>> {
+pub async fn check_contacts(state: &AppState, ids: &[i64]) -> AppResult<Vec<i64>> {
     let mut out: Vec<i64> = Vec::new();
     for &id in ids {
         if !out.contains(&id) {
@@ -675,7 +675,7 @@ async fn check_contacts(state: &AppState, ids: &[i64]) -> AppResult<Vec<i64>> {
 /// Parses CI IDs, drops repeats (keeping the first) and checks each CI
 /// exists and isn't retired. A retired CI already on the ticket (`keep`)
 /// may stay: it was linked before it was retired.
-async fn check_cis(db: &sqlx::SqlitePool, ids: &[String], keep: &[i64]) -> AppResult<Vec<i64>> {
+pub async fn check_cis(db: &sqlx::SqlitePool, ids: &[String], keep: &[i64]) -> AppResult<Vec<i64>> {
     let mut out: Vec<i64> = Vec::new();
     for raw in ids {
         let id = crate::cis::parse_id(raw).ok_or_else(|| AppError::BadRequest(format!("{raw} isn't a Configuration Item ID")))?;
@@ -765,18 +765,28 @@ async fn create(
     CurrentUser(me): CurrentUser,
     Json(req): Json<CreateTicket>,
 ) -> AppResult<Json<Ticket>> {
-    let id = create_ticket(&state, &me, req, None).await?;
+    let id = create_ticket(&state, &me, req, Origin::Staff).await?;
     Ok(Json(fetch(&state, id).await?))
 }
 
-/// Opens a ticket as `me`. With `portal`, it is marked as raised on the
-/// service portal (from that form, or the general request for `None`), and
-/// the text becomes its first, internal note. Returns its id.
+/// Where a new ticket comes from.
+pub enum Origin {
+    /// The staff app, its API or an email.
+    Staff,
+    /// The service portal: raised with that form, or the general request for
+    /// `None`. The note becomes the ticket's first, internal note.
+    Portal { form: Option<i64>, note: String },
+    /// A recurring ticket (recurring.rs). `advance` is the date it was due
+    /// and the next one; `None` when opened by hand.
+    Recurring { id: i64, advance: Option<(String, Option<String>)> },
+}
+
+/// Opens a ticket as `me`. Returns its id.
 pub async fn create_ticket(
     state: &AppState,
     me: &crate::users::User,
     req: CreateTicket,
-    portal: Option<(Option<i64>, String)>,
+    origin: Origin,
 ) -> AppResult<i64> {
     let title = req.title.trim();
     if title.is_empty() {
@@ -798,7 +808,11 @@ pub async fn create_ticket(
     let (impact, degradation, priority) =
         new_priority(&state.db, req.impact.as_deref(), req.degradation.as_deref(), req.priority).await?;
     let mut tx = state.db.begin().await?;
-    crate::audit::set(&mut tx, crate::audit::Actor::User(me.id)).await?;
+    let actor = match &origin {
+        Origin::Recurring { advance: Some(_), .. } => crate::audit::Actor::System("Recurring ticket"),
+        _ => crate::audit::Actor::User(me.id),
+    };
+    crate::audit::set(&mut tx, actor).await?;
     let res = sqlx::query(
         "INSERT INTO tickets (parent_id, title, description, created_by, assignee_id, assignment_group_id,
                               impact, degradation, priority)
@@ -818,7 +832,7 @@ pub async fn create_ticket(
     let id = res.last_insert_rowid();
     set_contacts(&mut tx, id, &contacts).await?;
     set_cis(&mut tx, id, &cis).await?;
-    if let Some((form, note)) = &portal {
+    if let Origin::Portal { form, note } = &origin {
         sqlx::query("UPDATE tickets SET from_portal = 1, portal_form_id = ? WHERE id = ?")
             .bind(form)
             .bind(id)
@@ -831,6 +845,28 @@ pub async fn create_ticket(
                 .bind(note.trim())
                 .execute(&mut *tx)
                 .await?;
+        }
+    }
+    if let Origin::Recurring { id: recurring, advance } = &origin {
+        sqlx::query(
+            "UPDATE recurring_tickets SET last_ticket_id = ?, last_error = NULL,
+               last_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
+        )
+        .bind(id)
+        .bind(recurring)
+        .execute(&mut *tx)
+        .await?;
+        if let Some((due, next)) = advance {
+            // Changed or turned off in the meantime: this one is off.
+            let moved = sqlx::query("UPDATE recurring_tickets SET next_at = ? WHERE id = ? AND next_at = ?")
+                .bind(next)
+                .bind(recurring)
+                .bind(due)
+                .execute(&mut *tx)
+                .await?;
+            if moved.rows_affected() == 0 {
+                return Err(AppError::Conflict("the schedule was changed".into()));
+            }
         }
     }
     let assignee = crate::groups::auto_assign(&mut tx, id).await?.or(req.assignee_id);

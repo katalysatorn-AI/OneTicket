@@ -15,6 +15,7 @@ import { session } from '../../session'
         <div class="side-section" role="separator">Administration</div>
         <RouterLink to="/settings/personalisation">Personalisation</RouterLink>
         <RouterLink to="/settings/tickets">Tickets</RouterLink>
+        <RouterLink to="/settings/recurring-tickets">Recurring tickets</RouterLink>
         <RouterLink to="/settings/portal">Service portal</RouterLink>
         <RouterLink to="/settings/ci-kinds">Configuration Items</RouterLink>
         <RouterLink to="/settings/users">Users</RouterLink>

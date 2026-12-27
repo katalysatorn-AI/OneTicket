@@ -26,7 +26,7 @@ use crate::{
     auth::CurrentUser,
     cis,
     error::{AppError, AppResult},
-    tickets::{self, format_id, parse_id, CreateTicket},
+    tickets::{self, format_id, parse_id, CreateTicket, Origin},
     users::{require_admin, User},
     AppState,
 };
@@ -531,7 +531,7 @@ async fn raise(
             degradation: Some(req.degradation.unwrap_or_else(default_degradation)),
             ..base
         };
-        let id = tickets::create_ticket(&state, &me, ticket, Some((None, String::new()))).await?;
+        let id = tickets::create_ticket(&state, &me, ticket, Origin::Portal { form: None, note: String::new() }).await?;
         return Ok(Json(Created { id: format_id(id) }));
     };
 
@@ -599,7 +599,7 @@ async fn raise(
         ..base
     };
     let note = fill(&form.note_template, &values);
-    let id = tickets::create_ticket(&state, &me, ticket, Some((Some(form_id), note))).await?;
+    let id = tickets::create_ticket(&state, &me, ticket, Origin::Portal { form: Some(form_id), note }).await?;
     Ok(Json(Created { id: format_id(id) }))
 }
 
