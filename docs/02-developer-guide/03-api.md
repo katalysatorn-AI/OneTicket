@@ -111,6 +111,9 @@ Tickets include `resolved_at` and `closed_at` (null unless in that status), `clo
 | PUT / DELETE | `/api/tickets/{id}/watch` | Watch or stop watching the ticket; returns the new watcher list |
 | GET / POST | `/api/canned-responses` | Shared responses and your own: `[{id, name, body, shared, ...}]`; add one with `{name, body, shared}` (`shared: true`: admin) |
 | PUT / DELETE | `/api/canned-responses/{id}` | Change or delete a response. Someone else's personal response is 404; a shared one is 403 for non-admins |
+| GET / POST | `/api/recurring-tickets` | [Recurring tickets](../01-user-guide/02-tickets.md#recurring-tickets) (admin). Body: `{title, description?, impact?, degradation?, assignment_group_id?, contact_ids?, ci_ids?, enabled?, schedule: {unit ('day', 'week' or 'month'), every?, weekdays? (1–7, Monday first), month_day? (1–31), start_on (YYYY-MM-DD), at_time (HH:MM), timezone}}`. Returned with `contacts`, `cis`, `upcoming` (the next three times, UTC), `last_at`, `last_ticket` and `last_error` |
+| PUT / DELETE | `/api/recurring-tickets/{id}` | Replace or delete one (admin). Its tickets stay |
+| POST | `/api/recurring-tickets/{id}/run` | Open a ticket from it now, as you (admin): `{id}`. The schedule doesn't change |
 | GET | `/api/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` | The reports for a period (both dates included; default the last 30 days). `satisfaction: {sent, answered, average, counts: [n1..n5], comments: [{ticket, title, rating, comment, answered_at}]}` |
 | GET | `/api/reports/tickets.csv?from=&to=` | The period's tickets as CSV |
 | POST | `/api/tickets/bulk` | `{ids: [...], changes: {status?, priority?, assignment_group_id?, assignee_id?}}`: the same change to up to 500 tickets, each like a PATCH. Returns `[{id, error}]` per ticket; other fields are refused |

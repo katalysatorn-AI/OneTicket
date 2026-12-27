@@ -2,6 +2,11 @@
 
 All notable changes to OneTicket from 1.0.0 on, one section per release. Versions follow [Semantic Versioning](https://semver.org). Releases before 1.0.0 are listed on the [GitHub releases page](https://github.com/katalysatorn-AI/OneTicket/releases).
 
+## 1.19.0 (2026-12-28)
+
+### Added
+- Recurring tickets: templates in Settings › Recurring tickets that open a ticket every so many days, weeks or months, for example for monthly patching, with its contacts, Configuration Items, priority and assignment group (#88).
+
 ## 1.18.1 (2026-12-09)
 
 ### Changed

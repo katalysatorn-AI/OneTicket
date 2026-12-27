@@ -22,6 +22,7 @@ backend/
   src/images.rs              pasted note / description images
   src/preferences.rs         per-user key/value preferences
   src/monitors.rs            health checks: background checker + admin API
+  src/recurring.rs           recurring tickets: schedules, background job, API
   src/webhooks.rs            webhook health checks (Pangolin, Kuma, generic)
   src/search/                global search: query.rs (inline filters), fuzzy.rs
 frontend/

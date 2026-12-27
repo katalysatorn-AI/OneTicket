@@ -29,6 +29,7 @@ mod notify;
 mod preferences;
 mod presence;
 mod queues;
+mod recurring;
 mod search;
 mod smtp;
 mod mail_in;
@@ -121,6 +122,7 @@ async fn main() -> anyhow::Result<()> {
     sla::spawn(state.clone());
     mail_in::spawn(state.clone());
     hooks_out::spawn(state.clone());
+    recurring::spawn(state.clone());
 
     let api = Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -130,6 +132,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/images", images::router())
         .nest("/attachments", attachments::router())
         .nest("/canned-responses", canned::router())
+        .nest("/recurring-tickets", recurring::router())
         .nest("/reports", reports::router())
         .nest("/search", search::router())
         .nest("/contacts", contacts::router())

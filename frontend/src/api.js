@@ -237,6 +237,12 @@ export const api = {
   createCannedResponse: (c) => request('POST', '/canned-responses', c),
   updateCannedResponse: (id, c) => request('PUT', `/canned-responses/${id}`, c),
   deleteCannedResponse: (id) => request('DELETE', `/canned-responses/${id}`),
+  // Recurring tickets (admin): templates with { schedule }; run opens one now.
+  recurringTickets: () => request('GET', '/recurring-tickets'),
+  createRecurringTicket: (r) => request('POST', '/recurring-tickets', r),
+  updateRecurringTicket: (id, r) => request('PUT', `/recurring-tickets/${id}`, r),
+  deleteRecurringTicket: (id) => request('DELETE', `/recurring-tickets/${id}`),
+  runRecurringTicket: (id) => request('POST', `/recurring-tickets/${id}/run`),
   // Reports for a period (dates, both included); CSV at /api/reports/tickets.csv.
   // A ticket's satisfaction survey, or null if none was sent.
   ticketSatisfaction: (id) => request('GET', `/tickets/${id}/satisfaction`),
